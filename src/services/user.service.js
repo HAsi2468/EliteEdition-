@@ -4,6 +4,7 @@ const ApiError = require('../utils/ApiError');
 const { encryptData } = require('../utils/auth');
 const config = require('../config/config.js');
 const db = require('../db/models');
+const { recordAuditLog } = require('../utils/auditLogger');
 
 const MASTER_ADMIN_EMAIL = 'harshitsidapara2468@gmail.com';
 
@@ -123,6 +124,17 @@ async function createUser(req) {
   const createdUser = createdUserDoc.toObject();
   createdUser.id = createdUser._id.toString();
 
+  recordAuditLog({
+    req,
+    category: 'USER',
+    action: 'USER_CREATED',
+    targetType: 'User',
+    targetId: createdUser.id,
+    targetLabel: `${createdUser.name || ''} (${createdUser.email})`,
+    allowedCompanies: createdUser.allowedCompanies,
+    details: { role: createdUser.role, isMainAdmin: createdUser.isMainAdmin, status: createdUser.status },
+  });
+
   return createdUser;
 }
 
@@ -141,17 +153,26 @@ async function getUsers(req) {
 
 	const requesterEmail = (req.user?.email || '').toLowerCase();
 	const isMasterAdmin = requesterEmail === MASTER_ADMIN_EMAIL;
-	const isMainAdmin = req.user?.isMainAdmin === true || isMasterAdmin;
+	const isMainAdmin = req.user?.isMainAdmin === true || req.user?.role === 'super_admin' || isMasterAdmin;
 	const isCompanyAdmin = req.user?.role === 'admin' && !isMainAdmin;
 
 	if (isCompanyAdmin) {
 		const allowed = Array.isArray(req.user?.allowedCompanies) ? req.user.allowedCompanies : [];
-		if (companyEntity && companyEntity !== 'ALL') {
-			userFilter.allowedCompanies = companyEntity;
+		// C-002: Company Admins never see Main Admins / Super Admins / Master Admin
+		userFilter.isMainAdmin = { $ne: true };
+		userFilter.role = { $nin: ['super_admin', 'main_admin'] };
+		userFilter.$and = [
+			{ email: { $not: new RegExp(`^${MASTER_ADMIN_EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
+			{ email: { $not: /test-load|qa-bot|testbot/i } }
+		];
+		delete userFilter.email;
+
+		if (companyEntity && companyEntity !== 'ALL' && companyEntity !== 'All') {
+			userFilter.allowedCompanies = allowed.includes(companyEntity) ? companyEntity : { $in: [] };
 		} else {
 			userFilter.allowedCompanies = { $in: allowed };
 		}
-	} else if (companyEntity && companyEntity !== 'ALL') {
+	} else if (companyEntity && companyEntity !== 'ALL' && companyEntity !== 'All') {
 		userFilter.allowedCompanies = companyEntity;
 	}
 
@@ -206,6 +227,17 @@ async function deleteUserById(userId, requesterUser) {
 	if (result.deletedCount === 0) {
 		throw new ApiError(httpStatus.NOT_FOUND, 'User not found');
 	}
+
+	recordAuditLog({
+		category: 'USER',
+		action: 'USER_DELETED',
+		actor: requesterUser,
+		targetType: 'User',
+		targetId: userId,
+		targetLabel: `${targetUser.name || ''} (${targetUser.email})`,
+		allowedCompanies: targetUser.allowedCompanies || [],
+		details: { role: targetUser.role },
+	});
 
 	return result;
 }
@@ -289,6 +321,20 @@ async function updateUser(req) {
 
 	if (updatedUser) {
 		updatedUser.id = updatedUser._id.toString();
+		recordAuditLog({
+			req,
+			category: 'USER',
+			action: 'USER_UPDATED',
+			targetType: 'User',
+			targetId: updatedUser.id,
+			targetLabel: `${updatedUser.name || ''} (${updatedUser.email})`,
+			allowedCompanies: updatedUser.allowedCompanies || [],
+			details: {
+				role: updatedUser.role,
+				status: updatedUser.status,
+				permissionsCount: Array.isArray(updatedUser.permissions) ? updatedUser.permissions.length : 0,
+			},
+		});
 	}
 
 	return updatedUser;

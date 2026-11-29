@@ -1714,6 +1714,25 @@ const createProduct = async (req, res) => {
     }
 
     const cleanSku = skuCode.trim();
+    const escapedSku = cleanSku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const skuRegex = new RegExp(`^${escapedSku}$`, 'i');
+
+    // C-084: Never silently overwrite an existing SKU — reject duplicate SKUs clearly with 409 Conflict
+    if (!req.body.allowOverwrite) {
+      const [existingInv, existingProd] = await Promise.all([
+        db.InventoryProduct.findOne({ skuCode: skuRegex }).select('_id skuCode description').lean(),
+        db.Product.findOne({ skuCode: skuRegex }).select('_id skuCode description').lean(),
+      ]);
+      const duplicateItem = existingInv || existingProd;
+      if (duplicateItem) {
+        return res.status(409).json({
+          success: false,
+          duplicate: true,
+          error: `SKU "${duplicateItem.skuCode || cleanSku}" already exists in Product Catalog (${duplicateItem.description || 'Existing Item'}). Edit the existing SKU instead of creating a duplicate.`,
+          existingId: duplicateItem._id,
+        });
+      }
+    }
 
     const productPayload = {
       skuCode: cleanSku,
@@ -1734,16 +1753,11 @@ const createProduct = async (req, res) => {
     let createdInvProduct = await db.InventoryProduct.create(productPayload).catch(() => null);
 
     if (!createdProduct && !createdInvProduct) {
-      // Find existing product and update it gracefully
-      const existing = await db.InventoryProduct.findOne({ skuCode: cleanSku }) || await db.Product.findOne({ skuCode: cleanSku });
-      if (existing) {
-        Object.assign(existing, productPayload);
-        await existing.save();
-        emitSocketEvent(req, 'inventory-created', existing);
-        emitSocketEvent(req, 'catalog-updated', existing);
-        return res.status(200).json({ ...existing.toObject(), id: existing._id.toString(), message: 'Product updated successfully' });
-      }
-      return res.status(400).json({ error: 'Product with this skuCode already exists' });
+      return res.status(409).json({
+        success: false,
+        duplicate: true,
+        error: `Product with SKU "${cleanSku}" already exists in Product Catalog.`
+      });
     }
 
     const result = createdProduct || createdInvProduct;

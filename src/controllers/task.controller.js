@@ -130,20 +130,37 @@ const getTasks = async (req, res) => {
       });
     }
 
-    // Role-based Access Control:
-    // Master admin can see all tasks.
+    // Role-based Access Control (C-003):
+    // Master / Main Admin can see all tasks.
+    // Company Admin can see tasks assigned/created within their assigned allowedCompanies.
     // Regular users can ONLY see tasks assigned to them or created/assigned by them.
     const userRole = (req.user?.role || req.headers['x-user-role'] || '').toLowerCase();
-    const isMasterAdmin = userRole === 'admin' ||
+    const isMainOrMasterAdmin =
       userRole === 'super_admin' ||
+      userRole === 'main_admin' ||
       Boolean(req.user?.isMainAdmin) ||
-      Boolean(req.user?.isAdmin) ||
-      req.headers['x-is-admin'] === 'true' ||
+      (req.user?.email || '').toLowerCase() === 'harshitsidapara2468@gmail.com' ||
       (req.user?.username || req.headers['x-user-name'] || '').toLowerCase() === 'admin';
+    const isCompanyAdmin = (userRole === 'admin' || Boolean(req.user?.isAdmin)) && !isMainOrMasterAdmin;
 
     const currentUserId = req.user?._id || req.headers['x-user-id'] || req.query.userId;
 
-    if (!isMasterAdmin) {
+    if (isCompanyAdmin) {
+      const allowedComps = Array.isArray(req.user?.allowedCompanies) ? req.user.allowedCompanies : [];
+      const companyStaff = allowedComps.length > 0
+        ? await User.find({ allowedCompanies: { $in: allowedComps } }).select('_id').lean()
+        : [];
+      const staffIds = companyStaff.map(u => u._id);
+      if (currentUserId && mongoose.Types.ObjectId.isValid(currentUserId)) {
+        staffIds.push(new mongoose.Types.ObjectId(currentUserId));
+      }
+      andConditions.push({
+        $or: [
+          { assignees: { $in: staffIds } },
+          { createdBy: { $in: staffIds } },
+        ]
+      });
+    } else if (!isMainOrMasterAdmin) {
       if (currentUserId && mongoose.Types.ObjectId.isValid(currentUserId)) {
         const userObjId = new mongoose.Types.ObjectId(currentUserId);
         andConditions.push({
@@ -758,6 +775,24 @@ const deleteTask = async (req, res) => {
     }
 
     await Task.findByIdAndDelete(existingTask._id);
+
+    // C-005: Preserve task activity history in persistent AuditLog even after task deletion
+    const { recordAuditLog } = require('../utils/auditLogger');
+    recordAuditLog({
+      req,
+      category: 'TASK',
+      action: 'TASK_DELETED',
+      targetType: 'Task',
+      targetId: String(existingTask._id),
+      targetLabel: existingTask.title,
+      details: {
+        department: existingTask.department,
+        status: existingTask.status,
+        priority: existingTask.priority,
+        preservedAuditCount: Array.isArray(existingTask.auditLogs) ? existingTask.auditLogs.length : 0,
+        preservedTaskAudit: (existingTask.auditLogs || []).slice(-25),
+      },
+    });
 
     // Broadcast real-time deletion
     const io = req.app.get('socketio');

@@ -382,18 +382,20 @@ const createOutward = async (req, res) => {
 };
 
 const resolveRawCompany = (req) => {
-  const raw = req.query?.companyEntity || req.headers?.['x-company-id'] || req.companyEntity || req.query?.department || '';
-  if (!raw) return 'Elite Digital Print';
-  const clean = String(raw).trim().toLowerCase();
+  const rawVal = req.query?.companyEntity || req.headers?.['x-company-id'] || req.companyEntity || req.query?.department || '';
+  const str = String(rawVal || '').trim();
+  if (!str || str.toLowerCase() === 'undefined' || str.toLowerCase() === 'null') return 'Elite Digital Print';
+  const clean = str.toLowerCase();
   if (clean === 'elite_online' || clean === 'eon' || clean === 'elite online') return 'Elite Online';
   if (clean === 'elite_edition' || clean === 'ee' || clean === 'elite edition') return 'Elite Edition';
   if (clean === 'elite_fabtex' || clean === 'ef' || clean === 'elite fabtex') return 'Elite Fabtex';
   if (clean === 'sobise' || clean === 'so') return 'Sobise';
   if (clean === 'stitching' || clean === 'elite_stitching' || clean === 'es' || clean === 'elite stitching') return 'Elite Stitching';
   if (clean === 'ethno_wear' || clean === 'ew' || clean === 'ethno wear') return 'Ethno wear';
-  if (clean === 'yamunaji' || clean === 'yj') return 'Yamunaji';
+  if (clean === 'yamunaji' || clean === 'yj' || clean === 'yamuna ji') return 'Yamunaji';
+  if (clean === 'exedp' || clean === 'ex-edp') return 'EXEDP';
   if (clean === 'all') return 'All';
-  return String(raw).trim();
+  return str;
 };
 
 const buildRawCompFilter = (companyEntity) => {

@@ -746,7 +746,8 @@ const getNextInvoiceNo = async (req, res) => {
 
     const filter = buildCompanyFilter(companyEntity);
     const config = await PrintConfig.findOne(filter).lean() || {};
-    const isLegacyEdpConfigOnEo = companyEntity === 'Elite Online' && /^EDP/i.test(config.invoicePrefix || '');
+    const isNonEdp = !/^elite\s*digital\s*print/i.test(companyEntity || '') && companyEntity !== 'EXEDP';
+    const isLegacyEdpConfigOnEo = isNonEdp && /^EDP/i.test(config.invoicePrefix || '');
     const START_SEQ = (!isLegacyEdpConfigOnEo && config.startingInvoiceNo != null) ? Number(config.startingInvoiceNo) : defaultStartSeq;
     const prefix = (!isLegacyEdpConfigOnEo && config.invoicePrefix !== undefined) ? config.invoicePrefix : defaultPrefix;
     const suffix = config.invoiceSuffix || '';
@@ -1026,7 +1027,8 @@ const createInvoice = async (req, res) => {
 
     const PrintConfig = require('../db/models/printConfig.model');
     const config = await PrintConfig.findOne(filter).lean() || {};
-    const isLegacyEdpConfigOnEo = entity === 'Elite Online' && /^EDP/i.test(config.invoicePrefix || '');
+    const isNonEdp = !/^elite\s*digital\s*print/i.test(entity || '') && entity !== 'EXEDP';
+    const isLegacyEdpConfigOnEo = isNonEdp && /^EDP/i.test(config.invoicePrefix || '');
     const prefix = (!isLegacyEdpConfigOnEo && config.invoicePrefix !== undefined) ? config.invoicePrefix : defaultPrefix;
     const suffix = config.invoiceSuffix || '';
     const startSeq = (!isLegacyEdpConfigOnEo && config.startingInvoiceNo != null) ? Number(config.startingInvoiceNo) : defaultStartSeq;
@@ -4534,7 +4536,14 @@ const getCompanySettings = async (req, res) => {
         prefix = 'EW-2627-';
       } else if (companyEntity === 'Yamunaji') {
         prefix = 'YJ-2627-';
-      } else if (companyEntity === 'Elite Online' || companyEntity === 'Elite Digital Print') {
+      } else if (companyEntity === 'Elite Stitching') {
+        prefix = 'ES-2627-';
+      } else if (companyEntity === 'Elite Online') {
+        prefix = 'EO-2627-';
+        startNo = 1;
+      } else if (companyEntity === 'EXEDP') {
+        prefix = 'EXEDP-2627-';
+      } else if (/^elite\s*digital\s*print/i.test(companyEntity || '')) {
         prefix = 'EDP/26-27/';
         startNo = 223;
       }
@@ -4568,6 +4577,35 @@ const getCompanySettings = async (req, res) => {
         expensePaymentModes: masterConfig.expensePaymentModes || ['Cash', 'UPI / GPay / PhonePe', 'Bank Transfer (NEFT/RTGS)', 'Cheque', 'Credit / Debit Card', 'Other'],
         purchaseTypes: ['Inventory Purchase', 'Expense Purchase', 'Asset Purchase']
       };
+    }
+
+    // Strict company isolation guard: prevent legacy EDP identity/GSTIN/prefix from polluting non-EDP companies (fixes C-020)
+    const isEdpEntity = /^elite\s*digital\s*print/i.test(companyEntity || '') || companyEntity === 'EXEDP';
+    if (!isEdpEntity && config) {
+      if (/elite\s*digital\s*print/i.test(config.companyName || '')) {
+        config.companyName = String(companyEntity || 'Elite Online').toUpperCase();
+        config.companyGstin = '';
+        config.companyAddress = '';
+        config.companyPhone = '';
+        config.companyEmail = '';
+        config.companyBankName = '';
+        config.companyAccountNo = '';
+        config.companyIfscCode = '';
+        config.companyBanks = [];
+      }
+      if (/^EDP/i.test(config.invoicePrefix || '')) {
+        const prefixMap = {
+          'Elite Online': 'EO-2627-',
+          'Elite Edition': 'EE-2627-',
+          'Elite Fabtex': 'EF-2627-',
+          'Elite Stitching': 'ES-2627-',
+          'Sobise': 'SO-2627-',
+          'Ethno wear': 'EW-2627-',
+          'Yamunaji': 'YJ-2627-'
+        };
+        config.invoicePrefix = prefixMap[companyEntity] || 'INV-2627-';
+        if (config.startingInvoiceNo === 223) config.startingInvoiceNo = 1;
+      }
     }
     const defaultChallanDesign = {
       title: 'DELIVERY CHALLAN',

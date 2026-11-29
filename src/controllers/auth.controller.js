@@ -10,6 +10,7 @@ const {
   tokenService,
 } = require('../services');
 const { verifyToken } = require('../utils/auth');
+const { recordAuditLog } = require('../utils/auditLogger');
 
 /**
  * Helper to set hardened auth cookies with HttpOnly, Secure, SameSite=Lax
@@ -125,9 +126,29 @@ const login = catchAsync(async (req, res) => {
       role: user.role
     });
     setAuthCookies(res, tokens);
+    recordAuditLog({
+      req,
+      category: 'AUTH',
+      action: 'LOGIN_SUCCESS',
+      actor: user,
+      targetType: 'User',
+      targetId: user.id,
+      targetLabel: `${user.name || ''} (${user.email})`,
+      allowedCompanies: user.allowedCompanies || [],
+      details: { role: user.isMainAdmin ? 'main_admin' : user.role },
+    });
     res.send({ user, tokens });
   } catch (err) {
     clearAuthCookies(res);
+    recordAuditLog({
+      req,
+      category: 'AUTH',
+      action: 'LOGIN_FAILED',
+      actor: { name: req.body?.email || 'Unknown', email: req.body?.email || '' },
+      targetType: 'Auth',
+      targetLabel: req.body?.email || '',
+      details: { reason: err.message },
+    });
     throw err;
   }
 });

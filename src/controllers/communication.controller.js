@@ -51,15 +51,25 @@ const getGroups = async (req, res) => {
     const currentUserIdStr = currentUserId ? String(currentUserId) : (rawUserId ? String(rawUserId) : null);
 
     const isClient = req.user && (req.user.isClient || req.user.role === 'Client');
-    const isSuperOrAdmin = req.user && (
-      req.user.role === 'admin' ||
-      req.user.role === 'super_admin' ||
-      req.user.isAdmin === true ||
-      req.user.isMainAdmin === true ||
-      req.headers['x-is-admin'] === 'true'
+    const requesterEmail = (req.user?.email || currentUser?.email || '').toLowerCase();
+    const isMainOrMasterAdmin = Boolean(
+      req.user?.isMainAdmin === true ||
+      currentUser?.isMainAdmin === true ||
+      req.user?.role === 'super_admin' ||
+      req.user?.role === 'main_admin' ||
+      requesterEmail === 'harshitsidapara2468@gmail.com'
     );
+    const isSuperOrAdmin = Boolean(
+      isMainOrMasterAdmin ||
+      (req.user && (req.user.role === 'admin' || req.user.isAdmin === true || req.headers['x-is-admin'] === 'true'))
+    );
+    const isCompanyAdmin = isSuperOrAdmin && !isMainOrMasterAdmin;
+    const allowedCompanies = Array.isArray(req.user?.allowedCompanies) && req.user.allowedCompanies.length > 0
+      ? req.user.allowedCompanies
+      : (Array.isArray(currentUser?.allowedCompanies) ? currentUser.allowedCompanies : []);
 
-    const cacheKey = `${rawUserId || 'anon'}_${isSuperOrAdmin ? 'admin' : (isClient ? 'client' : 'staff')}`;
+    const scopeSig = isMainOrMasterAdmin ? 'main_admin' : isCompanyAdmin ? `cadm_${allowedCompanies.join(',')}` : isClient ? 'client' : 'staff';
+    const cacheKey = `${rawUserId || 'anon'}_${scopeSig}`;
     const cachedEntry = groupsCache.get(cacheKey);
     if (cachedEntry && (Date.now() - cachedEntry.time < 15000)) {
       return res.json({ success: true, data: cachedEntry.data, cached: true });
@@ -73,8 +83,8 @@ const getGroups = async (req, res) => {
         members: currentUserId,
         isInternalOnly: { $ne: true }
       };
-    } else if (isSuperOrAdmin) {
-      // Administrators oversee all company group channels, and their own direct rooms
+    } else if (isMainOrMasterAdmin) {
+      // Main / Master Administrators oversee all company group channels, and their own direct rooms
       if (currentUserId || currentUserIdStr) {
         const userMemberFilter = { $in: [currentUserId, currentUserIdStr].filter(Boolean) };
         query = {
@@ -90,6 +100,17 @@ const getGroups = async (req, res) => {
           type: { $ne: 'direct' }
         };
       }
+    } else if (isCompanyAdmin) {
+      // C-003: Company Admins only see groups they belong to OR groups explicitly scoped to their allowedCompanies
+      const userMemberFilter = { $in: [currentUserId, currentUserIdStr].filter(Boolean) };
+      const companyRegexes = allowedCompanies.map(c => new RegExp(`^${String(c).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'));
+      query = {
+        isArchived: { $ne: true },
+        $or: [
+          { members: userMemberFilter },
+          ...(companyRegexes.length > 0 ? [{ companyEntity: { $in: companyRegexes }, type: { $ne: 'direct' } }] : [])
+        ]
+      };
     } else if (currentUserId || currentUserIdStr) {
       // Standard staff members ONLY see groups and chats where they are an explicit member
       const userMemberFilter = { $in: [currentUserId, currentUserIdStr].filter(Boolean) };
@@ -1066,9 +1087,10 @@ const getUsersForDM = async (req, res) => {
           name: { $not: /^TEST/i },
           username: { $not: /^TEST/i },
           email: { $not: /test-load|qa-bot|testbot/i },
-          isTest: { $ne: true }
+          isTest: { $ne: true },
+          status: { $nin: ['Inactive', 'Suspended'] }
         })
-          .select('_id name username email role department avatarUrl')
+          .select('_id name username email role department avatarUrl allowedCompanies status isMainAdmin')
           .maxTimeMS(3000)
           .lean()
           .then((users) => {
@@ -1105,9 +1127,31 @@ const getUsersForDM = async (req, res) => {
     }
 
     const allUsers = dmUsersCache || [];
-    const filtered = rawUserId
+    const reqEmail = (req.user?.email || '').toLowerCase();
+    const isMainOrMasterReq = Boolean(
+      req.user?.isMainAdmin === true ||
+      req.user?.role === 'super_admin' ||
+      req.user?.role === 'main_admin' ||
+      reqEmail === 'harshitsidapara2468@gmail.com'
+    );
+    const reqAllowed = Array.isArray(req.user?.allowedCompanies)
+      ? req.user.allowedCompanies.map(c => String(c).trim().toLowerCase())
+      : [];
+
+    let filtered = rawUserId
       ? allUsers.filter(u => String(u._id) !== String(rawUserId))
       : allUsers;
+
+    // C-003: Non-Main Admins only see active users within their assigned companies
+    if (!isMainOrMasterReq && reqAllowed.length > 0) {
+      filtered = filtered.filter((u) => {
+        if (u.isMainAdmin || u.role === 'super_admin') return false;
+        const uComps = Array.isArray(u.allowedCompanies)
+          ? u.allowedCompanies.map(c => String(c).trim().toLowerCase())
+          : [];
+        return uComps.some(c => reqAllowed.includes(c));
+      });
+    }
 
     res.json({ success: true, data: filtered });
   } catch (error) {

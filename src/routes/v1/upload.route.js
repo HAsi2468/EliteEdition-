@@ -45,7 +45,7 @@ const sharp = require('sharp');
 
 const ALLOWED_EXTENSIONS = new Set([
   '.jpg', '.jpeg', '.jfif', '.png', '.webp', '.pdf', '.gif',
-  '.csv', '.xlsx', '.xls', '.docx', '.doc', '.txt', '.zip', '.svg', '.bmp',
+  '.csv', '.xlsx', '.xls', '.docx', '.doc', '.txt', '.zip', '.bmp',
   '.md', '.markdown', '.json'
 ]);
 
@@ -58,7 +58,6 @@ const MIME_TO_EXT = {
   'image/webp': '.webp',
   'image/gif': '.gif',
   'image/bmp': '.bmp',
-  'image/svg+xml': '.svg',
   'application/pdf': '.pdf',
   'text/plain': '.txt',
   'text/csv': '.csv',
@@ -109,8 +108,8 @@ function verifyFileSignature(buffer, ext) {
     return (buffer[0] === 0xD0 && buffer[1] === 0xCF && buffer[2] === 0x11 && buffer[3] === 0xE0) ||
       (buffer[0] === 0x50 && buffer[1] === 0x4B);
   }
-  // CSV / plain text / SVG / Markdown / JSON (no null bytes in initial chunk)
-  if (cleanExt === '.csv' || cleanExt === '.txt' || cleanExt === '.svg' || cleanExt === '.md' || cleanExt === '.markdown' || cleanExt === '.json') {
+  // CSV / plain text / Markdown / JSON (no null bytes in initial chunk)
+  if (cleanExt === '.csv' || cleanExt === '.txt' || cleanExt === '.md' || cleanExt === '.markdown' || cleanExt === '.json') {
     return !buffer.slice(0, 512).includes(0x00);
   }
   return true;
@@ -120,6 +119,13 @@ const fileFilter = (req, file, cb) => {
   file.originalname = decodeUnicodeFileName(file.originalname);
   let ext = path.extname(file.originalname || '').toLowerCase();
   const mime = (file.mimetype || '').toLowerCase();
+
+  // C-004: Strictly block SVG files everywhere (XSS prevention)
+  if (ext === '.svg' || mime === 'image/svg+xml' || mime.includes('svg')) {
+    const err = new Error('SVG files (.svg) are strictly blocked for security reasons. Please upload PNG, JPG, WEBP, or PDF.');
+    err.statusCode = 400;
+    return cb(err, false);
+  }
 
   // If no extension or name is blob/generic, infer from mimetype
   if ((!ext || ext === '.') && MIME_TO_EXT[mime]) {
@@ -447,25 +453,28 @@ function isSafeImageUrl(targetUrl) {
       }
     }
 
-    // SVG Script Injection Guard (BUG-065 & SEC-007)
-    if (fileExt === '.svg' && fileBuffer) {
-      const svgStr = fileBuffer.toString('utf-8');
-      if (
-        /<script[\s>]/i.test(svgStr) ||
-        /javascript:/i.test(svgStr) ||
-        /onload\s*=/i.test(svgStr) ||
-        /onerror\s*=/i.test(svgStr) ||
-        /onclick\s*=/i.test(svgStr) ||
-        /<iframe[\s>]/i.test(svgStr) ||
-        /<object[\s>]/i.test(svgStr) ||
-        /<embed[\s>]/i.test(svgStr) ||
-        /href\s*=\s*['"]javascript:/i.test(svgStr)
-      ) {
-        if (req.file.path && fs.existsSync(req.file.path)) {
-          try { fs.unlinkSync(req.file.path); } catch (_) { }
-        }
-        return res.status(400).json({ error: 'Malicious SVG payload detected. Script tags, inline event handlers, and javascript: links are strictly forbidden.' });
+    // C-004: Strictly block SVG files and raw <svg> payloads everywhere
+    if (fileExt === '.svg' || fileMime.includes('svg')) {
+      if (req.file.path && fs.existsSync(req.file.path)) {
+        try { fs.unlinkSync(req.file.path); } catch (_) { }
       }
+      return res.status(400).json({ error: 'SVG files (.svg) are strictly blocked for security reasons. Please upload PNG, JPG, WEBP, or PDF.' });
+    }
+
+    // C-016: Check empty / 0-byte files BEFORE signature check so user sees clear empty-file error
+    if (!req.file.size || !fileBuffer || fileBuffer.length === 0) {
+      if (req.file.path && fs.existsSync(req.file.path)) {
+        try { fs.unlinkSync(req.file.path); } catch (_) { }
+      }
+      return res.status(400).json({ error: 'Uploaded file is empty (0 bytes). Please upload a valid non-empty file.' });
+    }
+
+    // Also block camouflaged SVG content uploaded with another extension
+    if (fileBuffer && /<svg[\s>]/i.test(fileBuffer.slice(0, 2048).toString('utf-8'))) {
+      if (req.file.path && fs.existsSync(req.file.path)) {
+        try { fs.unlinkSync(req.file.path); } catch (_) { }
+      }
+      return res.status(400).json({ error: 'SVG XML payloads are strictly blocked for security reasons.' });
     }
 
     // Magic bytes signature verification

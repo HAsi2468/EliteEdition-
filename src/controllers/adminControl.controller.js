@@ -593,6 +593,59 @@ const sendPaymentReminder = async (req, res) => {
   }
 };
 
+const getAuditLogs = async (req, res) => {
+  try {
+    if (!isAdminReq(req) || !db.AuditLog) {
+      return res.status(403).json({ error: 'Admin access required.' });
+    }
+    const { category, search, page = 1, limit = 50 } = req.query;
+    const filter = {};
+    if (category && category !== 'ALL') {
+      filter.category = String(category).toUpperCase();
+    }
+
+    const isMainOrMaster = Boolean(
+      req.user?.isMainAdmin === true ||
+      req.user?.role === 'super_admin' ||
+      (req.user?.email || '').toLowerCase() === 'harshitsidapara2468@gmail.com'
+    );
+    if (!isMainOrMaster) {
+      const allowed = Array.isArray(req.user?.allowedCompanies) ? req.user.allowedCompanies : [];
+      filter.allowedCompanies = { $in: allowed };
+    }
+
+    if (search && String(search).trim()) {
+      const s = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(s, 'i');
+      filter.$or = [
+        { action: regex },
+        { actorName: regex },
+        { actorEmail: regex },
+        { targetLabel: regex },
+      ];
+    }
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(200, Math.max(10, parseInt(limit, 10) || 50));
+    const [logs, total] = await Promise.all([
+      db.AuditLog.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((pageNum - 1) * limitNum)
+        .limit(limitNum)
+        .lean(),
+      db.AuditLog.countDocuments(filter),
+    ]);
+
+    return res.json({
+      success: true,
+      data: logs,
+      pagination: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch audit logs' });
+  }
+};
+
 module.exports = {
   getOverview,
   approveSampleDesign,
@@ -607,4 +660,5 @@ module.exports = {
   cleanupChatStorage,
   getPartyAgeing,
   sendPaymentReminder,
+  getAuditLogs,
 };

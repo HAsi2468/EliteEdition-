@@ -19,5 +19,6 @@ router.get('/chat-storage', ctrl.getChatStorage);
 router.post('/chat-storage/cleanup', ctrl.cleanupChatStorage);
 router.get('/party-ageing', ctrl.getPartyAgeing);
 router.post('/send-payment-reminder', ctrl.sendPaymentReminder);
+router.get('/audit-logs', ctrl.getAuditLogs);
 
 module.exports = router;
