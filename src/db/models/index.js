@@ -70,6 +70,7 @@ const db = {
   Complaint: require('./complaint.model'),
   Expense: require('./expense.model'),
   LedgerSettings: require('./ledgerSettings.model'),
+  BalanceSheetConfig: require('./balanceSheetConfig.model'),
   ChatRoom: require('./chat.model').ChatRoom,
   ChatMessage: require('./chat.model').ChatMessage,
   Task: require('./task.model').Task,
