@@ -593,15 +593,27 @@ const getStockOverview = async (req, res) => {
         if (!map[key].notes && t.notes) map[key].notes = t.notes;
       }
 
-      const qty = Number(t.qty) || 0;
-      const mtr = qty * (Number(t.metersPerRoll) || 0);
+      const rawQty = Number(t.qty) || 0;
+      const absQty = Math.abs(rawQty);
+      const mtr = absQty * (Number(t.metersPerRoll) || 0);
 
+      // Reversal safety: negative qtys adjust the opposing flow instead of producing negative KPIs (C-038)
       if (t.type === 'INWARD') {
-        map[key].totalInward += qty;
-        map[key].totalInwardMtr += mtr;
+        if (rawQty >= 0) {
+          map[key].totalInward += absQty;
+          map[key].totalInwardMtr += mtr;
+        } else {
+          map[key].totalOutward += absQty;
+          map[key].totalOutwardMtr += mtr;
+        }
       } else {
-        map[key].totalOutward += qty;
-        map[key].totalOutwardMtr += mtr;
+        if (rawQty >= 0) {
+          map[key].totalOutward += absQty;
+          map[key].totalOutwardMtr += mtr;
+        } else {
+          map[key].totalInward += absQty;
+          map[key].totalInwardMtr += mtr;
+        }
       }
     }
 
@@ -669,14 +681,25 @@ const getStockOverview = async (req, res) => {
             ? `${cGroupMat}___${cGroupColor}`
             : (cIsPaper ? `${cGroupMat}___${cNormPanna}` : `${cGroupMat}___${ct.unit || 'Meters'}___${cNormPanna}`);
           if (!cumMap[cKey]) cumMap[cKey] = { in: 0, out: 0, inMtr: 0, outMtr: 0 };
-          const cQty = Number(ct.qty) || 0;
-          const cMtr = cQty * (Number(ct.metersPerRoll) || 0);
+          const rawCQty = Number(ct.qty) || 0;
+          const absCQty = Math.abs(rawCQty);
+          const cMtr = absCQty * (Number(ct.metersPerRoll) || 0);
           if (ct.type === 'INWARD') {
-            cumMap[cKey].in += cQty;
-            cumMap[cKey].inMtr += cMtr;
+            if (rawCQty >= 0) {
+              cumMap[cKey].in += absCQty;
+              cumMap[cKey].inMtr += cMtr;
+            } else {
+              cumMap[cKey].out += absCQty;
+              cumMap[cKey].outMtr += cMtr;
+            }
           } else {
-            cumMap[cKey].out += cQty;
-            cumMap[cKey].outMtr += cMtr;
+            if (rawCQty >= 0) {
+              cumMap[cKey].out += absCQty;
+              cumMap[cKey].outMtr += cMtr;
+            } else {
+              cumMap[cKey].in += absCQty;
+              cumMap[cKey].inMtr += cMtr;
+            }
           }
         }
         for (const [k, v] of Object.entries(map)) {

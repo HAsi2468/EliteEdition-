@@ -1206,9 +1206,40 @@ const getStockValueData = async (req, res) => {
     }
 
     const raw = await db.Inventory.find(query).lean();
-    const { totalQty, totalSell, items } = groupInventoryItems(raw, 'currentlyAvailableStock');
+    // Enrich missing ₹0 purchasePrice from Product / InventoryProduct catalog costPrice / basePrice (C-039)
+    const zeroSkus = [...new Set(raw.filter(r => !(Number(r.purchasePrice) > 0) && r.skuCode).map(r => r.skuCode))];
+    const costBySku = new Map();
+    if (zeroSkus.length > 0) {
+      const [invProds, catProds] = await Promise.all([
+        db.InventoryProduct ? db.InventoryProduct.find({ skuCode: { $in: zeroSkus } }, { skuCode: 1, basePrice: 1, costPrice: 1 }).lean() : [],
+        db.Product ? db.Product.find({ skuCode: { $in: zeroSkus } }, { skuCode: 1, basePrice: 1, costPrice: 1 }).lean() : []
+      ]);
+      [...catProds, ...invProds].forEach(p => {
+        const c = Number(p?.costPrice || p?.basePrice || 0);
+        if (p?.skuCode && c > 0 && !costBySku.has(p.skuCode.toUpperCase())) {
+          costBySku.set(p.skuCode.toUpperCase(), c);
+        }
+      });
+    }
+    const enrichedRaw = raw.map(r => {
+      if (Number(r.purchasePrice) > 0) return r;
+      const fallbackCost = costBySku.get(String(r.skuCode || '').toUpperCase()) || 0;
+      return fallbackCost > 0 ? { ...r, purchasePrice: fallbackCost, isEstimatedCost: true } : r;
+    });
+
+    const { totalQty, totalSell, items } = groupInventoryItems(enrichedRaw, 'currentlyAvailableStock');
+    const totalPurchase = items.reduce((sum, it) => sum + (Number(it.totalPurchaseAmount) || 0), 0);
+    const zeroCostCount = items.filter(it => !(Number(it.purchasePrice) > 0)).length;
     await enrichImages(items);
-    res.json({ totalQty, totalSell, items });
+    res.json({
+      totalQty,
+      totalPurchase: Math.round(totalPurchase * 100) / 100,
+      totalSell,
+      totalValue: totalPurchase > 0 ? Math.round(totalPurchase * 100) / 100 : totalSell,
+      zeroCostCount,
+      uniqueSkus: items.length,
+      items
+    });
   } catch (err) {
     logger.error('getStockValueData error: %o', err);
     res.status(500).json({ error: 'Internal Server Error', details: err.message });
@@ -1293,15 +1324,27 @@ const getStockOutwardData = async (req, res) => {
 
     const stockOutLogs = await db.StockOut.find(query).sort({ created_date_time: -1 }).lean();
     const uniqueSkus = [...new Set(stockOutLogs.map(l => l.skuCode).filter(Boolean))];
-    const invDocs = uniqueSkus.length > 0
-      ? await db.Inventory.find(
-          { skuCode: { $in: uniqueSkus } },
-          { skuCode: 1, itemName: 1, party: 1, facility: 1, size: 1, purchasePrice: 1, salePrice: 1, imageUrl: 1 }
-        ).lean()
-      : [];
+    const [invDocs, catProds] = await Promise.all([
+      uniqueSkus.length > 0
+        ? db.Inventory.find(
+            { skuCode: { $in: uniqueSkus } },
+            { skuCode: 1, itemName: 1, party: 1, facility: 1, size: 1, purchasePrice: 1, salePrice: 1, imageUrl: 1 }
+          ).lean()
+        : [],
+      uniqueSkus.length > 0 && db.Product
+        ? db.Product.find(
+            { skuCode: { $in: uniqueSkus } },
+            { skuCode: 1, basePrice: 1, costPrice: 1, price: 1, description: 1 }
+          ).lean()
+        : []
+    ]);
     const invMap = new Map();
     invDocs.forEach(doc => {
       if (doc?.skuCode && !invMap.has(doc.skuCode)) invMap.set(doc.skuCode, doc);
+    });
+    const catMap = new Map();
+    catProds.forEach(p => {
+      if (p?.skuCode && !catMap.has(p.skuCode.toUpperCase())) catMap.set(p.skuCode.toUpperCase(), p);
     });
 
     let totalQty = 0;
@@ -1312,17 +1355,20 @@ const getStockOutwardData = async (req, res) => {
     const items = [];
     for (const log of stockOutLogs) {
       const inv = invMap.get(log.skuCode);
-      const qty = Number(log.qtyOut || 1);
-      const buyPrice = Number(inv?.purchasePrice || 0);
-      const sellPrice = Number(inv?.salePrice || 0);
-      const buyVal = qty * buyPrice;
-      const sellVal = qty * sellPrice;
+      const cat = catMap.get(String(log.skuCode || '').toUpperCase());
+      const rawQty = Number(log.qtyOut || 1);
+      const isReturnAdjustment = rawQty < 0;
+      const absQty = Math.abs(rawQty);
+      const buyPrice = Number(log.purchasePrice || inv?.purchasePrice || cat?.costPrice || cat?.basePrice || 0);
+      const sellPrice = Number(log.salePrice || inv?.salePrice || cat?.price || 0);
+      const buyVal = rawQty * buyPrice;
+      const sellVal = rawQty * sellPrice;
       const facName = log.facility || inv?.facility || 'Pankhudi';
 
-      totalQty += qty;
+      totalQty += rawQty;
       totalPurchase += buyVal;
       totalSell += sellVal;
-      byFacility[facName] = (byFacility[facName] || 0) + qty;
+      byFacility[facName] = (byFacility[facName] || 0) + rawQty;
 
       items.push({
         _id: log._id,
@@ -1330,17 +1376,20 @@ const getStockOutwardData = async (req, res) => {
         created_date_time: log.created_date_time || log.createdAt,
         skuCode: log.skuCode,
         sku: log.skuCode,
-        itemName: inv?.itemName || log.skuCode || 'Unknown',
+        itemName: inv?.itemName || cat?.description || log.skuCode || 'Unknown',
         party: log.party || inv?.party || 'N/A',
         facility: facName,
         size: inv?.size || log.size || 'N/A',
-        sizes: [{ size: inv?.size || log.size || 'N/A', qty }],
-        qty: qty,
-        total: qty,
+        sizes: [{ size: inv?.size || log.size || 'N/A', qty: isReturnAdjustment ? absQty : rawQty }],
+        qty: rawQty,
+        total: rawQty,
+        isReturnAdjustment,
         purchasePrice: buyPrice,
-        totalPurchaseAmount: buyVal,
+        totalPurchaseAmount: Math.round(buyVal * 100) / 100,
         salePrice: sellPrice,
-        totalSellableAmount: sellVal,
+        totalSellableAmount: Math.round(sellVal * 100) / 100,
+        profit: buyPrice > 0 ? Math.round((sellVal - buyVal) * 100) / 100 : 0,
+        costMissing: buyPrice <= 0,
         imageUrl: inv?.imageUrl || '',
       });
     }

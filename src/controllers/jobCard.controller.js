@@ -462,7 +462,7 @@ const getAllJobCards = async (req, res) => {
     let totalMtr = 0;
     let statusCounts = {};
 
-    const shouldSkipStats = req.query.skipStats === 'true' || Number(page) > 1;
+    const shouldSkipStats = req.query.skipStats === 'true';
 
     if (shouldSkipStats) {
       total = await db.JobCard.countDocuments(filter);

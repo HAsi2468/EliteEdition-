@@ -40,6 +40,11 @@ const productSchema = new mongoose.Schema(
 			type: [String],
 			default: [],
 		},
+		designName: {
+			type: String,
+			default: '',
+			trim: true,
+		},
 		size: {
 			type: [String],
 			default: [],

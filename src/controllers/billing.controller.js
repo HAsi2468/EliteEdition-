@@ -5371,6 +5371,36 @@ const createPurchase = async (req, res) => {
       }
     }
 
+    // Auto-sync Inventory Purchase line items into RawMaterialTransaction INWARD (C-040)
+    if (!isContra && /inventory/i.test(String(purchaseData.purchaseType || 'inventory')) && Array.isArray(purchaseData.items) && purchaseData.items.length > 0) {
+      try {
+        const RawMaterialTransaction = require('../db/models/rawMaterialTransaction.model');
+        const rmDocs = purchaseData.items
+          .filter(it => it && it.itemName && String(it.itemName).trim() && (Number(it.qty ?? it.quantity) || 0) > 0)
+          .map(it => ({
+            type: 'INWARD',
+            companyEntity: purchaseData.companyEntity || 'Elite Digital Prints',
+            challanNo: purchase.purchaseNo || purchaseData.billNo || '',
+            vendorName: purchaseData.vendorName || '',
+            materialName: String(it.itemName).trim(),
+            qty: Number(it.qty ?? it.quantity) || 0,
+            unit: it.unit || 'Meters',
+            date: purchaseData.date ? new Date(purchaseData.date) : new Date(),
+            notes: `Auto-synced from Inventory Purchase #${purchase.purchaseNo || ''}`,
+            hsnCode: it.hsnCode || '',
+            unitPrice: Number(it.unitPrice ?? it.rate) || 0,
+            totalAmount: Number(it.totalAmount ?? it.amount) || 0,
+            sourceDocId: purchase._id,
+            sourceDocType: 'PURCHASE'
+          }));
+        if (rmDocs.length > 0) {
+          await RawMaterialTransaction.insertMany(rmDocs);
+        }
+      } catch (rmErr) {
+        logger.warn('Purchase -> RawMaterial auto-inward sync warning: %s', rmErr.message);
+      }
+    }
+
     res.status(201).json({ success: true, data: purchase });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);

@@ -9,7 +9,8 @@ const billingItemSchema = new mongoose.Schema(
     unit: { type: String, default: 'Meters' },
     taxRate: { type: Number, default: 18 }, // GST %
     taxTreatment: { type: String, default: 'Taxable', trim: true },
-    category: { type: String, default: 'Printing Services' }
+    category: { type: String, default: 'Printing Services' },
+    isActive: { type: Boolean, default: true, index: true }
   },
   {
     timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }

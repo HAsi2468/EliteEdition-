@@ -1511,10 +1511,16 @@ const getCourierAnalytics = async (req, res) => {
       totalDispatched += 1;
       courierStats[c].totalValue += (o.totalPrice || 0);
 
-      if (o.returnDate || o.saleOrderStatus === 'RETURNED') {
+      const st = String(o.saleOrderStatus || '').toUpperCase();
+      if (o.returnDate || st === 'RETURNED' || st === 'RTO') {
         courierStats[c].returned += 1;
         totalReturned += 1;
-      } else if (o.deliveryTime || o.saleOrderStatus === 'DELIVERED') {
+      } else if (
+        st === 'DELIVERED' ||
+        st === 'COMPLETE' ||
+        st === 'COMPLETED' ||
+        (o.deliveryTime && !['DISPATCHED', 'SHIPPED', 'IN_TRANSIT', 'PROCESSING', 'CREATED', 'PICKED', 'PACKED'].includes(st))
+      ) {
         courierStats[c].delivered += 1;
         totalDelivered += 1;
       } else {
