@@ -23,14 +23,19 @@ const getSalseListFromDB = async (
     const sortDir = String(sortOrder || 'desc').toLowerCase() === 'asc' ? 1 : -1;
 
     // Aggregate order-level summary metrics for filtered dataset so KPI cards match full query
+    // Note: totalPrice, mrp, discount are stored as Strings in SalesList, so $convert to double is required
+    const toDouble = (field) => ({
+      $convert: { input: field, to: 'double', onError: 0, onNull: 0 }
+    });
+
     const summaryPromise = db.SalesList.aggregate([
       { $match: whereClause },
       {
         $group: {
           _id: null,
           totalOrders: { $sum: 1 },
-          totalRevenue: { $sum: { $ifNull: ['$totalPrice', 0] } },
-          totalUnits: { $sum: { $ifNull: ['$saleCount', 1] } },
+          totalRevenue: { $sum: toDouble('$totalPrice') },
+          totalUnits: { $sum: { $convert: { input: '$saleCount', to: 'double', onError: 1, onNull: 1 } } },
           deliveredCount: {
             $sum: {
               $cond: [{ $in: [{ $toUpper: { $ifNull: ['$saleOrderStatus', ''] } }, ['DELIVERED', 'COMPLETE']] }, 1, 0]
@@ -93,9 +98,9 @@ const getSalseListFromDB = async (
             itemTypeColor: { $max: '$itemTypeColor' },
             itemTypeBrand: { $max: '$itemTypeBrand' },
             itemTypeSize: { $max: '$itemTypeSize' },
-            mrp: { $max: '$mrp' },
-            totalPrice: { $sum: { $ifNull: ['$totalPrice', 0] } },
-            discount: { $sum: { $ifNull: ['$discount', 0] } },
+            mrp: { $max: toDouble('$mrp') },
+            totalPrice: { $sum: toDouble('$totalPrice') },
+            discount: { $sum: toDouble('$discount') },
             shippingAddressCity: { $max: '$shippingAddressCity' },
             shippingAddressState: { $max: '$shippingAddressState' },
             shippingAddressPincode: { $max: '$shippingAddressPincode' },

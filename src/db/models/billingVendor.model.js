@@ -16,6 +16,7 @@ const billingVendorSchema = new mongoose.Schema(
     stateCode: { type: String, default: '24', trim: true },
     country: { type: String, default: 'India', trim: true },
     openingBalance: { type: Number, default: 0 },
+    taxTreatment: { type: String, default: 'Registered B2B', trim: true },
     vendorType: { type: String, default: 'Fabric', trim: true }
   },
   {

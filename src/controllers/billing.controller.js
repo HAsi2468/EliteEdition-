@@ -4357,6 +4357,10 @@ const validateVendorPayload = (body) => {
       }
     }
     body.gstin = cleanGstin;
+    if (/^[0-9]{2}/.test(cleanGstin)) {
+      body.stateCode = cleanGstin.slice(0, 2);
+      if (!body.taxTreatment) body.taxTreatment = 'Registered B2B';
+    }
   }
   return null;
 };
@@ -4456,13 +4460,14 @@ const validateItemPayload = (body) => {
     body.unitPrice = numPrice;
   }
 
-  if (body.hsnCode && String(body.hsnCode).trim()) {
-    const cleanHsn = String(body.hsnCode).trim();
-    if (!/^\d{4,8}$/.test(cleanHsn)) {
-      return 'Invalid HSN/SAC code. Must consist of 4 to 8 numeric digits.';
-    }
-    body.hsnCode = cleanHsn;
+  if (!body.hsnCode || !String(body.hsnCode).trim()) {
+    return 'HSN/SAC Code is required (4 to 8 numeric digits).';
   }
+  const cleanHsn = String(body.hsnCode).trim();
+  if (!/^\d{4,8}$/.test(cleanHsn)) {
+    return 'Invalid HSN/SAC code. Must consist of 4 to 8 numeric digits.';
+  }
+  body.hsnCode = cleanHsn;
 
   if (body.taxRate !== undefined && body.taxRate !== null && body.taxRate !== '') {
     const numTax = Number(body.taxRate);
@@ -4785,7 +4790,7 @@ const getPurchases = async (req, res) => {
         error: 'Access denied: You do not have permission to access Purchase records.'
       });
     }
-    let { companyEntity, search } = req.query;
+    let { companyEntity, search, dateStart, dateEnd } = req.query;
     let activeCompany = companyEntity || req.headers['x-company-id'] || req.headers['x-company'];
     if (!activeCompany && Array.isArray(req.user?.allowedCompanies) && req.user.allowedCompanies.length > 0) {
       activeCompany = req.user.allowedCompanies[0];
@@ -4800,30 +4805,31 @@ const getPurchases = async (req, res) => {
         error: `Access denied: You do not have permission to access purchases for '${activeCompany || 'unspecified company'}'.`
       });
     }
-    let query = {};
+    const andConditions = [];
     if (activeCompany && activeCompany !== 'ALL') {
-      query = buildPurchaseCompanyFilter(activeCompany);
+      andConditions.push(buildPurchaseCompanyFilter(activeCompany));
+    }
+    if (dateStart || dateEnd) {
+      const dsStr = dateStart ? String(dateStart).split('T')[0] : '';
+      const deStr = dateEnd ? String(dateEnd).split('T')[0] : '';
+      const dq = {};
+      if (dsStr) dq.$gte = new Date(`${dsStr}T00:00:00.000Z`);
+      if (deStr) dq.$lte = new Date(`${deStr}T23:59:59.999Z`);
+      andConditions.push({ date: dq });
     }
     if (search && search.trim()) {
       const s = search.trim();
-      const searchConditions = [
-        { purchaseNo: { $regex: s, $options: 'i' } },
-        { billNo: { $regex: s, $options: 'i' } },
-        { vendorName: { $regex: s, $options: 'i' } },
-        { itemName: { $regex: s, $options: 'i' } },
-        { 'items.itemName': { $regex: s, $options: 'i' } }
-      ];
-      if (query.$or) {
-        query = {
-          $and: [
-            { $or: query.$or },
-            { $or: searchConditions }
-          ]
-        };
-      } else {
-        query.$or = searchConditions;
-      }
+      andConditions.push({
+        $or: [
+          { purchaseNo: { $regex: s, $options: 'i' } },
+          { billNo: { $regex: s, $options: 'i' } },
+          { vendorName: { $regex: s, $options: 'i' } },
+          { itemName: { $regex: s, $options: 'i' } },
+          { 'items.itemName': { $regex: s, $options: 'i' } }
+        ]
+      });
     }
+    const query = andConditions.length === 1 ? andConditions[0] : (andConditions.length > 1 ? { $and: andConditions } : {});
     const purchases = await BillingPurchase.find(query).sort({ date: -1, createdAt: -1 }).lean();
 
     // Auto-backfill missing vendor snapshots or missing 5% GST on historical Mill Jobwork / Gray Fabric purchases
@@ -5036,8 +5042,31 @@ const createPurchase = async (req, res) => {
     if (purchaseData.date) {
       purchaseData.date = new Date(purchaseData.date);
     }
+    if (purchaseData.billDate) {
+      purchaseData.billDate = new Date(purchaseData.billDate);
+    }
     if (purchaseData.dueDate) {
       purchaseData.dueDate = new Date(purchaseData.dueDate);
+    }
+    // Auto-compute Indian Financial Year (e.g. FY 2026-27) from Bill/Inward date
+    if (!purchaseData.financialYear) {
+      const refD = purchaseData.billDate || purchaseData.date || new Date();
+      if (!isNaN(new Date(refD).getTime())) {
+        const dObj = new Date(refD);
+        const startYr = dObj.getMonth() >= 3 ? dObj.getFullYear() : dObj.getFullYear() - 1;
+        purchaseData.financialYear = `FY ${startYr}-${String(startYr + 1).slice(-2)}`;
+      }
+    }
+    // Derive vendor stateCode from GSTIN and enforce IGST vs CGST_SGST consistency (C-024)
+    if (purchaseData.vendor && purchaseData.vendor.gstin) {
+      const g = String(purchaseData.vendor.gstin).trim().toUpperCase();
+      purchaseData.vendor.gstin = g;
+      if (/^[0-9]{2}/.test(g)) {
+        purchaseData.vendor.stateCode = g.slice(0, 2);
+        if (!isContra && purchaseData.vendor.stateCode !== '24') {
+          purchaseData.taxType = 'IGST';
+        }
+      }
     }
     if (!purchaseData.vendorName && purchaseData.vendor) {
       purchaseData.vendorName = purchaseData.vendor.businessName || purchaseData.vendor.name || '';
@@ -5094,6 +5123,8 @@ const createPurchase = async (req, res) => {
       }
 
       const sub = Number(purchaseData.subtotal || purchaseData.subtotalAmount || purchaseData.taxableAmount || computedSubtotal || 0);
+      const freightAmt = Math.max(0, Number(purchaseData.freightCharges) || 0);
+      purchaseData.freightCharges = parseFloat(freightAmt.toFixed(2));
       const taxable = Number(purchaseData.taxableAmount || sub || 0);
       purchaseData.subtotal = parseFloat(sub.toFixed(2));
       purchaseData.subtotalAmount = parseFloat(sub.toFixed(2));
@@ -5119,11 +5150,18 @@ const createPurchase = async (req, res) => {
         purchaseData.igstAmount = 0;
       }
 
-      if (taxable > 0 && totalTax > 0) {
-        const expectedRawTotal = taxable + totalTax;
+      if (taxable > 0 && totalTax >= 0) {
+        const expectedRawTotal = taxable + freightAmt + totalTax;
+        const rawRoundOff = Number(purchaseData.roundOff || 0);
+        // Reject distorted manual round-off beyond ±₹10 (C-031)
+        if (Math.abs(rawRoundOff) > 10) {
+          return res.status(400).json({
+            success: false,
+            error: `Manual round-off (₹${rawRoundOff.toFixed(2)}) cannot exceed ±₹10.00. Use Freight Charges or Discount instead.`
+          });
+        }
         const currentGrand = Number(purchaseData.grandTotal || purchaseData.totalAmount || 0);
-        // If caller accidentally sent untaxed subtotal as grandTotal, add the GST and round off
-        if (currentGrand <= taxable + 0.01) {
+        if (currentGrand <= taxable + 0.01 || (freightAmt > 0 && currentGrand < expectedRawTotal - 10)) {
           const roundedGrand = purchaseData.enableRoundOff !== false ? Math.round(expectedRawTotal) : parseFloat(expectedRawTotal.toFixed(2));
           purchaseData.roundOff = parseFloat((roundedGrand - expectedRawTotal).toFixed(2));
           purchaseData.grandTotal = roundedGrand;
@@ -5346,8 +5384,31 @@ const updatePurchase = async (req, res) => {
     if (purchaseData.date) {
       purchaseData.date = new Date(purchaseData.date);
     }
+    if (purchaseData.billDate) {
+      purchaseData.billDate = new Date(purchaseData.billDate);
+    }
     if (purchaseData.dueDate) {
       purchaseData.dueDate = new Date(purchaseData.dueDate);
+    }
+    // Auto-compute Indian Financial Year (e.g. FY 2026-27) from Bill/Inward date
+    if (!purchaseData.financialYear) {
+      const refD = purchaseData.billDate || purchaseData.date || new Date();
+      if (!isNaN(new Date(refD).getTime())) {
+        const dObj = new Date(refD);
+        const startYr = dObj.getMonth() >= 3 ? dObj.getFullYear() : dObj.getFullYear() - 1;
+        purchaseData.financialYear = `FY ${startYr}-${String(startYr + 1).slice(-2)}`;
+      }
+    }
+    // Derive vendor stateCode from GSTIN and enforce IGST vs CGST_SGST consistency (C-024)
+    if (purchaseData.vendor && purchaseData.vendor.gstin) {
+      const g = String(purchaseData.vendor.gstin).trim().toUpperCase();
+      purchaseData.vendor.gstin = g;
+      if (/^[0-9]{2}/.test(g)) {
+        purchaseData.vendor.stateCode = g.slice(0, 2);
+        if (!isContra && purchaseData.vendor.stateCode !== '24') {
+          purchaseData.taxType = 'IGST';
+        }
+      }
     }
     if (!purchaseData.vendorName && purchaseData.vendor) {
       purchaseData.vendorName = purchaseData.vendor.businessName || purchaseData.vendor.name || '';

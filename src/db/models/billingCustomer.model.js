@@ -15,6 +15,7 @@ const billingCustomerSchema = new mongoose.Schema(
     state: { type: String, default: 'Gujarat' },
     stateCode: { type: String, default: '24' },
     country: { type: String, default: 'India' },
+    taxTreatment: { type: String, default: 'Registered B2B', trim: true },
     openingBalance: { type: Number, default: 0 }
   },
   {

@@ -519,7 +519,7 @@ const getAll = async (req, res) => {
 
     const [data, total, ledgerSummary] = await Promise.all([
       db.Expense.find(filter)
-        .sort({ date: -1, createdAt: -1 })
+        .sort({ date: -1, voucherNo: -1, createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
         .lean(),
@@ -879,6 +879,23 @@ const create = async (req, res) => {
 
     if (!payload.status) {
       payload.status = 'APPROVED';
+    }
+
+    // Sanitize optional GST & ITC tracking on Expense vouchers (C-025)
+    const gstRateNum = Math.min(28, Math.max(0, Number(payload.gstRate) || 0));
+    payload.gstRate = gstRateNum;
+    if (gstRateNum > 0) {
+      const explicitGst = Number(payload.gstAmount);
+      payload.gstAmount = explicitGst > 0
+        ? Math.round(explicitGst * 100) / 100
+        : Math.round(((Number(payload.amount) * gstRateNum) / (100 + gstRateNum)) * 100) / 100;
+      payload.itcEligible = Boolean(payload.itcEligible !== false && (payload.vendorGstin || '').trim().length >= 15);
+    } else {
+      payload.gstAmount = 0;
+      payload.itcEligible = false;
+    }
+    if (payload.vendorGstin) {
+      payload.vendorGstin = String(payload.vendorGstin).trim().toUpperCase();
     }
 
     const activeUserName = req.headers['x-user-name'] || req.user?.name || payload.userName || payload.createdBy || 'Staff User';

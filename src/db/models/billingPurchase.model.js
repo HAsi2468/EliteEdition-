@@ -40,7 +40,9 @@ const billingPurchaseSchema = new mongoose.Schema(
       narration: { type: String, default: '' }
     },
     ourChallanNo: { type: String, default: '' },
-    date: { type: Date, default: Date.now },
+    date: { type: Date, default: Date.now }, // Goods Inward / Entry Date
+    billDate: { type: Date }, // Supplier Tax Invoice Date (can differ from Inward Date)
+    financialYear: { type: String, default: '', trim: true },
     dueDate: { type: Date },
 
     // Vendor / Supplier Details (counterpart to Customer details in Invoice)
@@ -89,9 +91,20 @@ const billingPurchaseSchema = new mongoose.Schema(
     gstAmount: { type: Number, default: 0 },
 
     enableRoundOff: { type: Boolean, default: true },
+    freightCharges: { type: Number, default: 0 },
+    freightTaxRate: { type: Number, default: 0 },
     roundOff: { type: Number, default: 0 },
     totalAmount: { type: Number, default: 0 },
     grandTotal: { type: Number, default: 0 },
+    debitNotes: [
+      {
+        debitNoteNo: { type: String, trim: true },
+        date: { type: Date, default: Date.now },
+        amount: { type: Number, default: 0 },
+        reason: { type: String, default: '' },
+        createdBy: { type: String, default: '' }
+      }
+    ],
 
     // Optional TDS Deduction (OFF by default)
     enableTds: { type: Boolean, default: false },

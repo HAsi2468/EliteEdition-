@@ -146,10 +146,11 @@ exports.getTable12Aggregates = async (req, res) => {
 
         // Total quantity: 0 for service/SAC without physical measurement
         const qty = isService && (/oth/i.test(uqc) || Number(it.qty) <= 0) ? 0 : Number(it.qty || 0);
+        const netLineSub = Number(it.qty || 0) * Number(it.effectivePrice != null ? it.effectivePrice : (it.unitPrice || 0)) - Number(it.discountAmt ?? it.discountAmount ?? 0);
         const taxable = Number(
-          it.totalAmount != null
-            ? it.totalAmount
-            : (Number(it.qty || 0) * Number(it.unitPrice || 0) - Number(it.discountAmt || 0))
+          it.taxableAmount != null
+            ? it.taxableAmount
+            : (netLineSub > 0 ? netLineSub : (it.totalAmount || 0))
         ) || 0;
 
         let igst = 0;
@@ -157,11 +158,27 @@ exports.getTable12Aggregates = async (req, res) => {
         let sgst = 0;
         const cess = 0;
 
-        if (isInterState) {
-          igst = taxable * (taxRate / 100);
+        if (items.length === 1 && (Number(inv.totalTax || 0) > 0 || Number(inv.cgstAmount || 0) > 0 || Number(inv.igstAmount || 0) > 0)) {
+          if (isInterState) {
+            igst = Number(inv.igstAmount || inv.totalTax || 0);
+          } else {
+            cgst = Number(inv.cgstAmount || ((inv.totalTax || 0) / 2));
+            sgst = Number(inv.sgstAmount || ((inv.totalTax || 0) / 2));
+          }
+        } else if (it.taxAmount != null && Number(it.taxAmount) >= 0) {
+          const lineTax = Number(it.taxAmount);
+          if (isInterState) igst = lineTax;
+          else {
+            cgst = Math.round((lineTax / 2) * 100) / 100;
+            sgst = Math.round((lineTax - cgst) * 100) / 100;
+          }
         } else {
-          cgst = taxable * (taxRate / 2 / 100);
-          sgst = taxable * (taxRate / 2 / 100);
+          if (isInterState) {
+            igst = Math.round((taxable * (taxRate / 100)) * 100) / 100;
+          } else {
+            cgst = Math.round((taxable * (taxRate / 2 / 100)) * 100) / 100;
+            sgst = Math.round((taxable * (taxRate / 2 / 100)) * 100) / 100;
+          }
         }
 
         const totalVal = taxable + igst + cgst + sgst + cess;
@@ -863,9 +880,9 @@ exports.exportGstr1Json = async (req, res) => {
       for (const it of items) {
         const rt = Number(it.taxRate ?? 5);
         const qty = Number(it.qty || 0);
-        const lineSub = Number((qty * Number(it.unitPrice || 0) - Number(it.discountAmt || 0)).toFixed(2));
-        const txval = lineSub > 0 ? lineSub : Number((Number(it.totalAmount || 0) - Number(it.taxAmount || 0)).toFixed(2));
-        const taxAmt = Number(it.taxAmount || ((txval * rt) / 100));
+        const lineSub = Number((qty * Number(it.effectivePrice != null ? it.effectivePrice : (it.unitPrice || 0)) - Number(it.discountAmt ?? it.discountAmount ?? 0)).toFixed(2));
+        const txval = it.taxableAmount != null ? Number(it.taxableAmount) : (lineSub > 0 ? lineSub : Number((Number(it.totalAmount || 0) - Number(it.taxAmount || 0)).toFixed(2)));
+        const taxAmt = it.taxAmount != null ? Number(it.taxAmount) : Number(((txval * rt) / 100).toFixed(2));
         const iamt = isInterState ? taxAmt : 0;
         const camt = isInterState ? 0 : taxAmt / 2;
         const samt = isInterState ? 0 : taxAmt / 2;
