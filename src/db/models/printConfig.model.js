@@ -352,6 +352,10 @@ const printConfigSchema = new mongoose.Schema(
       type: Array,
       default: [],
     },
+    deletedGrayLotIds: {
+      type: [String],
+      default: [],
+    },
     millChallans: {
       type: Array,
       default: [],
