@@ -1045,6 +1045,13 @@ const createInvoice = async (req, res) => {
         });
       }
       invoiceData.invoiceNo = explicitInvoiceNo;
+      // Safeguard: Extract numeric sequence from explicitInvoiceNo to keep invoiceSeq in sync
+      const seqMatch = explicitInvoiceNo.match(/(\d+)(?!.*\d)/);
+      if (seqMatch) {
+        invoiceData.invoiceSeq = parseInt(seqMatch[1], 10);
+      } else if (!invoiceData.invoiceSeq) {
+        invoiceData.invoiceSeq = 1;
+      }
     } else {
       // Auto-assign sequential invoice number
       const lastInvoice = await BillingInvoice.findOne(filter, 'invoiceSeq').sort({ invoiceSeq: -1 });
@@ -6160,7 +6167,27 @@ const getInvoiceHtml = async (req, res) => {
   }
 };
 
+const downloadLedgerPdf = async (req, res) => {
+  try {
+    const { html, title } = req.body;
+    if (!html) {
+      return res.status(400).json({ error: 'HTML content is required' });
+    }
+    const { MvvmPdfService } = require('../pdf');
+    const pdfBuffer = await MvvmPdfService.htmlToPdf(html);
+    const safeTitle = (title || 'Ledger_Statement').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `${safeTitle.endsWith('.pdf') ? safeTitle : safeTitle + '.pdf'}`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    return res.send(pdfBuffer);
+  } catch (err) {
+    logger.error('Error generating ledger PDF: %s', err.stack || err.message);
+    return res.status(500).json({ error: err.message || 'Failed to render ledger PDF' });
+  }
+};
+
 module.exports = {
+  downloadLedgerPdf,
   getBillingDashboardStats,
   getInvoices,
   getInvoiceById,
