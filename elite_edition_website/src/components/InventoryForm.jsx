@@ -49,6 +49,9 @@ export default function InventoryForm({ item, isCatalog = true, onSubmit, onClos
     salePrice: 0.0,
     hsnCode: '',
     imageUrl: '',
+    color: '',
+    designName: '',
+    enabled: true,
     currentlyAvailableStock: 0,
     challanNo: '',
   });
@@ -125,6 +128,9 @@ export default function InventoryForm({ item, isCatalog = true, onSubmit, onClos
         salePrice: item.price ?? item.salePrice ?? 0.0,
         hsnCode: item.hsnCode || '',
         imageUrl: item.imageUrl || '',
+        color: Array.isArray(item.color) ? item.color.join(', ') : (item.color || ''),
+        designName: item.designName || '',
+        enabled: item.enabled !== false,
         currentlyAvailableStock: item.currentlyAvailableStock ?? item.qty ?? 0,
         challanNo: item.challanNo || '',
       });
@@ -385,6 +391,9 @@ export default function InventoryForm({ item, isCatalog = true, onSubmit, onClos
       party: primaryBrand,
       brand: primaryBrand,
       brandCodes: validBrandCodes,
+      color: formData.color ? String(formData.color).split(',').map(s => s.trim()).filter(Boolean) : [],
+      designName: formData.designName || '',
+      enabled: formData.enabled !== false,
       description: formData.itemName,
       basePrice: Number(formData.purchasePrice) || 0.0,
       price: Number(formData.salePrice) || 0.0,
@@ -708,6 +717,43 @@ export default function InventoryForm({ item, isCatalog = true, onSubmit, onClos
                     placeholder="e.g., CH-2026-001"
                     style={styles.input}
                   />
+                </div>
+              </div>
+
+              {/* Color, Design / Variant & Active Status (C-085, C-086) */}
+              <div className="inventory-form-row-2col" style={{ ...styles.formRow2Col, gridTemplateColumns: '1fr 1fr auto' }}>
+                <div style={styles.fieldCol}>
+                  <label style={styles.label}>Color(s)</label>
+                  <input
+                    type="text"
+                    name="color"
+                    value={formData.color || ''}
+                    onChange={handleChange}
+                    placeholder="e.g., Maroon, Navy Blue"
+                    style={styles.input}
+                  />
+                </div>
+                <div style={styles.fieldCol}>
+                  <label style={styles.label}>Design / Variant</label>
+                  <input
+                    type="text"
+                    name="designName"
+                    value={formData.designName || ''}
+                    onChange={handleChange}
+                    placeholder="e.g., Floral Block Print"
+                    style={styles.input}
+                  />
+                </div>
+                <div style={styles.fieldCol}>
+                  <label style={styles.label}>Catalog Status</label>
+                  <select
+                    value={formData.enabled !== false ? 'active' : 'inactive'}
+                    onChange={e => setFormData(prev => ({ ...prev, enabled: e.target.value === 'active' }))}
+                    style={{ ...styles.input, fontWeight: 700, color: formData.enabled !== false ? '#047857' : '#dc2626' }}
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
                 </div>
               </div>
 

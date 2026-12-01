@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   SlidersHorizontal,
   Search,
@@ -340,20 +341,17 @@ export default function UnifiedFilterPopover(props) {
           )}
         </button>
 
-        {/* Backdrop for click outside */}
-        {isOpen && (
-          <div className="ufp-backdrop" onClick={() => setIsOpen(false)} />
-        )}
-
-        {/* Popover Dropdown Card */}
-        {isOpen && (
-          <div
-            ref={popoverRef}
-            className={`ufp-popover ${align === 'right' ? 'ufp-align-right' : ''}`}
-            style={popoverStyle}
-            role="dialog"
-            aria-label="Filter Options"
-          >
+        {/* Backdrop & Popover rendered in document.body portal so parent backdrop-filter/transform/overflow never traps position:fixed */}
+        {isOpen && typeof document !== 'undefined' && createPortal(
+          <>
+            <div className="ufp-backdrop" onClick={() => setIsOpen(false)} />
+            <div
+              ref={popoverRef}
+              className={`ufp-popover ${align === 'right' ? 'ufp-align-right' : ''}`}
+              style={popoverStyle}
+              role="dialog"
+              aria-label="Filter Options"
+            >
             {/* Header */}
             <div className="ufp-header">
               <div className="ufp-title-wrap">
@@ -540,6 +538,8 @@ export default function UnifiedFilterPopover(props) {
               </button>
             </div>
           </div>
+          </>,
+          document.body
         )}
       </div>
 

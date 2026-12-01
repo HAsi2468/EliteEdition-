@@ -173,9 +173,12 @@ export function getDatePresetRange(preset, customStart = '', customEnd = '') {
       end = parseCustomBoundary(customEnd, true);
 
       if (start && end && start > end) {
-        const temp = start;
-        start = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 0, 0, 0, 0);
-        end = new Date(temp.getFullYear(), temp.getMonth(), temp.getDate(), 23, 59, 59, 999);
+        return {
+          start: null,
+          end: null,
+          invalidRange: true,
+          labelText: 'Invalid range (From > To)'
+        };
       }
 
       if (start && end) {
@@ -229,6 +232,7 @@ export default function DateRangePicker({
   const [localCustomStart, setLocalCustomStart] = useState(effectiveCustomStart);
   const [localCustomEnd, setLocalCustomEnd] = useState(effectiveCustomEnd);
   const [selectedPresetId, setSelectedPresetId] = useState(effectivePreset);
+  const [customDateError, setCustomDateError] = useState('');
   const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0, width: 360 });
 
   const containerRef = useRef(null);
@@ -331,6 +335,11 @@ export default function DateRangePicker({
 
   const handleApplyCustom = () => {
     const range = getDatePresetRange('custom', localCustomStart, localCustomEnd);
+    if (range?.invalidRange) {
+      setCustomDateError('End date cannot be earlier than Start date. Please fix the dates before applying.');
+      return;
+    }
+    setCustomDateError('');
     if (onCustomChange) {
       onCustomChange(localCustomStart, localCustomEnd);
     }
@@ -443,14 +452,14 @@ export default function DateRangePicker({
               <input
                 type="date"
                 value={localCustomStart}
-                onChange={e => setLocalCustomStart(e.target.value)}
+                onChange={e => { setLocalCustomStart(e.target.value); setCustomDateError(''); }}
                 style={{
                   width: '100%',
                   padding: '0.35rem',
                   fontSize: '0.8rem',
                   background: 'rgba(255, 255, 255, 0.08)',
                   color: '#ffffff',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  border: customDateError ? '1px solid #ef4444' : '1px solid rgba(255, 255, 255, 0.2)',
                   borderRadius: '6px'
                 }}
               />
@@ -460,19 +469,24 @@ export default function DateRangePicker({
               <input
                 type="date"
                 value={localCustomEnd}
-                onChange={e => setLocalCustomEnd(e.target.value)}
+                onChange={e => { setLocalCustomEnd(e.target.value); setCustomDateError(''); }}
                 style={{
                   width: '100%',
                   padding: '0.35rem',
                   fontSize: '0.8rem',
                   background: 'rgba(255, 255, 255, 0.08)',
                   color: '#ffffff',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  border: customDateError ? '1px solid #ef4444' : '1px solid rgba(255, 255, 255, 0.2)',
                   borderRadius: '6px'
                 }}
               />
             </div>
           </div>
+          {customDateError && (
+            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#fca5a5', background: 'rgba(239, 68, 68, 0.16)', border: '1px solid rgba(239, 68, 68, 0.35)', borderRadius: '6px', padding: '0.35rem 0.5rem' }}>
+              ⚠️ {customDateError}
+            </div>
+          )}
           <button
             type="button"
             onClick={handleApplyCustom}

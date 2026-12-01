@@ -355,7 +355,7 @@ export default function QADepartment({ department = 'digital_print' }) {
         <div className="glass-title-capsule">
           <ShieldCheck size={20} color="#38bdf8" />
           <h1>QA &amp; Quality Checking</h1>
-          <EntityBrandBadge />
+          <EntityBrandBadge entityId="digital_print" />
         </div>
 
         <div className="glass-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>

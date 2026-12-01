@@ -168,7 +168,7 @@ export default function CompanyDedicatedDashboard({ companyEntity = 'Elite Editi
           <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em' }}>
             {companyEntity} Executive Dashboard
           </span>
-          <EntityBrandBadge />
+          <EntityBrandBadge entityId={companyEntity} />
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -254,8 +254,8 @@ export default function CompanyDedicatedDashboard({ companyEntity = 'Elite Editi
       {/* ── TIER 3: HORIZONTAL CALCULATION CARDS SCROLL TRACK ── */}
       <div className="glass-scroll-track" style={{ marginTop: '0.2rem' }}>
         <div className="glass-calc-card">
-          <span className="glass-calc-title">Total Invoiced</span>
-          <span className="glass-calc-value" style={{ color: '#ffffff' }}>{fmtINR(stats.totalRevenue)}</span>
+          <span className="glass-calc-title">Total Invoiced (All-Time)</span>
+          <span className="glass-calc-value" style={{ color: 'var(--text-primary)' }}>{fmtINR(stats.totalRevenue)}</span>
           <span className="glass-calc-sub">{stats.invoiceCount} Tax Invoices</span>
         </div>
 

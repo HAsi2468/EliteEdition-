@@ -142,8 +142,12 @@ export default function ReportsCenter({ department }) {
     if (reportSortState?.columnKey && reportSortState?.order) {
       const { columnKey, order } = reportSortState;
       list.sort((a, b) => {
-        let vA = a[columnKey] != null ? a[columnKey] : '';
-        let vB = b[columnKey] != null ? b[columnKey] : '';
+        let vA = columnKey === 'avgOrderPrice'
+          ? (Number(a.salesCount) > 0 ? Number(a.sellableAmount || 0) / Number(a.salesCount) : 0)
+          : (a[columnKey] != null ? a[columnKey] : '');
+        let vB = columnKey === 'avgOrderPrice'
+          ? (Number(b.salesCount) > 0 ? Number(b.sellableAmount || 0) / Number(b.salesCount) : 0)
+          : (b[columnKey] != null ? b[columnKey] : '');
         if (typeof vA === 'number' && typeof vB === 'number') {
           return order === 'asc' ? vA - vB : vB - vA;
         }
@@ -409,7 +413,10 @@ export default function ReportsCenter({ department }) {
              department === 'elite-online' ? 'E-Commerce Analytics' :
              'Reports & Analytics Center'}
           </h1>
-          <EntityBrandBadge entityCode={department === 'elite-print' ? 'EDP' : 'EE'} size="sm" />
+          <EntityBrandBadge
+            entityId={department === 'elite-print' ? 'digital_print' : department === 'stitching' ? 'stitching' : 'elite_online'}
+            size="sm"
+          />
         </div>
         <div className="glass-header-actions">
           <QuickActionMenu
@@ -678,10 +685,19 @@ export default function ReportsCenter({ department }) {
                 </div>
               </div>
               <div className="glass-panel" style={styles.summaryCard}>
+                <IndianRupee size={20} color="#10b981" />
+                <div>
+                  <div style={styles.summaryValue}>{formatPrice(reportData.totalPurchase || 0)}</div>
+                  <div style={styles.summaryLabel}>
+                    Purchase Cost Value{reportData.zeroCostCount > 0 ? ` (${reportData.zeroCostCount} SKUs missing cost)` : ''}
+                  </div>
+                </div>
+              </div>
+              <div className="glass-panel" style={styles.summaryCard}>
                 <IndianRupee size={20} color="var(--primary)" />
                 <div>
                   <div style={styles.summaryValue}>{formatPrice(reportData.totalSell)}</div>
-                  <div style={styles.summaryLabel}>Inventory Valuation</div>
+                  <div style={styles.summaryLabel}>Sale / MRP Valuation</div>
                 </div>
               </div>
             </>
@@ -1467,13 +1483,13 @@ export default function ReportsCenter({ department }) {
                 <table>
                   <thead>
                     <tr>
-                      <th>Photo</th>
-                      <th>SKU Code</th>
-                      <th>Product Name</th>
-                      <th>Brand</th>
-                      <th className="text-center">Total Orders</th>
-                      <th className="text-right">Avg Order Price</th>
-                      <th className="text-right">Total Revenue</th>
+                      <ErpTh hideSort>Photo</ErpTh>
+                      <ErpTh columnKey="itemSKUCode" sortState={reportSortState} onSortChange={setReportSortState}>SKU Code</ErpTh>
+                      <ErpTh columnKey="skuName" sortState={reportSortState} onSortChange={setReportSortState}>Product Name</ErpTh>
+                      <ErpTh columnKey="itemTypeBrand" sortState={reportSortState} onSortChange={setReportSortState}>Brand</ErpTh>
+                      <ErpTh columnKey="salesCount" sortState={reportSortState} onSortChange={setReportSortState} align="center">Total Orders</ErpTh>
+                      <ErpTh columnKey="avgOrderPrice" sortState={reportSortState} onSortChange={setReportSortState} align="right">Avg Order Price</ErpTh>
+                      <ErpTh columnKey="sellableAmount" sortState={reportSortState} onSortChange={setReportSortState} align="right">Total Revenue</ErpTh>
                     </tr>
                   </thead>
                   <tbody>

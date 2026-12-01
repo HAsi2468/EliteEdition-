@@ -343,6 +343,45 @@
   user-select: none;
 }
 
+.smart-thumb-lightbox-footer {
+  padding: 10px 14px;
+}
+
+/* Light-mode surface overrides so thumbnails do not show harsh dark navy blocks in Light Theme */
+[data-theme="light"] .smart-thumbnail-wrap {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+}
+[data-theme="light"] .smart-thumb-shimmer {
+  background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%);
+  background-size: 200% 100%;
+}
+[data-theme="light"] .smart-thumb-fallback {
+  background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+  color: #1e40af;
+}
+[data-theme="light"] .smart-thumb-fallback.category-catalog,
+[data-theme="light"] .smart-thumb-fallback.category-inventory {
+  background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+  color: #3730a3;
+}
+[data-theme="light"] .smart-thumb-fallback.category-design {
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  color: #1d4ed8;
+}
+[data-theme="light"] .smart-thumb-fallback.category-fabric {
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+  color: #047857;
+}
+[data-theme="light"] .smart-thumb-fallback.category-invoice {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  color: #b45309;
+}
+[data-theme="light"] .smart-thumb-fallback.category-job {
+  background: linear-gradient(135deg, #faf5ff 0%, #f3e8ff 100%);
+  color: #7e22ce;
+}
+
 .smart-lightbox-footer {
   padding: 10px 14px;
   background: #1e293b;

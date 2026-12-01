@@ -403,10 +403,7 @@ export function NotificationHistoryDrawer({ isOpen, onClose, onSelectTab, chatUn
   }, [syncedChatItems, history]);
 
   const historyUnreadCount = history.filter(h => !h.read).length;
-  const unreadCount = Math.max(
-    historyUnreadCount + syncedChatItems.reduce((sum, item) => sum + (Number(item?.meta?.unreadCount) || 1), 0),
-    Number(chatUnreadCount) || 0
-  );
+  const unreadCount = historyUnreadCount + syncedChatItems.length;
   const alertCount = combinedHistory.filter(h => h.type === 'danger' || h.type === 'warning' || (h.title && (h.title.toLowerCase().includes('alert') || h.title.toLowerCase().includes('error')))).length;
 
   // Smart deduplication & grouping of identical notifications
@@ -725,11 +722,11 @@ export function NotificationHistoryDrawer({ isOpen, onClose, onSelectTab, chatUn
               </button>
             </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginLeft: 'auto' }}>
-              <button onClick={markAllAsRead} disabled={unreadCount === 0 && unreadChatRooms.length === 0} style={{ background: 'none', border: 'none', color: (unreadCount > 0 || unreadChatRooms.length > 0) ? 'var(--primary)' : 'var(--text-muted)', fontSize: '0.75rem', cursor: (unreadCount > 0 || unreadChatRooms.length > 0) ? 'pointer' : 'default', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginLeft: 'auto' }}>
+              <button onClick={markAllAsRead} disabled={unreadCount === 0 && unreadChatRooms.length === 0} style={{ background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.25)', borderRadius: '6px', padding: '4px 10px', color: (unreadCount > 0 || unreadChatRooms.length > 0) ? 'var(--primary)' : 'var(--text-muted)', fontSize: '0.75rem', cursor: (unreadCount > 0 || unreadChatRooms.length > 0) ? 'pointer' : 'default', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}>
                 <CheckCheck size={14} /> Mark all read
               </button>
-              <button onClick={clearHistory} disabled={combinedHistory.length === 0} style={{ background: 'none', border: 'none', color: combinedHistory.length > 0 ? 'var(--danger)' : 'var(--text-muted)', fontSize: '0.75rem', cursor: combinedHistory.length > 0 ? 'pointer' : 'default', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}>
+              <button onClick={clearHistory} disabled={combinedHistory.length === 0} style={{ background: 'none', border: '1px solid rgba(239,68,68,0.25)', borderRadius: '6px', padding: '4px 10px', color: combinedHistory.length > 0 ? 'var(--danger)' : 'var(--text-muted)', fontSize: '0.75rem', cursor: combinedHistory.length > 0 ? 'pointer' : 'default', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}>
                 <Trash2 size={14} /> Clear all
               </button>
             </div>
@@ -816,7 +813,7 @@ export function NotificationHistoryDrawer({ isOpen, onClose, onSelectTab, chatUn
                           </div>
                           <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{formatTime(item.timestamp)}</span>
                         </div>
-                        {item.message && <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.35 }}>{item.message}</p>}
+                        {item.message && <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.35, overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{item.message}</p>}
                         {targetTab && (
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.7rem', color: 'var(--primary)', marginTop: '0.4rem', fontWeight: 600 }}>
                             <span>Open Module</span> <ExternalLink size={10} />

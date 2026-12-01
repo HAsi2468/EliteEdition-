@@ -301,7 +301,7 @@ export default function SalesGrid() {
         <div className="glass-title-capsule">
           <span className="glass-title-icon">🛍️</span>
           <h1>Sales Orders Register</h1>
-          <EntityBrandBadge entityCode="EE" size="sm" />
+          <EntityBrandBadge entityId="elite_online" size="sm" />
         </div>
         <div className="glass-header-actions">
           <QuickActionMenu
@@ -549,7 +549,7 @@ export default function SalesGrid() {
                     }
                     
                     return (
-                      <tr key={orderKey} style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', background: getRowHighlightStyle(isSelected) }}>
+                      <tr key={orderKey} style={{ borderBottom: '1px solid var(--border-color, rgba(255,255,255,0.08))', background: getRowHighlightStyle(isSelected) }}>
                         <RowCheckboxTd
                           checked={isSelected}
                           onChange={e => {
@@ -561,7 +561,7 @@ export default function SalesGrid() {
                             });
                           }}
                         />
-                        <td style={{ color: 'rgba(255,255,255,0.85)', fontWeight: 600 }}>
+                        <td style={{ color: 'var(--text-primary, rgba(255,255,255,0.85))', fontWeight: 600 }}>
                           {formatDateTimeDDMMYYYY(order.orderDate)}
                         </td>
                         <td>
@@ -584,19 +584,46 @@ export default function SalesGrid() {
                             <span style={styles.skuText}>{order.itemSKUCode}</span>
                           </div>
                         </td>
-                        <td style={{ color: 'rgba(255,255,255,0.75)' }}>{order.category || 'N/A'}</td>
+                        <td style={{ color: 'var(--text-muted, rgba(255,255,255,0.75))' }}>{order.category || 'N/A'}</td>
                         <td>
                           <div style={styles.destCell}>
                             <div style={styles.cityText}>{order.shippingAddressCity || 'N/A'}</div>
                             <div style={styles.stateText}>{order.shippingAddressState || 'N/A'} {order.shippingAddressPincode}</div>
                           </div>
                         </td>
-                        <td className="text-right" style={{ fontWeight: 700, color: '#34d399' }}>
-                          {order.totalPrice ? `₹${parseFloat(order.totalPrice).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '₹0.00'}
-                        </td>
-                        <td className="text-right" style={{ color: 'rgba(255,255,255,0.65)' }}>
-                          {order.discount ? `₹${parseFloat(order.discount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '₹0.00'}
-                        </td>
+                        {(() => {
+                          const priceNum = parseFloat(order.totalPrice || 0) || 0;
+                          const discNum = parseFloat(order.discount || 0) || 0;
+                          const isDiscAnomaly = discNum > priceNum && (priceNum > 0 || discNum > 0);
+                          return (
+                            <>
+                              <td className="text-right" style={{ fontWeight: 700, color: '#10b981' }}>
+                                {priceNum ? `₹${priceNum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '₹0.00'}
+                              </td>
+                              <td className="text-right" style={{ color: isDiscAnomaly ? '#ef4444' : 'var(--text-muted, rgba(255,255,255,0.65))', fontWeight: isDiscAnomaly ? 700 : 500 }}>
+                                <span>{discNum ? `₹${discNum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '₹0.00'}</span>
+                                {isDiscAnomaly && (
+                                  <span
+                                    title={`Discount (₹${discNum.toFixed(2)}) exceeds Price (₹${priceNum.toFixed(2)}) — marketplace promo/adjustment anomaly`}
+                                    style={{
+                                      display: 'inline-block',
+                                      marginLeft: '6px',
+                                      fontSize: '0.66rem',
+                                      fontWeight: 800,
+                                      padding: '1px 5px',
+                                      borderRadius: '4px',
+                                      background: 'rgba(239, 68, 68, 0.14)',
+                                      color: '#dc2626',
+                                      border: '1px solid rgba(239, 68, 68, 0.35)'
+                                    }}
+                                  >
+                                    Disc &gt; Price
+                                  </span>
+                                )}
+                              </td>
+                            </>
+                          );
+                        })()}
                         <td className="text-center">
                           <span style={styles.qtyBadge}>{order.itemSKUCodeCount || 1}</span>
                         </td>
@@ -684,11 +711,11 @@ const styles = {
   },
   tableWrap: {
     marginTop: '0.25rem',
-    background: 'rgba(15, 23, 42, 0.72)',
+    background: 'var(--bg-card, rgba(15, 23, 42, 0.72))',
     backdropFilter: 'blur(16px)',
     WebkitBackdropFilter: 'blur(16px)',
     borderRadius: '14px',
-    border: '1px solid rgba(255, 255, 255, 0.14)',
+    border: '1px solid var(--border-color, rgba(255, 255, 255, 0.14))',
     overflow: 'hidden'
   },
   loadingBox: {
@@ -712,7 +739,7 @@ const styles = {
     padding: '10px 14px',
     fontSize: '0.75rem',
     fontWeight: 700,
-    color: 'rgba(255, 255, 255, 0.78)',
+    color: 'var(--text-muted, rgba(255, 255, 255, 0.78))',
     textTransform: 'uppercase',
     letterSpacing: '0.04em'
   },
@@ -724,7 +751,7 @@ const styles = {
   skuText: {
     fontFamily: 'monospace',
     fontSize: '0.8rem',
-    color: '#38bdf8',
+    color: 'var(--accent-primary, #0284c7)',
     fontWeight: '700',
   },
   destCell: {
@@ -733,22 +760,24 @@ const styles = {
   },
   cityText: {
     fontWeight: '600',
-    color: '#ffffff',
+    color: 'var(--text-primary, #ffffff)',
     fontSize: '0.82rem'
   },
   stateText: {
     fontSize: '0.72rem',
-    color: 'rgba(255, 255, 255, 0.6)',
+    color: 'var(--text-muted, rgba(255, 255, 255, 0.6))',
     marginTop: '2px',
   },
   qtyBadge: {
     fontSize: '0.8rem',
     fontWeight: '700',
-    color: '#38bdf8',
-    background: 'rgba(56, 189, 248, 0.16)',
-    border: '1px solid rgba(56, 189, 248, 0.35)',
-    padding: '0.15rem 0.45rem',
+    color: '#0369a1',
+    background: 'rgba(14, 165, 233, 0.14)',
+    border: '1px solid rgba(14, 165, 233, 0.35)',
+    padding: '0.2rem 0.55rem',
     borderRadius: '6px',
+    display: 'inline-block',
+    minWidth: '28px',
   },
   pagination: {
     display: 'flex',
@@ -756,7 +785,7 @@ const styles = {
     alignItems: 'center',
     marginTop: '1rem',
     paddingTop: '1rem',
-    borderTop: '1px solid rgba(255, 255, 255, 0.12)',
+    borderTop: '1px solid var(--border-color, rgba(255, 255, 255, 0.12))',
   },
   pagBtn: {
     padding: '0.4rem 0.8rem',
@@ -767,7 +796,7 @@ const styles = {
   },
   pageIndicator: {
     fontSize: '0.8rem',
-    color: 'rgba(255, 255, 255, 0.72)',
+    color: 'var(--text-muted, rgba(255, 255, 255, 0.72))',
     fontWeight: 600
   },
   error: {

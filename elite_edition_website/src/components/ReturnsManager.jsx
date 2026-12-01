@@ -159,6 +159,11 @@ export default function ReturnsManager() {
   };
 
   useEffect(() => {
+    fetchHistory();
+    fetchRefinishQueue();
+  }, []);
+
+  useEffect(() => {
     const fetchData = () => {
       if (activeTab === 'refinish') fetchRefinishQueue();
       if (activeTab === 'history') fetchHistory();
@@ -896,7 +901,7 @@ export default function ReturnsManager() {
         <div className="glass-title-capsule">
           <span className="glass-title-icon">↩️</span>
           <h1>Returns & RTO Manager</h1>
-          <EntityBrandBadge entityCode="EE" size="sm" />
+          <EntityBrandBadge entityId="elite_online" size="sm" />
         </div>
         <div className="glass-header-actions">
           <QuickActionMenu

@@ -52,9 +52,9 @@ export const getInitialFormForCompany = (companyEntity) => {
         isDefault: true
       }
     ] : [],
-    invoicePrefix: isSO ? 'SO-2627-' : isEF ? 'EF-2627-' : isEE ? 'EE-2627-' : companyEntity === 'Elite Stitching' ? 'ES-2627-' : isEW ? 'EW-2627-' : isYJ ? 'YJ-2627-' : 'EDP/26-27/',
+    invoicePrefix: isSO ? 'SO-2627-' : isEF ? 'EF-2627-' : isEE ? 'EE-2627-' : companyEntity === 'Elite Online' ? 'EO-2627-' : companyEntity === 'Elite Stitching' ? 'ES-2627-' : isEW ? 'EW-2627-' : isYJ ? 'YJ-2627-' : 'EDP/26-27/',
     invoiceSuffix: '',
-    startingInvoiceNo: (companyEntity === 'Elite Online' || companyEntity === 'Elite Digital Print') ? 223 : 1,
+    startingInvoiceNo: /^elite\s*digital\s*print/i.test(companyEntity || '') ? 223 : 1,
     companyTerms: 'Payment due within 30 days from invoice date. Subject to Surat jurisdiction.',
     challanDesign: {
       title: 'DELIVERY CHALLAN',
@@ -121,6 +121,9 @@ export default function CompanySettingsPanel({ companyEntity = 'Elite Edition', 
     categories: '',
     paperTypes: '',
     fabrics: '',
+    fabricGsm: '',
+    fabricWidth: '',
+    fabricType: '',
     widths: '',
     passes: '',
     purchaseTypes: ''
@@ -357,15 +360,29 @@ export default function CompanySettingsPanel({ companyEntity = 'Elite Edition', 
   };
 
   const handleAddTag = async (field) => {
-    const val = (newTagInput[field] || '').trim();
+    let val = (newTagInput[field] || '').trim();
     if (!val) return;
+    if (field === 'fabrics') {
+      const specs = [
+        newTagInput.fabricType?.trim(),
+        newTagInput.fabricGsm?.trim() ? `${newTagInput.fabricGsm.trim()} GSM` : '',
+        newTagInput.fabricWidth?.trim() ? `${newTagInput.fabricWidth.trim()}"` : ''
+      ].filter(Boolean);
+      if (specs.length > 0 && !val.includes('(')) {
+        val = `${val} (${specs.join(' · ')})`;
+      }
+    }
     if (form[field]?.includes(val)) {
       triggerEliteAlert('Duplicate Item', `"${val}" is already present in ${field}.`, 'warning');
       return;
     }
     const updatedList = [...(form[field] || []), val];
     setForm(f => ({ ...f, [field]: updatedList }));
-    setNewTagInput(t => ({ ...t, [field]: '' }));
+    setNewTagInput(t => ({
+      ...t,
+      [field]: '',
+      ...(field === 'fabrics' ? { fabricGsm: '', fabricWidth: '', fabricType: '' } : {})
+    }));
 
     try {
       await api.updateCompanySettings({
@@ -1754,7 +1771,7 @@ export default function CompanySettingsPanel({ companyEntity = 'Elite Edition', 
                 ))
               )}
             </div>
-            <div style={{ display: 'flex', gap: '0.75rem', maxWidth: '540px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', maxWidth: '820px', alignItems: 'center' }}>
               <input
                 type="text"
                 value={newTagInput.fabrics || ''}
@@ -1765,8 +1782,42 @@ export default function CompanySettingsPanel({ companyEntity = 'Elite Edition', 
                     handleAddTag('fabrics');
                   }
                 }}
-                placeholder="Add fabric quality (e.g. Pure Viscose, Cotton Cambric...)"
+                placeholder="Fabric quality (e.g. Pure Viscose, Cotton Cambric...)"
                 className="form-control"
+                style={{ flex: '1 1 220px' }}
+              />
+              <select
+                value={newTagInput.fabricType || ''}
+                onChange={e => setNewTagInput(t => ({ ...t, fabricType: e.target.value }))}
+                className="form-control"
+                style={{ width: '130px' }}
+                title="Fabric Type"
+              >
+                <option value="">Type (Opt)</option>
+                <option value="Woven">Woven</option>
+                <option value="Knitted">Knitted</option>
+                <option value="Blend">Blend</option>
+                <option value="Silk/Satin">Silk / Satin</option>
+                <option value="Non-Woven">Non-Woven</option>
+              </select>
+              <input
+                type="number"
+                min="0"
+                value={newTagInput.fabricGsm || ''}
+                onChange={e => setNewTagInput(t => ({ ...t, fabricGsm: e.target.value }))}
+                placeholder="GSM"
+                className="form-control"
+                style={{ width: '85px' }}
+                title="Fabric GSM"
+              />
+              <input
+                type="text"
+                value={newTagInput.fabricWidth || ''}
+                onChange={e => setNewTagInput(t => ({ ...t, fabricWidth: e.target.value }))}
+                placeholder='Width (")'
+                className="form-control"
+                style={{ width: '95px' }}
+                title="Fabric Width / Panna in inches"
               />
               <button
                 type="button"

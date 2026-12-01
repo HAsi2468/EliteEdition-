@@ -441,6 +441,43 @@ export default function UnicommerceHub() {
               })}
               <div ref={consoleEndRef} />
             </div>
+
+            {/* Persistent Failed Sync & Error Alerts Summary (C-074) */}
+            {(() => {
+              const failedLogs = logs.filter(l => l.type === 'error');
+              return (
+                <div style={{ marginTop: '0.75rem', padding: '0.65rem 0.85rem', borderRadius: '8px', background: failedLogs.length > 0 ? 'rgba(239, 68, 68, 0.14)' : 'rgba(16, 185, 129, 0.1)', border: `1px solid ${failedLogs.length > 0 ? 'rgba(239, 68, 68, 0.35)' : 'rgba(16, 185, 129, 0.3)'}` }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', fontWeight: 800, color: failedLogs.length > 0 ? '#fca5a5' : '#34d399' }}>
+                    <span>
+                      {failedLogs.length > 0 ? `⚠️ Failed Sync Alerts (${failedLogs.length})` : '✓ Zero Sync Failures Logged'}
+                    </span>
+                    {failedLogs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const csv = 'Time,Message\n' + failedLogs.map(l => `"${l.time}","${String(l.message || '').replace(/"/g, '""')}"`).join('\n');
+                          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `Unicommerce_Failed_Sync_${new Date().toISOString().split('T')[0]}.csv`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        style={{ padding: '2px 8px', borderRadius: '5px', border: '1px solid rgba(248,113,113,0.45)', background: 'rgba(239,68,68,0.2)', color: '#fff', fontSize: '0.7rem', cursor: 'pointer' }}
+                      >
+                        Export Errors CSV
+                      </button>
+                    )}
+                  </div>
+                  {failedLogs.slice(-3).map((fl, i) => (
+                    <div key={i} style={{ fontSize: '0.72rem', color: '#fecaca', marginTop: '3px' }}>
+                      [{fl.time}] {fl.message}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

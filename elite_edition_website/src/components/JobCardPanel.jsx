@@ -4568,7 +4568,7 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
                 if (typeof window !== 'undefined') window.location.hash = '#jobcards_billing';
                 setOverrideSubTab('billing');
               } else if (tab === 'costing') {
-                if (typeof window !== 'undefined') window.location.hash = '#costing';
+                if (typeof window !== 'undefined') window.location.hash = '#jobcards_costing';
                 setOverrideSubTab('costing');
               } else if (tab === 'raw_materials') {
                 if (typeof window !== 'undefined') window.location.hash = '#raw-materials';
@@ -4597,7 +4597,7 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
               <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em' }}>
                 {department === 'stitching' ? 'Stitching Job Cards' : 'Job Cards & Production'}
               </span>
-              <EntityBrandBadge />
+              <EntityBrandBadge entityId={department === 'stitching' ? 'stitching' : 'digital_print'} />
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>

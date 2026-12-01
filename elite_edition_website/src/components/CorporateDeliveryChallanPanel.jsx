@@ -129,15 +129,46 @@ export default function CorporateDeliveryChallanPanel({
 
   const fetchDependencies = async () => {
     try {
-      const [custRes, itemRes] = await Promise.all([
+      // STRICT COMPANY ISOLATION: only load this companyEntity's own Customers, Vendors & Items
+      const [custRes, vendorRes, itemRes] = await Promise.allSettled([
         api.getBillingCustomers(companyEntity),
-        api.getBillingItems(companyEntity)
+        api.getBillingVendors ? api.getBillingVendors(companyEntity) : Promise.resolve([]),
+        api.getBillingItems(companyEntity),
       ]);
-      if (Array.isArray(custRes)) setCustomers(custRes);
-      else if (custRes?.data) setCustomers(custRes.data);
 
-      if (Array.isArray(itemRes)) setItemsList(itemRes);
-      else if (itemRes?.data) setItemsList(itemRes.data);
+      const mergedCustomers = [];
+      const seenCust = new Set();
+      const pushCust = (raw) => {
+        const arr = Array.isArray(raw) ? raw : raw?.data || raw?.customers || raw?.vendors || [];
+        arr.forEach((c) => {
+          if (!c) return;
+          const name = String(c.name || c.businessName || '').trim();
+          if (name && !seenCust.has(name.toLowerCase())) {
+            seenCust.add(name.toLowerCase());
+            mergedCustomers.push({
+              ...c,
+              _id: c._id || c.id || `party_${name}`,
+              name,
+              businessName: c.businessName || '',
+              phone: c.phone || c.mobile || c.contactNo || '',
+              email: c.email || '',
+              gstin: c.gstin || c.gstNo || '',
+              billingAddress: c.billingAddress || c.address || '',
+              shippingAddress: c.shippingAddress || c.address || '',
+              state: c.state || 'Gujarat',
+              stateCode: c.stateCode || '24',
+            });
+          }
+        });
+      };
+      if (custRes.status === 'fulfilled') pushCust(custRes.value);
+      if (vendorRes.status === 'fulfilled') pushCust(vendorRes.value);
+      setCustomers(mergedCustomers);
+
+      const rawItems = itemRes.status === 'fulfilled'
+        ? (Array.isArray(itemRes.value) ? itemRes.value : itemRes.value?.data || itemRes.value?.items || [])
+        : [];
+      setItemsList(rawItems);
     } catch (e) {
       console.warn('Failed to load customers or items list:', e);
     }

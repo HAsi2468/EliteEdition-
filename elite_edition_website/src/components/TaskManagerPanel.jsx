@@ -5,6 +5,7 @@ import { celebration } from '../services/celebrationEffects';
 import { useSocket } from '../contexts/SocketContext';
 import { useFileUpload } from '../hooks/useFileUpload';
 import { triggerEliteAlert, triggerEliteConfirm } from '../services/dialogService';
+import { triggerPushNotification } from './NotificationToast';
 import { openPrintOptionsDialog } from '../utils/printService';
 import '../styles/taskManager.css';
 import {
@@ -518,12 +519,14 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
         loadedUsers = usersRes;
       }
 
-      // Filter out system non-human accounts & QA test users from assignees
+      // Filter out system non-human accounts, inactive/suspended staff (C-011), & QA test users from assignees
       const SYSTEM_EXCLUDED_ACCOUNTS = ['general', 'eliteac', 'system', 'bot', 'admin auto'];
       loadedUsers = loadedUsers.filter((u) => {
         const username = (u.username || '').toLowerCase().trim();
         const name = (u.name || '').toLowerCase().trim();
         const email = (u.email || '').toLowerCase().trim();
+        const status = String(u.status || 'Active').toLowerCase().trim();
+        if (status === 'inactive' || status === 'suspended') return false;
         if (SYSTEM_EXCLUDED_ACCOUNTS.includes(username) || SYSTEM_EXCLUDED_ACCOUNTS.includes(name)) return false;
         if (name.startsWith('test') || username.startsWith('test') || email.includes('test-load') || email.includes('qa-bot') || email.includes('testbot')) return false;
         if (name.includes('bot') || username.includes('bot')) return false;
@@ -725,10 +728,36 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
     }
   };
 
+  // Client-side upfront attachment validation (C-004, C-016, C-055)
+  const validateTaskAttachments = (files) => {
+    const MAX_TASK_FILE_SIZE = 10 * 1024 * 1024;
+    for (const file of files) {
+      const lowerName = String(file.name || '').toLowerCase();
+      const mime = String(file.type || '').toLowerCase();
+      if (lowerName.endsWith('.svg') || mime.includes('svg')) {
+        triggerEliteAlert('Security Block', `SVG files ("${file.name}") are blocked for security reasons. Please upload PNG, JPG, WEBP, or PDF.`, 'error');
+        return false;
+      }
+      if (file.size === 0) {
+        triggerEliteAlert('Empty File', `"${file.name}" is empty (0 bytes). Please select a valid file.`, 'error');
+        return false;
+      }
+      if (file.size > MAX_TASK_FILE_SIZE) {
+        triggerEliteAlert('File Too Large', `"${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds the 10 MB maximum attachment limit.`, 'error');
+        return false;
+      }
+    }
+    return true;
+  };
+
   // Cloudflare R2 Attachment Handlers
   const handleUploadNewTaskAttachments = async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
+    if (!validateTaskAttachments(files)) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
 
     setUploadingAttachment(true);
     try {
@@ -763,6 +792,10 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
     if (!selectedTask) return;
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
+    if (!validateTaskAttachments(files)) {
+      if (drawerFileInputRef.current) drawerFileInputRef.current.value = '';
+      return;
+    }
 
     setDrawerUploadingAttachment(true);
     try {
@@ -875,7 +908,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
         }
         setShowCreateModal(false);
         resetCreateForm();
-        triggerEliteAlert('Success', `Task "${createdTask.title || newTitle.trim()}" created successfully!`, 'success');
+        triggerPushNotification('Task Created', `Task "${createdTask.title || newTitle.trim()}" created successfully.`, 'success');
         // Background sync so populated fields and board counters match server immediately
         api.getTasks({ limit: 200 }).then((fresh) => {
           if (fresh?.success && Array.isArray(fresh?.data)) {
@@ -1217,7 +1250,13 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
       }
     }
 
-    if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+    if (priorityFilter !== 'all') {
+      if (priorityFilter === 'none') {
+        if (['urgent', 'high', 'medium', 'low'].includes(String(t.priority || '').toLowerCase())) return false;
+      } else if (t.priority !== priorityFilter) {
+        return false;
+      }
+    }
     if (statusFilter !== 'all' && t.status !== statusFilter) return false;
 
     // Filter by Member / Assignee (unless inspecting delegated tasks created by me)
@@ -2516,6 +2555,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
+              <option value="none">Normal / Unset</option>
             </select>
           </div>
         </div>
@@ -2911,6 +2951,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
                 <option value="high">High</option>
                 <option value="medium">Medium</option>
                 <option value="low">Low</option>
+                <option value="none">Normal / Unset</option>
               </select>
             </div>
 
@@ -3432,6 +3473,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
                                     onClick={(e) => e.stopPropagation()}
                                     onChange={(e) => handleStatusChange(t, e.target.value)}
                                     className="task-card-status-select"
+                                    style={{ minWidth: '112px' }}
                                     title="Change status"
                                   >
                                     {KANBAN_COLUMNS.map((c) => (
@@ -6304,7 +6346,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
                         <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Activity Log</div>
                         {(selectedTask.auditLogs || []).slice(-10).reverse().map((log, lIdx) => {
                           const changeSummary = log?.fieldChanged
-                            ? `${log.fieldChanged}${log.oldValue || log.newValue ? `: ${log.oldValue ? `${log.oldValue} → ` : ''}${log.newValue || ''}` : ''}`
+                            ? `${log.fieldChanged}${log.oldValue || log.newValue ? `: ${log.oldValue ? `${log.oldValue}${log.newValue ? ' → ' : ''}` : ''}${log.newValue || ''}` : ''}`
                             : (log?.action || log?.details || 'Updated task');
                           return (
                             <div key={log?._id || `log_${lIdx}`} style={{ fontSize: '0.68rem', color: '#64748b', display: 'flex', justifyContent: 'space-between', gap: '6px' }}>

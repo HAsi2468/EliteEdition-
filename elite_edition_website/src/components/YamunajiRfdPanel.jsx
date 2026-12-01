@@ -398,10 +398,27 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
         setDynamicPurchaseTypes(backendSettings.purchaseTypes);
       }
 
+      const STORAGE_DELETED_GRAY_KEY = getRfdStorageKey(companyEntity, 'deleted_gray_lots');
+      let localDeleted = [];
+      try {
+        const rawDel = localStorage.getItem(STORAGE_DELETED_GRAY_KEY);
+        if (rawDel) localDeleted = JSON.parse(rawDel);
+      } catch (e) {}
+      const deletedGraySet = new Set(
+        [
+          ...(Array.isArray(backendSettings.deletedGrayLotIds) ? backendSettings.deletedGrayLotIds : []),
+          ...(Array.isArray(localDeleted) ? localDeleted : [])
+        ].map(x => String(x || '').trim().toUpperCase()).filter(Boolean)
+      );
+
       // 1. Synchronize Gray Lots from MongoDB Atlas (backendSettings.grayLots)
       let backendGray = [];
       if (Array.isArray(backendSettings.grayLots)) {
-        backendGray = backendSettings.grayLots.filter(l => isLotBelongingToCompany(l, companyEntity, companyCode));
+        backendGray = backendSettings.grayLots.filter(l => {
+          if (!isLotBelongingToCompany(l, companyEntity, companyCode)) return false;
+          const keys = [l.id, l.lotNumber, l.purchaseId, l.purchaseNo].map(x => String(x || '').trim().toUpperCase()).filter(Boolean);
+          return !keys.some(k => deletedGraySet.has(k));
+        });
       }
 
       // 2. Also recover any purchases from Billing Register strictly for THIS company
@@ -433,6 +450,8 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
           if (!isGrayPurchase) return;
 
           const lotNum = (p.ourChallanNo || p.items?.[0]?.lotNo || '').trim() || `GRAY-LOT-${p.purchaseNo || p._id}`;
+          const candidateKeys = [lotNum, p._id, p.purchaseNo].map(x => String(x || '').trim().toUpperCase()).filter(Boolean);
+          if (candidateKeys.some(k => deletedGraySet.has(k))) return;
           const exists = backendGray.some(l => l.lotNumber === lotNum || (l.purchaseNo && l.purchaseNo === p.purchaseNo) || (l.purchaseId && l.purchaseId === p._id));
 
           if (!exists) {
@@ -2792,11 +2811,32 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
     setGrayLots(updatedGrayLots);
     try { localStorage.setItem(STORAGE_GRAY_KEY, JSON.stringify(updatedGrayLots)); } catch (e) {}
 
-    // STRICT PERSISTENCE: Save directly to MongoDB Atlas immediately!
-    api.updateCompanySettings({
-      companyEntity,
-      grayLots: updatedGrayLots
-    }).catch(delErr => console.error('Failed to delete Gray Lot in MongoDB Atlas:', delErr));
+    // Persist tombstone IDs so billing purchase auto-recovery never resurrects this deleted lot
+    const STORAGE_DELETED_GRAY_KEY = getRfdStorageKey(companyEntity, 'deleted_gray_lots');
+    const newTombstones = [lot.id, lot.lotNumber, lot.purchaseId, lot.purchaseNo]
+      .map(x => String(x || '').trim())
+      .filter(Boolean);
+    let existingTombstones = [];
+    try {
+      const raw = localStorage.getItem(STORAGE_DELETED_GRAY_KEY);
+      if (raw) existingTombstones = JSON.parse(raw);
+    } catch (e) {}
+    const mergedTombstones = Array.from(new Set([...(Array.isArray(existingTombstones) ? existingTombstones : []), ...newTombstones]));
+    try { localStorage.setItem(STORAGE_DELETED_GRAY_KEY, JSON.stringify(mergedTombstones)); } catch (e) {}
+
+    // STRICT PERSISTENCE: Save both updated lots & deletedGrayLotIds directly to MongoDB Atlas immediately!
+    try {
+      const currentSettingsRes = await api.getCompanySettings(companyEntity).catch(() => null);
+      const serverTombstones = Array.isArray(currentSettingsRes?.data?.deletedGrayLotIds) ? currentSettingsRes.data.deletedGrayLotIds : [];
+      const finalTombstones = Array.from(new Set([...serverTombstones, ...mergedTombstones]));
+      await api.updateCompanySettings({
+        companyEntity,
+        grayLots: updatedGrayLots,
+        deletedGrayLotIds: finalTombstones
+      });
+    } catch (delErr) {
+      console.error('Failed to delete Gray Lot in MongoDB Atlas:', delErr);
+    }
 
     triggerEliteAlert(`Gray Lot ${lot.lotNumber} deleted successfully.`, 'Lot Deleted');
   };

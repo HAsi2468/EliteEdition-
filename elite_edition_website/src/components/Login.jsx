@@ -51,7 +51,7 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
 
         {error && <div style={styles.error}>{error}</div>}
 
-        <form onSubmit={handleSubmit} style={styles.form}>
+        <form onSubmit={handleSubmit} noValidate style={styles.form}>
           <div style={styles.inputGroup}>
             <label style={styles.label}>Email</label>
             <input
@@ -79,7 +79,7 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder="Enter your password"
               style={styles.input}
               required
             />

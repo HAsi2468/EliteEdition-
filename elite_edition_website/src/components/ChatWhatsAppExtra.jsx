@@ -138,7 +138,7 @@ export function playRoomNotificationTone(toneKey = 'default') {
       osc.start(t + idx * step);
       osc.stop(t + idx * step + dur + 0.01);
     });
-  } catch {}
+  } catch { }
 }
 
 const backdrop = {

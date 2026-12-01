@@ -5,7 +5,7 @@ import { EntityBrandBadge } from './common/EntityBrandBadge';
 import QuickActionMenu from './common/QuickActionMenu';
 import CountUpNumber from './common/CountUpNumber';
 
-function DashboardStats({ items = [], sales = [] }) {
+function DashboardStats({ items = [], sales = [], salesSummary = null }) {
   const safeItems = Array.isArray(items) ? items : [];
   const safeSales = Array.isArray(sales) ? sales : [];
 
@@ -29,12 +29,16 @@ function DashboardStats({ items = [], sales = [] }) {
     ? Math.round((potentialProfit / totalSalesValue) * 100) 
     : 0;
 
-  // --- SALES CALCULATIONS ---
-  const totalOrders = safeSales.length;
-  const totalRevenue = safeSales.reduce((sum, order) => sum + (parseFloat(order.totalPrice) || 0), 0);
+  // --- SALES CALCULATIONS (Use full DB salesSummary when available so dashboard reconciles with Sales page — C-035) ---
+  const sampleOrders = safeSales.length;
+  const sampleRevenue = safeSales.reduce((sum, order) => sum + (parseFloat(order.totalPrice) || 0), 0);
+  const sampleDelivered = safeSales.filter(o => ['DELIVERED', 'COMPLETE'].includes((o.saleOrderStatus || '').toUpperCase())).length;
+
+  const totalOrders = salesSummary?.totalOrders != null ? Number(salesSummary.totalOrders) : sampleOrders;
+  const totalRevenue = salesSummary?.totalRevenue != null && Number(salesSummary.totalRevenue) > 0 ? Number(salesSummary.totalRevenue) : sampleRevenue;
+  const deliveredOrders = salesSummary?.deliveredCount != null ? Number(salesSummary.deliveredCount) : sampleDelivered;
+  const isFullWindow = Boolean(salesSummary && salesSummary.totalOrders != null);
   const avgOrderValue = totalOrders > 0 ? (totalRevenue / totalOrders) : 0;
-  
-  const deliveredOrders = safeSales.filter(o => (o.saleOrderStatus || '').toUpperCase() === 'DELIVERED').length;
   const cancelledOrders = safeSales.filter(o => (o.saleOrderStatus || '').toUpperCase() === 'CANCELLED').length;
   const returnedOrders = safeSales.filter(o => (o.saleOrderStatus || '').toUpperCase() === 'RETURNED').length;
 
@@ -176,7 +180,7 @@ function DashboardStats({ items = [], sales = [] }) {
 
   return {
     totalUnique, totalStock, totalQty, totalPurchaseValue, totalSalesValue, potentialProfit, averageMargin,
-    totalOrders, totalRevenue, avgOrderValue, deliveredOrders, cancelledOrders, returnedOrders,
+    totalOrders, totalRevenue, avgOrderValue, deliveredOrders, cancelledOrders, returnedOrders, isFullWindow, sampleOrders,
     topCities, topStockItems,
     trendData, svgWidth, svgHeight, paddingLeft, paddingRight, paddingTop, paddingBottom,
     graphWidth, graphHeight, maxRevenue, linePath, areaPath, points,
@@ -187,7 +191,7 @@ function DashboardStats({ items = [], sales = [] }) {
 
   const {
     totalUnique, totalStock, totalQty, totalPurchaseValue, totalSalesValue, potentialProfit, averageMargin,
-    totalOrders, totalRevenue, avgOrderValue, deliveredOrders, cancelledOrders, returnedOrders,
+    totalOrders, totalRevenue, avgOrderValue, deliveredOrders, cancelledOrders, returnedOrders, isFullWindow, sampleOrders,
     topCities, topStockItems,
     trendData, svgWidth, svgHeight, paddingLeft, paddingRight, paddingTop, paddingBottom,
     graphWidth, graphHeight, maxRevenue, linePath, areaPath, points,
@@ -247,19 +251,19 @@ function DashboardStats({ items = [], sales = [] }) {
         }}
       >
         <div className="glass-calc-card" style={{ minWidth: 0 }}>
-          <span className="glass-calc-title">Sales Revenue</span>
+          <span className="glass-calc-title">Sales Revenue ({stats.isFullWindow ? 'All-Time' : `Latest ${stats.sampleOrders}`})</span>
           <span className="glass-calc-value" style={{ color: '#38bdf8' }}>
             <CountUpNumber value={totalRevenue} prefix="₹" />
           </span>
-          <span className="glass-calc-sub">Gross E-Commerce Sales</span>
+          <span className="glass-calc-sub">{stats.isFullWindow ? 'Full Sales Register Total' : `Sample of ${stats.sampleOrders} recent orders`}</span>
         </div>
 
         <div className="glass-calc-card" style={{ minWidth: 0 }}>
-          <span className="glass-calc-title">Total Orders</span>
+          <span className="glass-calc-title">Total Orders ({stats.isFullWindow ? 'All-Time' : `Latest ${stats.sampleOrders}`})</span>
           <span className="glass-calc-value" style={{ color: '#ffffff' }}>
             <CountUpNumber value={totalOrders} />
           </span>
-          <span className="glass-calc-sub">{deliveredOrders} Delivered Orders</span>
+          <span className="glass-calc-sub">{deliveredOrders.toLocaleString('en-IN')} Delivered Orders</span>
         </div>
 
         <div className="glass-calc-card" style={{ minWidth: 0 }}>

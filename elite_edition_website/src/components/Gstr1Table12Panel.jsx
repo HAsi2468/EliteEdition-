@@ -23,6 +23,7 @@ import {
 import * as XLSX from 'xlsx';
 import DateRangePicker, { getDatePresetRange } from './DateRangePicker';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import { normalizeCompanyId } from '../config/companiesConfig';
 
 // Standard Indian Currency Formatter
 const fmtINR = (val) => {
@@ -124,20 +125,42 @@ export default function Gstr1Table12Panel({
   refreshData,
   isExpandable = false,
   defaultExpanded = true,
-  onViewInvoice
+  onViewInvoice,
+  syncDatePreset,
+  syncCustomStart,
+  syncCustomEnd,
+  syncPartyType,
+  syncEntityFilter,
+  outwardSummary = null
 }) {
   // ── FILTER STATES ──────────────────────────────────────────────────────────
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
-  const [datePreset, setDatePreset] = useState('this_month');
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
-  const [partyTypeFilter, setPartyTypeFilter] = useState('ALL'); // 'ALL', 'B2B', 'B2C'
-  const [entityFilter, setEntityFilter] = useState(companyEntity || 'ALL');
+  const [datePreset, setDatePreset] = useState(syncDatePreset || 'this_month');
+  const [customStart, setCustomStart] = useState(syncCustomStart || '');
+  const [customEnd, setCustomEnd] = useState(syncCustomEnd || '');
+  const [partyTypeFilter, setPartyTypeFilter] = useState(syncPartyType || 'ALL'); // 'ALL', 'B2B', 'B2C'
+  const [entityFilter, setEntityFilter] = useState(syncEntityFilter || companyEntity || 'ALL');
   const [turnoverTier, setTurnoverTier] = useState('LE_5CR'); // 'LE_5CR' (Min 4 Digits) or 'GT_5CR' (Min 6 Digits)
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedHsnRows, setExpandedHsnRows] = useState({});
   const [copiedSuccess, setCopiedSuccess] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+
+  React.useEffect(() => {
+    if (syncDatePreset) setDatePreset(syncDatePreset);
+  }, [syncDatePreset]);
+  React.useEffect(() => {
+    if (syncCustomStart !== undefined) setCustomStart(syncCustomStart);
+  }, [syncCustomStart]);
+  React.useEffect(() => {
+    if (syncCustomEnd !== undefined) setCustomEnd(syncCustomEnd);
+  }, [syncCustomEnd]);
+  React.useEffect(() => {
+    if (syncPartyType) setPartyTypeFilter(syncPartyType);
+  }, [syncPartyType]);
+  React.useEffect(() => {
+    if (syncEntityFilter) setEntityFilter(syncEntityFilter);
+  }, [syncEntityFilter]);
 
   // Compute Active Date Range
   const dateRange = useMemo(() => {
@@ -155,16 +178,18 @@ export default function Gstr1Table12Panel({
       if (dateRange.start && parsedDate && parsedDate.getTime() < dateRange.start.getTime()) return false;
       if (dateRange.end && parsedDate && parsedDate.getTime() > dateRange.end.getTime()) return false;
 
-      // Entity Filter
+      // Entity Filter (supports normalized company ID matching e.g. 'Elite Digital Print' vs 'Elite Digital Prints')
       if (entityFilter !== 'ALL') {
+        const invNorm = normalizeCompanyId(inv.companyEntity || companyEntity);
+        const filtNorm = normalizeCompanyId(entityFilter);
         const invEnt = String(inv.companyEntity || '').toLowerCase();
         const filtEnt = String(entityFilter || '').toLowerCase();
-        if (!invEnt.includes(filtEnt) && !filtEnt.includes(invEnt)) return false;
+        if (invNorm !== filtNorm && !invEnt.includes(filtEnt) && !filtEnt.includes(invEnt)) return false;
       }
 
       // Party Type Filter
       const custGstin = (inv.customer?.gstin || inv.customerGstin || inv.gstin || '').trim();
-      const isB2B = !!custGstin && custGstin.length >= 15;
+      const isB2B = !!custGstin && /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i.test(custGstin);
       if (partyTypeFilter === 'B2B' && !isB2B) return false;
       if (partyTypeFilter === 'B2C' && isB2B) return false;
 
@@ -191,13 +216,13 @@ export default function Gstr1Table12Panel({
       const items = Array.isArray(inv.items) && inv.items.length > 0
         ? inv.items
         : [{
-            itemName: 'Textile Digital Printing / Supply',
-            hsnCode: '998821',
-            qty: 0,
-            unit: 'OTH',
-            totalAmount: inv.taxableAmount || inv.subtotal || 0,
-            taxRate: 5
-          }];
+          itemName: 'Textile Digital Printing / Supply',
+          hsnCode: '998821',
+          qty: 0,
+          unit: 'OTH',
+          totalAmount: inv.taxableAmount || inv.subtotal || 0,
+          taxRate: 5
+        }];
 
       items.forEach((it) => {
         const rawHsn = it.hsnCode || '998821';
@@ -209,11 +234,12 @@ export default function Gstr1Table12Panel({
         // Total quantity: omit or 0 for service/SAC without physical quantity
         const qty = isService && (/oth/i.test(uqc) || Number(it.qty) <= 0) ? 0 : Number(it.qty || 0);
 
-        // Taxable amount
+        // Taxable amount: prefer explicit pre-tax taxableAmount / net (qty * effectivePrice - discountAmt) so GST is never double-counted
+        const netLineSub = Number(it.qty || 0) * Number(it.effectivePrice != null ? it.effectivePrice : (it.unitPrice || 0)) - Number(it.discountAmt ?? it.discountAmount ?? 0);
         const taxable = Number(
-          it.totalAmount != null
-            ? it.totalAmount
-            : (Number(it.qty || 0) * Number(it.unitPrice || 0) - Number(it.discountAmt || 0))
+          it.taxableAmount != null
+            ? it.taxableAmount
+            : (netLineSub > 0 ? netLineSub : (it.totalAmount || 0))
         ) || 0;
 
         let igst = 0;
@@ -221,12 +247,32 @@ export default function Gstr1Table12Panel({
         let sgst = 0;
         const cess = 0;
 
-        if (isInterState) {
-          igst = taxable * (taxRate / 100);
+        // If single-line item on invoice, align exact rounded CGST/SGST/IGST with invoice header totals for 100% tie-out
+        const invTaxableTotal = Number(inv.taxableAmount ?? inv.subtotal ?? 0);
+        if (items.length === 1 && (Number(inv.totalTax || 0) > 0 || Number(inv.cgstAmount || 0) > 0 || Number(inv.igstAmount || 0) > 0)) {
+          if (isInterState) {
+            igst = Number(inv.igstAmount || inv.totalTax || 0);
+          } else {
+            cgst = Number(inv.cgstAmount || ((inv.totalTax || 0) / 2));
+            sgst = Number(inv.sgstAmount || ((inv.totalTax || 0) / 2));
+          }
+        } else if (it.taxAmount != null && Number(it.taxAmount) >= 0) {
+          const lineTaxAmt = Number(it.taxAmount);
+          if (isInterState) {
+            igst = lineTaxAmt;
+          } else {
+            cgst = Math.round((lineTaxAmt / 2) * 100) / 100;
+            sgst = Math.round((lineTaxAmt - cgst) * 100) / 100;
+          }
         } else {
-          cgst = taxable * (taxRate / 2 / 100);
-          sgst = taxable * (taxRate / 2 / 100);
+          if (isInterState) {
+            igst = Math.round((taxable * (taxRate / 100)) * 100) / 100;
+          } else {
+            cgst = Math.round((taxable * (taxRate / 2 / 100)) * 100) / 100;
+            sgst = Math.round((taxable * (taxRate / 2 / 100)) * 100) / 100;
+          }
         }
+        void invTaxableTotal;
 
         const totalVal = taxable + igst + cgst + sgst + cess;
 
@@ -742,6 +788,40 @@ export default function Gstr1Table12Panel({
       {/* ── EXPANDABLE CONTENT ──────────────────────────────────────────────── */}
       {isExpanded && (
         <>
+          {outwardSummary && (() => {
+            const t12Tax = aggregatedData.totals.igstAmount + aggregatedData.totals.cgstAmount + aggregatedData.totals.sgstAmount;
+            const taxDiff = Math.round((t12Tax - (outwardSummary.totalTax || 0)) * 100) / 100;
+            const taxableDiff = Math.round((aggregatedData.totals.taxableValue - (outwardSummary.taxable || 0)) * 100) / 100;
+            const isMatched = Math.abs(taxDiff) <= 1 && Math.abs(taxableDiff) <= 1;
+            return (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                  padding: '0.6rem 0.9rem',
+                  borderRadius: '10px',
+                  background: isMatched ? '#ecfdf5' : '#fffbeb',
+                  border: `1px solid ${isMatched ? '#a7f3d0' : '#fde68a'}`,
+                  color: isMatched ? '#065f46' : '#92400e',
+                  fontSize: '0.78rem',
+                  fontWeight: 700
+                }}
+              >
+                <span>
+                  {isMatched
+                    ? '✓ Table 12 HSN Summary reconciles with Outward Sales Register'
+                    : `⚠️ Table 12 vs Sales Register rounding/filter delta — Taxable Diff: ${fmtINR(taxableDiff)}, Tax Diff: ${fmtINR(taxDiff)}`}
+                </span>
+                <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  Table 12 GST: {fmtINR(t12Tax)} vs Sales GST: {fmtINR(outwardSummary.totalTax)}
+                </span>
+              </div>
+            );
+          })()}
+
           {/* ── KPI HIGHLIGHT CARDS ────────────────────────────────────────── */}
           <div
             style={{

@@ -113,6 +113,8 @@ export default function StitchingChallanPanel({ onNavigateToBilling }) {
 
   const [showModal, setShowModal] = useState(false);
   const [editingChallan, setEditingChallan] = useState(null);
+  const [partiesList, setPartiesList] = useState([]);
+  const [designsList, setDesignsList] = useState([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -151,6 +153,80 @@ export default function StitchingChallanPanel({ onNavigateToBilling }) {
     window.addEventListener('elite-data-refresh', handleRefresh);
     return () => window.removeEventListener('elite-data-refresh', handleRefresh);
   }, [fetchChallans]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [custRes, vendRes, csRes, stCfgRes, jcRes, desRes] = await Promise.allSettled([
+          api.getBillingCustomers ? api.getBillingCustomers('Elite Edition') : Promise.resolve([]),
+          api.getBillingVendors ? api.getBillingVendors('Elite Edition') : Promise.resolve([]),
+          api.getCompanySettings ? api.getCompanySettings('Elite Edition') : Promise.resolve(null),
+          api.getStitchingConfig ? api.getStitchingConfig() : Promise.resolve(null),
+          api.getGarmentJobCards ? api.getGarmentJobCards({ limit: 150 }) : Promise.resolve([]),
+          api.getDesigns ? api.getDesigns({ limit: 300 }) : Promise.resolve([]),
+        ]);
+        if (!active) return;
+
+        const seenP = new Set();
+        const mergedP = [];
+        const addParty = (p) => {
+          if (!p) return;
+          const name = typeof p === 'string'
+            ? p.trim()
+            : String(p.businessName || p.name || p.partyName || p.vendorName || '').trim();
+          if (name && !seenP.has(name.toLowerCase())) {
+            seenP.add(name.toLowerCase());
+            mergedP.push({
+              name,
+              address: typeof p === 'object' ? (p.billingAddress || p.address || p.city || '') : '',
+              gstin: typeof p === 'object' ? (p.gstin || '') : '',
+              phone: typeof p === 'object' ? (p.phone || p.mobile || '') : '',
+            });
+          }
+        };
+        const extractArr = (v) => (Array.isArray(v) ? v : v?.data || v?.customers || v?.vendors || v?.parties || []);
+        if (custRes.status === 'fulfilled') extractArr(custRes.value).forEach(addParty);
+        if (vendRes.status === 'fulfilled') extractArr(vendRes.value).forEach(addParty);
+        if (csRes.status === 'fulfilled' && csRes.value) {
+          const cs = csRes.value?.data || csRes.value;
+          (cs?.parties || []).forEach(addParty);
+          (cs?.vendors || []).forEach(addParty);
+        }
+        if (stCfgRes.status === 'fulfilled' && stCfgRes.value) {
+          const st = stCfgRes.value?.data || stCfgRes.value;
+          (st?.parties || []).forEach(addParty);
+          (st?.vendors || []).forEach(addParty);
+          (st?.karigars || []).forEach(addParty);
+        }
+        mergedP.sort((a, b) => a.name.localeCompare(b.name));
+        setPartiesList(mergedP);
+
+        const seenD = new Set();
+        const mergedD = [];
+        const addDesign = (dNo, desc) => {
+          const code = String(dNo || '').trim();
+          if (code && !seenD.has(code.toLowerCase())) {
+            seenD.add(code.toLowerCase());
+            mergedD.push({ designNo: code, description: String(desc || '').trim() });
+          }
+        };
+        if (jcRes.status === 'fulfilled') {
+          const cards = Array.isArray(jcRes.value) ? jcRes.value : jcRes.value?.data || [];
+          cards.forEach(c => {
+            addDesign(c.design_number || c.designNo, c.garment_type || c.fabric_quality || c.description);
+            if (c.vendor_details?.vendor_name) addParty(c.vendor_details.vendor_name);
+          });
+        }
+        if (desRes.status === 'fulfilled') {
+          const des = Array.isArray(desRes.value) ? desRes.value : desRes.value?.data || desRes.value?.designs || [];
+          des.forEach(d => addDesign(d.designNumber || d.designNo || d.sku || d.code, d.description || d.fabricName || d.category));
+        }
+        setDesignsList(mergedD);
+      } catch (e) {}
+    })();
+    return () => { active = false; };
+  }, []);
 
   const openNew = async () => {
     setEditingChallan(null);
@@ -316,7 +392,7 @@ export default function StitchingChallanPanel({ onNavigateToBilling }) {
           <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em' }}>
             Garment Challans
           </span>
-          <EntityBrandBadge entityId="Elite Stitching" />
+          <EntityBrandBadge entityId="Elite Edition" />
         </div>
 
         {/* Entry Buttons Top in Header */}
@@ -456,7 +532,7 @@ export default function StitchingChallanPanel({ onNavigateToBilling }) {
             <h4 style={{ marginTop: '0.75rem', color: 'var(--text-primary)' }}>No Stitching Challans Found</h4>
             <p style={{ fontSize: '0.8rem', marginTop: 4 }}>Click "+ New Stitching Challan" to create your first PCH delivery challan.</p>
             <button onClick={openNew} className="btn-primary" style={{ marginTop: '1rem', padding: '0.5rem 1.2rem' }}>
-              <Plus size={14} /> Create PCH-1
+              <Plus size={14} /> New Stitching Challan
             </button>
           </div>
         ) : (
@@ -679,12 +755,27 @@ export default function StitchingChallanPanel({ onNavigateToBilling }) {
                   <label style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Party Name *</label>
                   <input
                     type="text"
+                    list="stitching-party-options"
                     value={formState.partyName}
-                    onChange={e => setFormState(prev => ({ ...prev, partyName: e.target.value }))}
-                    placeholder="Customer / Party Name"
+                    onChange={e => {
+                      const val = e.target.value;
+                      const match = partiesList.find(p => p.name.toLowerCase() === val.trim().toLowerCase());
+                      setFormState(prev => ({
+                        ...prev,
+                        partyName: val,
+                        billTo: match && !prev.billTo ? [match.name, match.address, match.gstin ? `GSTIN: ${match.gstin}` : ''].filter(Boolean).join(', ') : prev.billTo,
+                        shipTo: match && !prev.shipTo ? (match.address || match.name) : prev.shipTo,
+                      }));
+                    }}
+                    placeholder="Select or type Customer / Party Name"
                     required
                     style={{ padding: '0.45rem 0.7rem', fontSize: '0.85rem' }}
                   />
+                  <datalist id="stitching-party-options">
+                    {partiesList.map((p, idx) => (
+                      <option key={idx} value={p.name} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
@@ -758,8 +849,16 @@ export default function StitchingChallanPanel({ onNavigateToBilling }) {
                           <td style={{ padding: '0.35rem' }}>
                             <input
                               type="text"
+                              list="stitching-design-options"
                               value={it.designNo}
-                              onChange={e => handleItemChange(idx, 'designNo', e.target.value)}
+                              onChange={e => {
+                                const val = e.target.value;
+                                handleItemChange(idx, 'designNo', val);
+                                const dMatch = designsList.find(d => d.designNo.toLowerCase() === val.trim().toLowerCase());
+                                if (dMatch && dMatch.description && !it.particulars) {
+                                  handleItemChange(idx, 'particulars', dMatch.description);
+                                }
+                              }}
                               placeholder="e.g. PKD-1001"
                               style={{ width: '100%', padding: '0.3rem 0.4rem', fontSize: '0.8rem', fontWeight: 700 }}
                             />
@@ -810,6 +909,11 @@ export default function StitchingChallanPanel({ onNavigateToBilling }) {
                       ))}
                     </tbody>
                   </table>
+                  <datalist id="stitching-design-options">
+                    {designsList.map((d, idx) => (
+                      <option key={idx} value={d.designNo}>{d.description || d.designNo}</option>
+                    ))}
+                  </datalist>
                 </div>
               </div>
 

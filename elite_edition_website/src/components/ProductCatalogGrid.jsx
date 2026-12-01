@@ -14,6 +14,7 @@ export default function ProductCatalogGrid({ items, onEdit, onDelete, onAdd, onS
   const [brandFilter, setBrandFilter] = useState('All');
   const [sortField, setSortField] = useState('description');
   const [sortOrder, setSortOrder] = useState('asc'); // 'asc' or 'desc'
+  const [catalogPage, setCatalogPage] = useState(1);
   const [selectedItemMap, setSelectedItemMap] = useState({});
   const [syncing, setSyncing] = useState(false);
   const [showBrandManager, setShowBrandManager] = useState(false);
@@ -182,8 +183,13 @@ export default function ProductCatalogGrid({ items, onEdit, onDelete, onAdd, onS
     });
   }, [items]);
 
-  // Get unique sizes for the filter dropdown
-  const sizes = ['All', ...new Set(enrichedItems.flatMap(item => item.size || []).filter(Boolean))];
+  // Get unique sizes for the filter dropdown (exclude stock-status tokens like STOCK_OUT — C-044)
+  const sizes = ['All', ...new Set(
+    enrichedItems
+      .flatMap(item => item.size || [])
+      .map(s => String(s || '').trim())
+      .filter(s => s && !/stock[_\s-]?out|out[_\s-]?of[_\s-]?stock/i.test(s))
+  )];
 
   // Handle Sort
   const handleSort = (field) => {
@@ -195,10 +201,10 @@ export default function ProductCatalogGrid({ items, onEdit, onDelete, onAdd, onS
     }
   };
 
-  // Filter & Search Logic
+  // Filter & Search Logic (includes description, brand, skuCode, categoryName, color, designName, hsnCode, brandCodes — C-043)
   const filteredItems = enrichedItems
     .filter(item => {
-      const matchSearch = matchSearchQuery(item, searchTerm, ['description', 'brand', 'skuCode', 'categoryName', 'color', 'size']);
+      const matchSearch = matchSearchQuery(item, searchTerm, ['description', 'brand', 'skuCode', 'categoryName', 'color', 'designName', 'hsnCode', 'size']);
       
       const matchSize = sizeFilter === 'All' || (item.size && item.size.includes(sizeFilter));
       
@@ -705,7 +711,7 @@ export default function ProductCatalogGrid({ items, onEdit, onDelete, onAdd, onS
               </tr>
             </thead>
             <tbody>
-              {filteredItems.map((item) => {
+              {filteredItems.slice((Math.min(catalogPage, Math.max(1, Math.ceil(filteredItems.length / 50))) - 1) * 50, Math.min(catalogPage, Math.max(1, Math.ceil(filteredItems.length / 50))) * 50).map((item) => {
                 const isSelected = !!selectedItemMap[item._id];
                 // Determine snapshot stock if available
                 const snapStock = item.inventorySnapshots?.inventory;
@@ -756,8 +762,19 @@ export default function ProductCatalogGrid({ items, onEdit, onDelete, onAdd, onS
                           }}
                         />
                         <div>
-                          <div style={styles.itemName}>{item.description || 'Unnamed Product'}</div>
-                          <div style={styles.itemMeta}>Category: {item.categoryName || 'KURTA SET'}</div>
+                          <div style={styles.itemName}>
+                            {item.description || 'Unnamed Product'}
+                            {item.enabled === false && (
+                              <span style={{ marginLeft: '6px', fontSize: '0.68rem', fontWeight: 800, padding: '1px 6px', borderRadius: '4px', background: '#fee2e2', color: '#dc2626', border: '1px solid #fecaca' }}>
+                                Inactive
+                              </span>
+                            )}
+                          </div>
+                          <div style={styles.itemMeta}>
+                            Category: {item.categoryName || 'KURTA SET'}
+                            {Array.isArray(item.color) && item.color.length > 0 ? ` · Color: ${item.color.join(', ')}` : ''}
+                            {item.designName ? ` · Design: ${item.designName}` : ''}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -828,6 +845,18 @@ export default function ProductCatalogGrid({ items, onEdit, onDelete, onAdd, onS
               })}
             </tbody>
           </table>
+        )}
+        {filteredItems.length > 50 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', padding: '0.75rem 1rem', borderTop: '1px solid var(--border-light)' }}>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Showing {((Math.min(catalogPage, Math.max(1, Math.ceil(filteredItems.length / 50))) - 1) * 50) + 1}–{Math.min(filteredItems.length, Math.min(catalogPage, Math.max(1, Math.ceil(filteredItems.length / 50))) * 50)} of {filteredItems.length} products
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <button type="button" className="btn-secondary" disabled={catalogPage <= 1} onClick={() => setCatalogPage(p => Math.max(1, p - 1))} style={{ padding: '4px 10px', fontSize: '0.78rem' }}>Prev</button>
+              <span style={{ fontSize: '0.78rem', fontWeight: 700, padding: '0 6px' }}>Page {Math.min(catalogPage, Math.max(1, Math.ceil(filteredItems.length / 50)))} / {Math.max(1, Math.ceil(filteredItems.length / 50))}</span>
+              <button type="button" className="btn-secondary" disabled={catalogPage >= Math.max(1, Math.ceil(filteredItems.length / 50))} onClick={() => setCatalogPage(p => Math.min(Math.max(1, Math.ceil(filteredItems.length / 50)), p + 1))} style={{ padding: '4px 10px', fontSize: '0.78rem' }}>Next</button>
+            </div>
+          </div>
         )}
       </div>
 

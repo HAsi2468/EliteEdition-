@@ -3792,7 +3792,11 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
   const processFileUpload = async (file) => {
     if (!file) return;
 
-    // Upfront 10MB limit enforcement for Chat
+    // Upfront 0-byte empty file and 10MB limit enforcement for Chat (C-016, C-055)
+    if (file.size === 0) {
+      alert('Uploaded file is empty (0 bytes). Please choose a valid non-empty file.');
+      return;
+    }
     const MAX_CHAT_SIZE = 10 * 1024 * 1024;
     if (file.size > MAX_CHAT_SIZE) {
       alert(`File size exceeds 10MB limit (selected: ${(file.size / (1024 * 1024)).toFixed(1)}MB). Please choose a file under 10MB.`);
@@ -3802,7 +3806,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     const FORBIDDEN_EXTS = [
       '.exe', '.bat', '.cmd', '.sh', '.bash', '.php', '.phtml',
       '.cgi', '.pl', '.py', '.vbs', '.msi', '.jar', '.scr', '.html', '.htm',
-      '.bin', '.dll', '.so', '.com'
+      '.svg', '.bin', '.dll', '.so', '.com'
     ];
 
     const ext = file.type ? file.type.split('/')[1] || 'png' : 'png';
@@ -3813,12 +3817,12 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     const lowerName = rawFileName.toLowerCase();
     const fileExt = '.' + (lowerName.split('.').pop() || '');
 
-    if (FORBIDDEN_EXTS.includes(fileExt)) {
-      alert(`File type "${fileExt}" is blocked for security reasons. Executables and binary files cannot be uploaded to chat.`);
+    if (FORBIDDEN_EXTS.includes(fileExt) || (file.type || '').toLowerCase().includes('svg')) {
+      alert(`File type "${fileExt}" is blocked for security reasons. Executables, HTML, and SVG files cannot be uploaded to chat.`);
       return;
     }
 
-    const isImage = file.type?.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|svg|bmp)$/i.test(lowerName);
+    const isImage = (file.type?.startsWith('image/') && !file.type.includes('svg')) || /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(lowerName);
     const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
     const isAudio = file.type?.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac)$/i.test(lowerName);
     const isSpreadsheet = /\.(xls|xlsx|csv)$/i.test(lowerName);
@@ -7315,7 +7319,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
                     <ErrorBoundary fallback={<div style={{ padding: '1rem', color: '#dc2626', textAlign: 'center' }}>Unable to display messages. Please refresh.</div>}>
                       {(() => {
-                        if (loadingMessages) {
+                        if (loadingMessages && (!messages || messages.length === 0)) {
                           return <ChatStreamSkeleton count={5} />;
                         }
 

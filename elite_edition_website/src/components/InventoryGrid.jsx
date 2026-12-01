@@ -104,6 +104,8 @@ export default function InventoryGrid({
   entityId = 'Elite Online'
 }) {
   const safeItems = Array.isArray(items) ? items : [];
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerSort, setLedgerSort] = useState('valuation');
 
   // Shared cross-lookup map for product images & descriptions by exact SKU, base SKU, and brandCodes
   const { sharedImageMap, enrichedCatalogItems } = useMemo(() => {
@@ -504,12 +506,13 @@ export default function InventoryGrid({
     }
   ], [facilities]);
 
-  // Overview Metrics (dynamically calculated for selected facility)
+  // Overview Metrics (dynamically calculated for selected facility — C-036, C-039)
   const totalSkus = facilityScopedItems.length;
-  const totalAvailableStock = facilityScopedItems.reduce((acc, item) => acc + (Number(item.currentlyAvailableStock) || 0), 0);
+  const totalAvailableStock = facilityScopedItems.reduce((acc, item) => acc + Math.max(0, Number(item.currentlyAvailableStock) || 0), 0);
+  const inStockCount = facilityScopedItems.filter(item => (Number(item.currentlyAvailableStock) || 0) > 0).length;
   const lowStockCount = facilityScopedItems.filter(item => (Number(item.currentlyAvailableStock) || 0) > 0 && (Number(item.currentlyAvailableStock) || 0) <= 5).length;
-  const outOfStockCount = facilityScopedItems.filter(item => (Number(item.currentlyAvailableStock) || 0) === 0).length;
-  const totalBuyValuation = facilityScopedItems.reduce((acc, item) => acc + ((Number(item.purchasePrice) || 0) * (Number(item.currentlyAvailableStock) || 0)), 0);
+  const outOfStockCount = facilityScopedItems.filter(item => (Number(item.currentlyAvailableStock) || 0) <= 0).length;
+  const totalBuyValuation = facilityScopedItems.reduce((acc, item) => acc + ((Number(item.purchasePrice) || 0) * Math.max(0, Number(item.currentlyAvailableStock) || 0)), 0);
 
   // --- Data Fetching for Inward & Outward Screens ---
   const fetchInwardData = useCallback(async (start = inwardDateStart, end = inwardDateEnd, fac = facilityFilter) => {
@@ -1914,6 +1917,14 @@ export default function InventoryGrid({
         >
           Product Catalog ({catalogItems.length})
         </button>
+        <button
+          role="tab"
+          aria-selected={activeSubTab === 'ledger'}
+          onClick={() => setActiveSubTab('ledger')}
+          className={`glass-subtab-btn ${activeSubTab === 'ledger' ? 'active' : ''}`}
+        >
+          Stock Ledger
+        </button>
       </div>
 
       {/* ========================================================================= */}
@@ -1939,6 +1950,11 @@ export default function InventoryGrid({
           <span className="glass-calc-title">OUT OF STOCK</span>
           <span className="glass-calc-value" style={{ color: '#f87171' }}>{outOfStockCount}</span>
           <span className="glass-calc-sub">Depleted SKUs</span>
+        </div>
+        <div className="glass-calc-card">
+          <span className="glass-calc-title">STOCK VALUATION (COST)</span>
+          <span className="glass-calc-value" style={{ color: '#34d399' }}>₹{Math.round(totalBuyValuation).toLocaleString('en-IN')}</span>
+          <span className="glass-calc-sub">Available Qty × Buy Rate</span>
         </div>
       </div>
 
@@ -1973,8 +1989,8 @@ export default function InventoryGrid({
 
               <div className="inv-pill-container" style={styles.pillContainer}>
                 {[
-                  { id: 'all', label: `All (${facilityScopedItems.length})` },
-                  { id: 'instock', label: `In Stock (${facilityScopedItems.length - outOfStockCount})` },
+                  { id: 'all', label: `All (${totalSkus})` },
+                  { id: 'instock', label: `In Stock (${inStockCount})` },
                   { id: 'lowstock', label: `Low Stock (${lowStockCount})` },
                   { id: 'outofstock', label: `Out of Stock (${outOfStockCount})` }
                 ].map(tab => (
@@ -3897,8 +3913,8 @@ export default function InventoryGrid({
                             </div>
                           </td>
                           <td style={{ padding: '0.55rem 0.5rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            <span style={{ ...styles.qtyOutwardBadge, padding: '3px 8px', fontSize: '0.74rem' }}>
-                              -{totalQty} Units
+                            <span style={{ ...styles.qtyOutwardBadge, padding: '3px 8px', fontSize: '0.74rem', ...(totalQty < 0 ? { background: '#ecfdf5', color: '#047857', borderColor: '#a7f3d0' } : {}) }}>
+                              {totalQty < 0 ? `+${Math.abs(totalQty)} Return` : `${totalQty} Units Out`}
                             </span>
                           </td>
                           <td style={{ padding: '0.55rem 0.5rem', textAlign: 'right', fontSize: '0.8rem', fontWeight: 600, color: '#64748b', whiteSpace: 'nowrap' }}>
@@ -3913,8 +3929,8 @@ export default function InventoryGrid({
                           <td style={{ padding: '0.55rem 0.5rem', textAlign: 'right', fontSize: '0.82rem', fontWeight: 800, color: '#0284c7', whiteSpace: 'nowrap' }}>
                             ₹ {totalSell.toFixed(2)}
                           </td>
-                          <td style={{ padding: '0.55rem 0.5rem', textAlign: 'right', fontSize: '0.82rem', fontWeight: 800, color: profit >= 0 ? '#059669' : '#dc2626', whiteSpace: 'nowrap' }}>
-                            ₹ {profit.toFixed(2)}
+                          <td style={{ padding: '0.55rem 0.5rem', textAlign: 'right', fontSize: '0.82rem', fontWeight: 800, color: buyPrice <= 0 ? '#d97706' : (profit >= 0 ? '#059669' : '#dc2626'), whiteSpace: 'nowrap' }}>
+                            {buyPrice <= 0 ? 'Cost ₹0' : `₹ ${profit.toFixed(2)}`}
                           </td>
                         </tr>
                       );
@@ -3941,6 +3957,210 @@ export default function InventoryGrid({
           onOpenManager={onOpenManager}
         />
       )}
+
+      {/* ========================================================================= */}
+      {/* SCREEN 5: ITEM-WISE STOCK LEDGER (IN / OUT / BALANCE / VALUATION) (C-037) */}
+      {/* ========================================================================= */}
+      {activeSubTab === 'ledger' && (() => {
+        const ledgerMap = new Map();
+        const ensureRow = (sku, name, party, fac, price) => {
+          const k = String(sku || name || 'UNKNOWN').trim().toUpperCase();
+          if (!ledgerMap.has(k)) {
+            ledgerMap.set(k, {
+              sku: sku || k,
+              itemName: name || sku || 'Item',
+              party: party || 'N/A',
+              facility: fac || 'Pankhudi',
+              inQty: 0,
+              outQty: 0,
+              balance: 0,
+              buyPrice: Number(price) || 0,
+            });
+          } else {
+            const row = ledgerMap.get(k);
+            if (!row.buyPrice && price) row.buyPrice = Number(price) || 0;
+          }
+          return ledgerMap.get(k);
+        };
+        (inwardData?.items || []).forEach(it => {
+          const row = ensureRow(it.skuCode || it.sku, it.itemName, it.party, it.facility, it.purchasePrice);
+          row.inQty += Math.max(0, Number(it.qty || it.total || 0));
+        });
+        (outwardData?.items || []).forEach(it => {
+          const row = ensureRow(it.skuCode || it.sku, it.itemName, it.party, it.facility, it.purchasePrice);
+          row.outQty += Math.max(0, Number(it.total || it.qty || 0));
+        });
+        facilityScopedItems.forEach(it => {
+          const row = ensureRow(it.skuCode || it.sku, it.itemName, it.party, it.facility, it.purchasePrice);
+          row.balance = Math.max(0, Number(it.currentlyAvailableStock) || 0);
+        });
+        const filteredRows = Array.from(ledgerMap.values()).filter(r =>
+          !searchTerm.trim() ||
+          r.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          r.itemName.toLowerCase().includes(searchTerm.toLowerCase())
+        );
+        const rows = [...filteredRows].sort((a, b) => {
+          if (ledgerSort === 'balance') return b.balance - a.balance;
+          if (ledgerSort === 'sku') return a.sku.localeCompare(b.sku);
+          return (b.balance * b.buyPrice) - (a.balance * a.buyPrice);
+        });
+        const totalIn = rows.reduce((s, r) => s + r.inQty, 0);
+        const totalOut = rows.reduce((s, r) => s + r.outQty, 0);
+        const totalBal = rows.reduce((s, r) => s + r.balance, 0);
+        const totalVal = rows.reduce((s, r) => s + (r.balance * r.buyPrice), 0);
+        const pageSize = 50;
+        const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+        const safePage = Math.min(ledgerPage, totalPages);
+        const pageRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+        const exportLedgerCsv = () => {
+          const csvRows = [
+            ['SKU Code', 'Item Name', 'Facility', 'Total In', 'Total Out', 'Closing Balance', 'Buy Rate (INR)', 'Valuation (INR)'],
+            ...rows.map(r => [
+              `"${String(r.sku).replace(/"/g, '""')}"`,
+              `"${String(r.itemName).replace(/"/g, '""')}"`,
+              `"${String(r.facility).replace(/"/g, '""')}"`,
+              r.inQty,
+              r.outQty,
+              r.balance,
+              r.buyPrice.toFixed(2),
+              (r.balance * r.buyPrice).toFixed(2)
+            ])
+          ].map(r => r.join(',')).join('\n');
+          const blob = new Blob([csvRows], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `stock-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            <div className="glass-scroll-track" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '0.75rem' }}>
+              <div className="glass-calc-card">
+                <span className="glass-calc-title">SKU LEDGER ACCOUNTS</span>
+                <span className="glass-calc-value">{rows.length.toLocaleString('en-IN')}</span>
+                <span className="glass-calc-sub">{facilityFilter === 'All' ? 'All Facilities' : facilityFilter}</span>
+              </div>
+              <div className="glass-calc-card">
+                <span className="glass-calc-title">TOTAL INWARD</span>
+                <span className="glass-calc-value" style={{ color: '#34d399' }}>+{totalIn.toLocaleString('en-IN')}</span>
+                <span className="glass-calc-sub">Cumulative receipts</span>
+              </div>
+              <div className="glass-calc-card">
+                <span className="glass-calc-title">TOTAL OUTWARD</span>
+                <span className="glass-calc-value" style={{ color: '#fb7185' }}>{totalOut.toLocaleString('en-IN')}</span>
+                <span className="glass-calc-sub">Cumulative dispatches</span>
+              </div>
+              <div className="glass-calc-card">
+                <span className="glass-calc-title">CLOSING VALUATION</span>
+                <span className="glass-calc-value" style={{ color: '#38bdf8' }}>₹{totalVal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                <span className="glass-calc-sub">{totalBal.toLocaleString('en-IN')} Closing Units</span>
+              </div>
+            </div>
+
+            <div className="glass-panel" style={{ padding: '1rem 1.15rem', borderRadius: '14px', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem', flexWrap: 'wrap', gap: '0.65rem' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    Item-Wise SKU Stock Ledger
+                  </h3>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Inward, Outward, Closing Balance &amp; Cost Valuation ({rows.length} accounts)
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={searchTerm}
+                    onChange={e => { setSearchTerm(e.target.value); setLedgerPage(1); }}
+                    placeholder="Filter by SKU or item name..."
+                    style={{ minWidth: '210px', padding: '0.42rem 0.75rem', fontSize: '0.8rem', borderRadius: '8px' }}
+                  />
+                  <select
+                    className="form-control"
+                    value={ledgerSort}
+                    onChange={e => { setLedgerSort(e.target.value); setLedgerPage(1); }}
+                    style={{ width: 'auto', padding: '0.42rem 0.65rem', fontSize: '0.8rem', borderRadius: '8px' }}
+                  >
+                    <option value="valuation">Sort: Valuation (High)</option>
+                    <option value="balance">Sort: Balance (High)</option>
+                    <option value="sku">Sort: SKU (A–Z)</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={exportLedgerCsv}
+                    style={{ padding: '0.42rem 0.85rem', fontSize: '0.78rem', fontWeight: 700, whiteSpace: 'nowrap' }}
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+
+              {rows.length === 0 ? (
+                <div style={{ padding: '2.5rem 1rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                  No SKU ledger records match the current filter.
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse', fontSize: '0.81rem' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)', fontSize: '0.73rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        <th style={{ textAlign: 'left', padding: '10px 10px', fontWeight: 700 }}>SKU Code</th>
+                        <th style={{ textAlign: 'left', padding: '10px 10px', fontWeight: 700 }}>Item Name</th>
+                        <th style={{ textAlign: 'left', padding: '10px 10px', fontWeight: 700 }}>Facility</th>
+                        <th style={{ textAlign: 'right', padding: '10px 10px', fontWeight: 700, color: '#34d399' }}>Total In</th>
+                        <th style={{ textAlign: 'right', padding: '10px 10px', fontWeight: 700, color: '#fb7185' }}>Total Out</th>
+                        <th style={{ textAlign: 'right', padding: '10px 10px', fontWeight: 700, color: '#38bdf8' }}>Closing Balance</th>
+                        <th style={{ textAlign: 'right', padding: '10px 10px', fontWeight: 700 }}>Buy Rate</th>
+                        <th style={{ textAlign: 'right', padding: '10px 10px', fontWeight: 700, color: '#34d399' }}>Valuation</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageRows.map((r, i) => {
+                        const balColor = r.balance <= 0 ? '#fb7185' : r.balance <= 5 ? '#fbbf24' : '#38bdf8';
+                        return (
+                          <tr key={r.sku + i} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                            <td style={{ padding: '9px 10px', fontWeight: 700, fontFamily: 'monospace', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{r.sku}</td>
+                            <td style={{ padding: '9px 10px', color: 'var(--text-primary)', fontWeight: 500 }}>{r.itemName}</td>
+                            <td style={{ padding: '9px 10px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{r.facility}</td>
+                            <td style={{ padding: '9px 10px', textAlign: 'right', color: '#34d399', fontWeight: 700, whiteSpace: 'nowrap' }}>+{r.inQty.toLocaleString('en-IN')}</td>
+                            <td style={{ padding: '9px 10px', textAlign: 'right', color: '#fb7185', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.outQty.toLocaleString('en-IN')}</td>
+                            <td style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                              <span style={{ color: balColor }}>{r.balance.toLocaleString('en-IN')}</span>
+                            </td>
+                            <td style={{ padding: '9px 10px', textAlign: 'right', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>₹{r.buyPrice.toFixed(2)}</td>
+                            <td style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 800, color: '#34d399', whiteSpace: 'nowrap' }}>
+                              ₹{(r.balance * r.buyPrice).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {rows.length > pageSize && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', paddingTop: '0.85rem', marginTop: '0.5rem', borderTop: '1px solid var(--border-light)' }}>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                    Showing {((safePage - 1) * pageSize) + 1}–{Math.min(rows.length, safePage * pageSize)} of {rows.length} SKU accounts
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <button type="button" className="btn-secondary" disabled={safePage <= 1} onClick={() => setLedgerPage(p => Math.max(1, p - 1))} style={{ padding: '4px 10px', fontSize: '0.76rem' }}>Prev</button>
+                    <span style={{ fontSize: '0.76rem', fontWeight: 700, padding: '0 6px', color: 'var(--text-primary)' }}>Page {safePage} / {totalPages}</span>
+                    <button type="button" className="btn-secondary" disabled={safePage >= totalPages} onClick={() => setLedgerPage(p => Math.min(totalPages, p + 1))} style={{ padding: '4px 10px', fontSize: '0.76rem' }}>Next</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {showVendorManager && (
         <VendorPartyManagerModal

@@ -111,6 +111,7 @@ export default function GarmentJobCardDashboard() {
   // Modal States
   const [showForm, setShowForm] = useState(false);
   const [showPKDImportModal, setShowPKDImportModal] = useState(false);
+  const [showCuttingReport, setShowCuttingReport] = useState(false);
   const [editingCard, setEditingCard] = useState(null);
   const [printCard, setPrintCard] = useState(null);
   
@@ -398,6 +399,14 @@ export default function GarmentJobCardDashboard() {
           </button>
           <button
             type="button"
+            onClick={() => setShowCuttingReport(prev => !prev)}
+            className="glass-subtab-btn"
+            style={{ padding: '0.55rem 0.9rem', fontSize: '0.82rem', borderColor: showCuttingReport ? '#c084fc' : undefined }}
+          >
+            ✂️ Cutting Report
+          </button>
+          <button
+            type="button"
             onClick={handleExportCSV}
             className="glass-subtab-btn"
             style={{ padding: '0.55rem 0.9rem', fontSize: '0.82rem' }}
@@ -416,6 +425,68 @@ export default function GarmentJobCardDashboard() {
             fetchAnalytics();
           }}
         />
+      )}
+
+      {/* Cutting Report Panel (Size-Wise Pieces & Fabric Consumed — C-045) */}
+      {showCuttingReport && (
+        <div style={{ background: 'var(--bg-card, #ffffff)', border: '1px solid #c084fc', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: '0 4px 16px rgba(192,132,252,0.12)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary, #0f172a)' }}>
+                ✂️ Size-Wise Cutting &amp; Fabric Consumption Report
+              </h3>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted, #64748b)' }}>
+                Breakdown across {cards.length} loaded Garment Job Cards (XS to 6XL pieces &amp; fabric usage)
+              </div>
+            </div>
+            <button type="button" onClick={() => setShowCuttingReport(false)} className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.76rem' }}>
+              Close
+            </button>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+              <thead>
+                <tr style={{ background: 'rgba(192,132,252,0.12)', borderBottom: '2px solid rgba(192,132,252,0.35)' }}>
+                  <th style={{ textAlign: 'left', padding: '7px 8px' }}>Job #</th>
+                  <th style={{ textAlign: 'left', padding: '7px 8px' }}>Design</th>
+                  <th style={{ textAlign: 'center', padding: '7px 6px' }}>XS</th>
+                  <th style={{ textAlign: 'center', padding: '7px 6px' }}>S</th>
+                  <th style={{ textAlign: 'center', padding: '7px 6px' }}>M</th>
+                  <th style={{ textAlign: 'center', padding: '7px 6px' }}>L</th>
+                  <th style={{ textAlign: 'center', padding: '7px 6px' }}>XL</th>
+                  <th style={{ textAlign: 'center', padding: '7px 6px' }}>2XL</th>
+                  <th style={{ textAlign: 'center', padding: '7px 6px' }}>3XL+</th>
+                  <th style={{ textAlign: 'right', padding: '7px 8px', color: '#0284c7' }}>Total Pcs</th>
+                  <th style={{ textAlign: 'right', padding: '7px 8px', color: '#059669' }}>Fabric Used</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cards.map((c, idx) => {
+                  const sr = c.size_ratios || {};
+                  const x3Plus = (Number(sr.xl3_46) || 0) + (Number(sr.xl4_48) || 0) + (Number(sr.xl5_50) || 0) + (Number(sr.xl6_52) || 0);
+                  const fabricQty = Array.isArray(c.fabric_details)
+                    ? c.fabric_details.reduce((s, f) => s + (Number(f.purchase_qty) || ((Number(f.consumption) || 0) * (Number(c.total_pieces) || 0))), 0)
+                    : 0;
+                  return (
+                    <tr key={c._id || idx} style={{ borderBottom: '1px solid var(--border-color, #f1f5f9)' }}>
+                      <td style={{ padding: '6px 8px', fontWeight: 700 }}>{c.job_number}</td>
+                      <td style={{ padding: '6px 8px' }}>{c.design_number || '—'}</td>
+                      <td style={{ padding: '6px', textAlign: 'center' }}>{sr.xs_34 || 0}</td>
+                      <td style={{ padding: '6px', textAlign: 'center' }}>{sr.s_36 || 0}</td>
+                      <td style={{ padding: '6px', textAlign: 'center' }}>{sr.m_38 || 0}</td>
+                      <td style={{ padding: '6px', textAlign: 'center' }}>{sr.l_40 || 0}</td>
+                      <td style={{ padding: '6px', textAlign: 'center' }}>{sr.xl_42 || 0}</td>
+                      <td style={{ padding: '6px', textAlign: 'center' }}>{sr.xl2_44 || 0}</td>
+                      <td style={{ padding: '6px', textAlign: 'center' }}>{x3Plus}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 800, color: '#0284c7' }}>{c.total_pieces || 0}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700, color: '#059669' }}>{fabricQty.toFixed(1)} mtr (₹{(c.total_fabric_cost || 0).toLocaleString('en-IN')})</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
 
       {/* ── TIER 2: SUB-SCREENS BUTTONS (PIPELINE STAGES) ── */}
@@ -586,20 +657,8 @@ export default function GarmentJobCardDashboard() {
               </div>
               <div>
                 <h4 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>No Garment Job Cards Found</h4>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>Get started by creating your first 8-stage garment production job card.</p>
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>Get started by clicking "+ New Garment Job Card" in the header above.</p>
               </div>
-              <button
-                onClick={() => { setEditingCard(null); setShowForm(true); }}
-                style={{
-                  padding: '0.55rem 1.25rem', borderRadius: '8px',
-                  background: 'linear-gradient(135deg, #4f46e5, #6366f1)', color: '#fff',
-                  fontSize: '0.85rem', fontWeight: 700, border: 'none', cursor: 'pointer',
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  boxShadow: '0 4px 14px rgba(79, 70, 229, 0.3)'
-                }}
-              >
-                <Plus size={16} /> New Garment Job Card
-              </button>
             </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>

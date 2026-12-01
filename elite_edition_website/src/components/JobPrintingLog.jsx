@@ -1665,7 +1665,7 @@ export default function JobPrintingLog() {
           <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em' }}>
             Printing Department
           </span>
-          <EntityBrandBadge />
+          <EntityBrandBadge entityId="digital_print" />
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>

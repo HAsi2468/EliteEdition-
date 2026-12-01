@@ -738,7 +738,7 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
           <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em' }}>
             {companyEntity ? `${companyEntity} — Quality Complaints` : 'Quality Complaints'}
           </span>
-          <EntityBrandBadge entity={companyEntity} />
+          <EntityBrandBadge entityId={companyEntity} />
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>

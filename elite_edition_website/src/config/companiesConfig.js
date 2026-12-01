@@ -24,25 +24,6 @@ export const COMPANIES = [
     aliases: ['digital_print', 'digital_prints', 'edp', 'elite digital print', 'elite digital prints', 'digital print', 'printing']
   },
   {
-    id: 'stitching',
-    code: 'ES',
-    name: 'Elite Stitching',
-    fullName: 'Elite Stitching',
-    shortName: 'Stitching',
-    type: 'Garment Stitching & Manufacturing',
-    iconName: 'Scissors',
-    defaultTab: 'es_dashboard',
-    invoicesTab: 'es_dashboard',
-    settingsTab: 'es_settings',
-    invoicePrefix: 'ES-2627-',
-    invoiceSuffix: '',
-    badgeColor: '#10b981',
-    iconColor: '#10b981',
-    gradient: 'linear-gradient(135deg, #10b981, #059669)',
-    description: 'Stitching job cards, design room & stitching fabric challans.',
-    aliases: ['stitching', 'es', 'elite stitching', 'garment stitching', 'garment_job_card']
-  },
-  {
     id: 'elite_edition',
     code: 'EE',
     name: 'Elite Edition',

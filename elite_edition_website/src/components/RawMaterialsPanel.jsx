@@ -1640,7 +1640,7 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
           <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em' }}>
             Raw Materials Inventory
           </span>
-          <EntityBrandBadge />
+          <EntityBrandBadge entityId={companyEntity} />
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -2068,17 +2068,17 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
                                     </td>
                                     <td style={{ ...tdStyle, textAlign: 'center' }}>
                                       <span style={{ fontWeight: 700, color: 'var(--success)' }}>
-                                        {item.totalInward || 0} Rolls
+                                        {Math.max(0, Number(item.totalInward || 0))} Rolls
                                       </span>
                                       {item.totalInwardMtr ? (
                                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                                          {item.totalInwardMtr.toLocaleString()}m
+                                          {Math.max(0, Number(item.totalInwardMtr)).toLocaleString()}m
                                         </div>
                                       ) : null}
                                     </td>
                                     <td style={{ ...tdStyle, textAlign: 'center' }}>
                                       <span style={{ fontWeight: 700, color: 'var(--danger)' }}>
-                                        {item.totalOutward || 0} Rolls
+                                        {Math.max(0, Number(item.totalOutward || 0))} Rolls
                                       </span>
                                       {item.totalOutwardMtr ? (
                                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>

@@ -244,7 +244,24 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
   }, []);
 
   // Sub Tab Navigation
-  const [activeSubTab, setActiveSubTab] = useState('users'); // 'users', 'billing', 'backup', 'approvals'
+  const [activeSubTab, setActiveSubTab] = useState('users'); // 'users', 'billing', 'backup', 'approvals', 'auditLogs'
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [auditLogsLoading, setAuditLogsLoading] = useState(false);
+  const [auditCategory, setAuditCategory] = useState('ALL');
+  const [auditSearch, setAuditSearch] = useState('');
+
+  const fetchAuditLogs = useCallback(async (cat = auditCategory, q = auditSearch) => {
+    setAuditLogsLoading(true);
+    try {
+      const res = await api.getAdminAuditLogs({ category: cat, search: q, limit: 100 });
+      if (res?.success && Array.isArray(res.data)) {
+        setAuditLogs(res.data);
+      }
+    } catch (_) {
+    } finally {
+      setAuditLogsLoading(false);
+    }
+  }, [auditCategory, auditSearch]);
 
   useEffect(() => {
     const handleSwitchTab = (e) => {
@@ -401,7 +418,7 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
     canCreateStitchingJobs: true,
     canIssueStitchingChallans: true,
     canManageWorkerRates: true,
-    allowedCompanies: ['Elite Online', 'Elite Digital Print', 'Elite Stitching', 'Elite Edition', 'Elite Fabtex', 'Sobise', 'Ethno wear', 'Yamunaji'],
+    allowedCompanies: [],
     permissions: []
   });
 
@@ -425,8 +442,10 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
       fetchBills();
     } else if (activeSubTab === 'backup') {
       fetchDailyBackups();
+    } else if (activeSubTab === 'auditLogs') {
+      fetchAuditLogs();
     }
-  }, [activeSubTab]);
+  }, [activeSubTab, fetchAuditLogs]);
 
   useEffect(() => {
     api.getChangeApprovalStats().then(res => {
@@ -1005,7 +1024,9 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
       canCreateStitchingJobs: true,
       canIssueStitchingChallans: true,
       canManageWorkerRates: true,
-      allowedCompanies: ALL_COMPANY_NAMES,
+      allowedCompanies: selectedCompany && selectedCompany !== 'All'
+        ? [selectedCompany]
+        : (isCompanyAdmin ? allowedCompaniesList.filter(c => c !== 'All') : []),
       permissions: []
     });
     setError('');
@@ -1035,7 +1056,9 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
       canExportReports: true,
       canDeleteRecords: true,
       canViewFinancials: true,
-      allowedCompanies: ALL_COMPANY_NAMES,
+      allowedCompanies: selectedCompany && selectedCompany !== 'All'
+        ? [selectedCompany]
+        : (isCompanyAdmin ? allowedCompaniesList.filter(c => c !== 'All') : []),
       permissions: []
     });
     setError('');
@@ -1399,7 +1422,7 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
           <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em' }}>
             {isCompanyAdmin ? `${selectedCompany} Admin Panel` : isMasterAdmin ? 'Master Admin Panel' : 'Enterprise Admin Panel'}
           </span>
-          <EntityBrandBadge />
+          <EntityBrandBadge entityId={selectedCompany && selectedCompany !== 'ALL' ? selectedCompany : (initialCompanyEntity || 'elite_online')} />
           {/* Hierarchy Badge */}
           {isMasterAdmin ? (
             <span style={{
@@ -1577,6 +1600,13 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
         >
           <FileCheck size={15} /> <span>Signed Documents</span>
         </button>
+        <button
+          type="button"
+          onClick={() => { setActiveSubTab('auditLogs'); setError(''); setSuccess(''); }}
+          className={`glass-subtab-btn ${activeSubTab === 'auditLogs' ? 'active' : ''}`}
+        >
+          <Clock size={15} /> <span>Audit &amp; Login Log</span>
+        </button>
         {isMasterAdmin && (
           <button
             type="button"
@@ -1596,9 +1626,9 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
             <Users size={16} style={{ color: '#38bdf8', opacity: 0.9 }} />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '6px' }}>
-            <span className="glass-calc-value" style={{ fontSize: '1.45rem', fontWeight: 800, color: '#f8fafc' }}>{users.filter(u => u.status !== 'Inactive').length}</span>
+            <span className="glass-calc-value" style={{ fontSize: '1.45rem', fontWeight: 800, color: '#f8fafc' }}>{filteredUsers.filter(u => u.status !== 'Inactive').length}</span>
             <span className="glass-calc-sub" style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-              active of {totalUsersCount ?? users.length} {selectedCompany && selectedCompany !== 'All' ? `(${selectedCompany})` : 'total'}
+              active of {filteredUsers.length} {selectedCompany && selectedCompany !== 'All' ? `(${selectedCompany})` : 'listed'}
             </span>
           </div>
         </div>
@@ -2698,11 +2728,13 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
                                   }));
                                 }
                               }}
-                              style={styles.selectInput}
+                              style={{ ...styles.selectInput, minWidth: '250px' }}
                             >
-                              <option value="user">👤 Standard User (Restricted Screen Access)</option>
-                              <option value="admin">🛡️ Company Admin (Allocated Company Authority)</option>
-                              <option value="main_admin">👑 Main Admin / Super Admin (Master Control)</option>
+                              <option value="user">👤 Standard User (Screen Restricted)</option>
+                              <option value="admin">🛡️ Company Admin (Company Scope)</option>
+                              {(isMasterAdmin || isMainAdmin) && (
+                                <option value="main_admin">👑 Main Admin (Master Control)</option>
+                              )}
                             </select>
                           </div>
 
@@ -2713,7 +2745,7 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
                               name="department"
                               value={formData.department}
                               onChange={handleInputChange}
-                              style={styles.selectInput}
+                              style={{ ...styles.selectInput, minWidth: '250px' }}
                             >
                               {DEPARTMENTS_LIST.map(d => (
                                 <option key={d} value={d}>📁 {d}</option>
@@ -3936,6 +3968,142 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
 
       {activeSubTab === 'clients' && (
         <AdminClientDetails companyEntity={selectedCompany} />
+      )}
+
+      {activeSubTab === 'auditLogs' && (
+        <div
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '14px',
+            padding: '1.25rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                Admin Audit &amp; Login History
+              </h3>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                Persistent log of user logins, role/permission updates, and deleted task trails.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                value={auditCategory}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAuditCategory(val);
+                  fetchAuditLogs(val, auditSearch);
+                }}
+                style={{
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '8px',
+                  padding: '0.45rem 0.7rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                }}
+              >
+                <option value="ALL">All Events</option>
+                <option value="AUTH">Logins &amp; Auth</option>
+                <option value="USER">User &amp; Permissions</option>
+                <option value="TASK">Task Audit Trail</option>
+              </select>
+              <input
+                type="text"
+                placeholder="Search user, action, target..."
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') fetchAuditLogs(auditCategory, auditSearch); }}
+                style={{
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '8px',
+                  padding: '0.45rem 0.75rem',
+                  fontSize: '0.82rem',
+                  minWidth: '210px',
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fetchAuditLogs(auditCategory, auditSearch)}
+                disabled={auditLogsLoading}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  padding: '0.45rem 0.85rem',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <RotateCw size={14} className={auditLogsLoading ? 'spin-loader' : ''} /> Refresh
+              </button>
+            </div>
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+              <thead>
+                <tr style={{ background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-color)' }}>
+                  <th style={{ textAlign: 'left', padding: '0.6rem 0.75rem', color: 'var(--text-muted)' }}>Timestamp</th>
+                  <th style={{ textAlign: 'left', padding: '0.6rem 0.75rem', color: 'var(--text-muted)' }}>Category</th>
+                  <th style={{ textAlign: 'left', padding: '0.6rem 0.75rem', color: 'var(--text-muted)' }}>Action</th>
+                  <th style={{ textAlign: 'left', padding: '0.6rem 0.75rem', color: 'var(--text-muted)' }}>Actor</th>
+                  <th style={{ textAlign: 'left', padding: '0.6rem 0.75rem', color: 'var(--text-muted)' }}>Target</th>
+                  <th style={{ textAlign: 'left', padding: '0.6rem 0.75rem', color: 'var(--text-muted)' }}>IP / Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: '1.75rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      {auditLogsLoading ? 'Loading audit history...' : 'No audit events recorded yet.'}
+                    </td>
+                  </tr>
+                ) : (
+                  auditLogs.map((log, idx) => (
+                    <tr key={log._id || idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                      <td style={{ padding: '0.6rem 0.75rem', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
+                        {log.createdAt ? new Date(log.createdAt).toLocaleString('en-IN') : '—'}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {log.category}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: log.action?.includes('FAILED') || log.action?.includes('DELETED') ? '#f87171' : '#34d399' }}>
+                        {log.action}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', color: 'var(--text-primary)' }}>
+                        <div>{log.actorName || 'System'}</div>
+                        {log.actorEmail && <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{log.actorEmail}</div>}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', color: 'var(--text-primary)' }}>
+                        {log.targetLabel || log.targetType || '—'}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
+                        {log.ipAddress ? `IP: ${log.ipAddress}` : ''}
+                        {log.details?.reason ? ` • ${log.details.reason}` : ''}
+                        {log.details?.role ? ` • Role: ${log.details.role}` : ''}
+                        {log.details?.preservedAuditCount ? ` • Preserved ${log.details.preservedAuditCount} task logs` : ''}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
 
       {activeSubTab === 'controlCenter' && isMasterAdmin && (

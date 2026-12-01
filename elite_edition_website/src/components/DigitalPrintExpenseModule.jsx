@@ -44,6 +44,17 @@ const DEFAULT_PAYMENT_MODES = ['Cash', 'UPI / GPay / PhonePe', 'Bank Transfer (N
 
 const PRESET_OPTIONS = DATE_PRESETS;
 
+function formatLedgerINR(val, { showPlus = false } = {}) {
+  const n = Number(val) || 0;
+  const formatted = Math.abs(n).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  if (n < 0) return `-₹${formatted}`;
+  if (n > 0 && showPlus) return `+₹${formatted}`;
+  return `₹${formatted}`;
+}
+
 function formatDateISO(d) {
   if (!d) return '';
   const year = d.getFullYear();
@@ -528,6 +539,10 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
     paymentMode: 'Cash',
     bankAccount: 'Cash in Hand',
     paidToOrReceivedFrom: '',
+    vendorGstin: '',
+    gstRate: 0,
+    gstAmount: '',
+    itcEligible: false,
     billNo: '',
     description: '',
     receiptUrls: []
@@ -1288,6 +1303,10 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
       paymentMode: 'Cash',
       bankAccount: 'Cash in Hand',
       paidToOrReceivedFrom: '',
+      vendorGstin: '',
+      gstRate: 0,
+      gstAmount: '',
+      itcEligible: false,
       billNo: '',
       description: '',
       receiptUrls: []
@@ -1354,6 +1373,10 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
           : (effectiveBanks[0] || ledgerBalances.settings?.bankAccountName || 'Bank Account')
       ),
       paidToOrReceivedFrom: item.paidToOrReceivedFrom || '',
+      vendorGstin: item.vendorGstin || '',
+      gstRate: Number(item.gstRate) || 0,
+      gstAmount: item.gstAmount ? String(item.gstAmount) : '',
+      itcEligible: Boolean(item.itcEligible),
       billNo: item.billNo || '',
       description: item.description || '',
       receiptUrls: item.receiptUrls || []
@@ -1789,12 +1812,25 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
       let valA = a[columnKey];
       let valB = b[columnKey];
       if (columnKey === 'amount') {
-        return ((Number(valA) || 0) - (Number(valB) || 0)) * mult;
+        const diff = ((Number(valA) || 0) - (Number(valB) || 0)) * mult;
+        if (diff !== 0) return diff;
       }
       if (columnKey === 'date') {
-        const timeA = new Date(valA || 0).getTime();
-        const timeB = new Date(valB || 0).getTime();
-        return (timeA - timeB) * mult;
+        const parseExpTime = (v) => {
+          if (!v) return 0;
+          const str = String(v).trim();
+          const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+          if (dmy) return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])).getTime();
+          const t = new Date(str).getTime();
+          return Number.isFinite(t) ? t : 0;
+        };
+        const timeA = parseExpTime(valA);
+        const timeB = parseExpTime(valB);
+        if (timeA !== timeB) return (timeA - timeB) * mult;
+        // Deterministic tie-breaker for same-day expenses: voucher number then createdAt
+        const vDiff = String(a.voucherNo || '').localeCompare(String(b.voucherNo || ''), undefined, { numeric: true });
+        if (vDiff !== 0) return vDiff * mult;
+        return (new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()) * mult;
       }
       if (columnKey === 'voucherNo') {
         return String(valA || '').localeCompare(String(valB || ''), undefined, { numeric: true }) * mult;
@@ -1958,6 +1994,55 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
             </div>
           </div>
 
+          {/* Negative Cash / Bank Overdraft Warning Banner (C-048) */}
+          {(() => {
+            const negCash = Number(ledgerBalances.cashClosing || 0) < -0.01;
+            const negBanks = effectiveBanks.filter(b => Number(ledgerBalances.banks?.[b]?.bankClosing || 0) < -0.01);
+            if (!negCash && negBanks.length === 0) return null;
+            return (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                  padding: '0.55rem 0.9rem',
+                  borderRadius: '10px',
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid rgba(239, 68, 68, 0.38)',
+                  color: '#fca5a5',
+                  fontSize: '0.78rem',
+                  fontWeight: 700
+                }}
+              >
+                <span>
+                  ⚠️ Negative Closing Balance Alert:
+                  {negCash ? ` Cash in Hand is ₹${Number(ledgerBalances.cashClosing).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : ''}
+                  {negCash && negBanks.length > 0 ? ' • ' : ''}
+                  {negBanks.length > 0 ? `Overdrawn Bank(s): ${negBanks.map(b => `${b} (₹${Number(ledgerBalances.banks[b].bankClosing).toLocaleString('en-IN', { minimumFractionDigits: 2 })})`).join(', ')}` : ''}
+                  {' — verify Opening Balances or missing Cash IN / Contra receipts.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { loadLedgerSettings(); setShowSettingsModal(true); }}
+                  style={{
+                    padding: '3px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid rgba(248, 113, 113, 0.5)',
+                    background: 'rgba(239, 68, 68, 0.25)',
+                    color: '#ffffff',
+                    fontSize: '0.74rem',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Review Openings
+                </button>
+              </div>
+            );
+          })()}
+
           {/* ── Horizontally Scrollable Ledger Cards Container (2 Cards per Page / View) ── */}
           <div
             ref={ledgerScrollRef}
@@ -2004,8 +2089,8 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                       <h4 style={{ margin: 0, fontSize: '0.84rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-primary, #0f172a)' }}>
                         Cash in Hand Ledger
                       </h4>
-                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 8px', borderRadius: '12px', background: '#f1f5f9', color: '#475569', border: '1px solid #e2e8f0' }}>
-                        Opening: ₹{Number(ledgerBalances.cashOpening || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 8px', borderRadius: '12px', background: Number(ledgerBalances.cashOpening || 0) < 0 ? 'rgba(248, 113, 113, 0.14)' : '#f1f5f9', color: Number(ledgerBalances.cashOpening || 0) < 0 ? '#f87171' : '#475569', border: Number(ledgerBalances.cashOpening || 0) < 0 ? '1px solid rgba(248, 113, 113, 0.35)' : '1px solid #e2e8f0' }}>
+                        Opening: {formatLedgerINR(ledgerBalances.cashOpening)}
                       </span>
                     </div>
                     <span style={{ fontSize: '0.68rem', color: 'var(--text-muted, #94a3b8)', fontWeight: 500 }}>
@@ -2016,69 +2101,68 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
               </div>
 
               {/* 4 Metrics Grid (Opening, Cash IN, Cash OUT, Closing) */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.6rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.45rem' }}>
                 {/* 1. Opening */}
-                <div style={{ padding: '0.65rem 0.6rem', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0 }}>
-                  <span style={{ fontSize: '0.68rem', fontWeight: 800, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
+                <div style={{ padding: '0.55rem 0.5rem', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0, overflow: 'hidden' }}>
+                  <span style={{ fontSize: '0.66rem', fontWeight: 800, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
                     Opening
                   </span>
-                  <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#ffffff', margin: '4px 0 2px 0', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }} title={`₹${Number(ledgerBalances.cashOpening || 0).toLocaleString('en-IN')}`}>
-                    ₹{Number(ledgerBalances.cashOpening || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <div style={{ fontSize: 'clamp(0.7rem, 0.85vw, 0.84rem)', fontWeight: 900, color: Number(ledgerBalances.cashOpening || 0) < 0 ? '#fca5a5' : '#ffffff', margin: '4px 0 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }} title={formatLedgerINR(ledgerBalances.cashOpening)}>
+                    {formatLedgerINR(ledgerBalances.cashOpening)}
                   </div>
-                  <span style={{ fontSize: '0.63rem', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap' }}>Pre-Period Bal</span>
+                  <span style={{ fontSize: '0.62rem', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap' }}>Pre-Period Bal</span>
                 </div>
 
                 {/* 2. Cash IN */}
-                <div style={{ padding: '0.65rem 0.6rem', borderRadius: '10px', background: 'rgba(52, 211, 153, 0.14)', border: '1px solid rgba(52, 211, 153, 0.35)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0 }}>
+                <div style={{ padding: '0.55rem 0.5rem', borderRadius: '10px', background: 'rgba(52, 211, 153, 0.14)', border: '1px solid rgba(52, 211, 153, 0.35)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0, overflow: 'hidden' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
                       Cash IN
                     </span>
                     <TrendingUp size={13} color="#34d399" />
                   </div>
-                  <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#34d399', margin: '4px 0 2px 0', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }}>
-                    +₹{Number(ledgerBalances.cashIn || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <div style={{ fontSize: 'clamp(0.7rem, 0.85vw, 0.84rem)', fontWeight: 900, color: '#34d399', margin: '4px 0 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }} title={formatLedgerINR(ledgerBalances.cashIn, { showPlus: true })}>
+                    {formatLedgerINR(ledgerBalances.cashIn, { showPlus: true })}
                   </div>
-                  <span style={{ fontSize: '0.63rem', color: '#6ee7b7', fontWeight: 600, whiteSpace: 'nowrap' }}>Receipts</span>
+                  <span style={{ fontSize: '0.62rem', color: '#6ee7b7', fontWeight: 600, whiteSpace: 'nowrap' }}>Receipts</span>
                 </div>
 
                 {/* 3. Cash OUT */}
-                <div style={{ padding: '0.65rem 0.6rem', borderRadius: '10px', background: 'rgba(248, 113, 113, 0.14)', border: '1px solid rgba(248, 113, 113, 0.35)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0 }}>
+                <div style={{ padding: '0.55rem 0.5rem', borderRadius: '10px', background: 'rgba(248, 113, 113, 0.14)', border: '1px solid rgba(248, 113, 113, 0.35)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0, overflow: 'hidden' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#f87171', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#f87171', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
                       Cash OUT
                     </span>
                     <TrendingDown size={13} color="#f87171" />
                   </div>
-                  <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#f87171', margin: '4px 0 2px 0', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }}>
-                    -₹{Number(ledgerBalances.cashExpense || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <div style={{ fontSize: 'clamp(0.7rem, 0.85vw, 0.84rem)', fontWeight: 900, color: '#f87171', margin: '4px 0 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }} title={`-${formatLedgerINR(Math.abs(Number(ledgerBalances.cashExpense || 0)))}`}>
+                    -{formatLedgerINR(Math.abs(Number(ledgerBalances.cashExpense || 0)))}
                   </div>
-                  <span style={{ fontSize: '0.63rem', color: '#fca5a5', fontWeight: 600, whiteSpace: 'nowrap' }}>Outflows</span>
+                  <span style={{ fontSize: '0.62rem', color: '#fca5a5', fontWeight: 600, whiteSpace: 'nowrap' }}>Outflows</span>
                 </div>
 
                 {/* 4. Closing */}
                 <div style={{
-                  padding: '0.65rem 0.6rem',
+                  padding: '0.55rem 0.5rem',
                   borderRadius: '10px',
                   background: Number(ledgerBalances.cashClosing || 0) >= 0 ? 'rgba(56, 189, 248, 0.14)' : 'rgba(248, 113, 113, 0.14)',
                   border: Number(ledgerBalances.cashClosing || 0) >= 0 ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid rgba(248, 113, 113, 0.35)',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                  minWidth: 0
+                  minWidth: 0,
+                  overflow: 'hidden'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '0.68rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.03em', color: Number(ledgerBalances.cashClosing || 0) >= 0 ? '#38bdf8' : '#f87171', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: '0.66rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.03em', color: Number(ledgerBalances.cashClosing || 0) >= 0 ? '#38bdf8' : '#f87171', whiteSpace: 'nowrap' }}>
                       Closing
                     </span>
                     <Wallet size={13} color={Number(ledgerBalances.cashClosing || 0) >= 0 ? '#38bdf8' : '#f87171'} />
                   </div>
-                  <div style={{ fontSize: '0.96rem', fontWeight: 900, color: Number(ledgerBalances.cashClosing || 0) >= 0 ? '#38bdf8' : '#f87171', margin: '4px 0 2px 0', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }}>
-                    {Number(ledgerBalances.cashClosing || 0) < 0
-                      ? `-₹${Math.abs(Number(ledgerBalances.cashClosing || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                      : `₹${Number(ledgerBalances.cashClosing || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                  <div style={{ fontSize: 'clamp(0.7rem, 0.85vw, 0.84rem)', fontWeight: 900, color: Number(ledgerBalances.cashClosing || 0) >= 0 ? '#38bdf8' : '#f87171', margin: '4px 0 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }} title={formatLedgerINR(ledgerBalances.cashClosing)}>
+                    {formatLedgerINR(ledgerBalances.cashClosing)}
                   </div>
-                  <span style={{ fontSize: '0.63rem', fontWeight: 700, color: Number(ledgerBalances.cashClosing || 0) >= 0 ? '#7dd3fc' : '#fca5a5', whiteSpace: 'nowrap' }}>Net Cash</span>
+                  <span style={{ fontSize: '0.62rem', fontWeight: 700, color: Number(ledgerBalances.cashClosing || 0) >= 0 ? '#7dd3fc' : '#fca5a5', whiteSpace: 'nowrap' }}>Net Cash</span>
                 </div>
               </div>
             </div>
@@ -2125,8 +2209,8 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                           <h4 style={{ margin: 0, fontSize: '0.84rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-primary, #0f172a)' }}>
                             {bName} Ledger
                           </h4>
-                          <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 8px', borderRadius: '12px', background: '#f1f5f9', color: '#475569', border: '1px solid #e2e8f0' }}>
-                            Opening: ₹{Number(bData.opening || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 8px', borderRadius: '12px', background: Number(bData.opening || 0) < 0 ? 'rgba(248, 113, 113, 0.14)' : '#f1f5f9', color: Number(bData.opening || 0) < 0 ? '#f87171' : '#475569', border: Number(bData.opening || 0) < 0 ? '1px solid rgba(248, 113, 113, 0.35)' : '1px solid #e2e8f0' }}>
+                            Opening: {formatLedgerINR(bData.opening)}
                           </span>
                         </div>
                         <span style={{ fontSize: '0.68rem', color: 'var(--text-muted, #94a3b8)', fontWeight: 500 }}>
@@ -2137,69 +2221,68 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                   </div>
 
                   {/* 4 Metrics Grid (Opening, Cash IN, Cash OUT, Closing) */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.6rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.45rem' }}>
                     {/* 1. Opening */}
-                    <div style={{ padding: '0.65rem 0.6rem', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0 }}>
-                      <span style={{ fontSize: '0.68rem', fontWeight: 800, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
+                    <div style={{ padding: '0.55rem 0.5rem', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0, overflow: 'hidden' }}>
+                      <span style={{ fontSize: '0.66rem', fontWeight: 800, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
                         Opening
                       </span>
-                      <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#ffffff', margin: '4px 0 2px 0', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }} title={`₹${Number(bData.opening || 0).toLocaleString('en-IN')}`}>
-                        ₹{Number(bData.opening || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      <div style={{ fontSize: 'clamp(0.7rem, 0.85vw, 0.84rem)', fontWeight: 900, color: Number(bData.opening || 0) < 0 ? '#fca5a5' : '#ffffff', margin: '4px 0 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }} title={formatLedgerINR(bData.opening)}>
+                        {formatLedgerINR(bData.opening)}
                       </div>
-                      <span style={{ fontSize: '0.63rem', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap' }}>Pre-Period Bal</span>
+                      <span style={{ fontSize: '0.62rem', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap' }}>Pre-Period Bal</span>
                     </div>
 
                     {/* 2. Cash IN */}
-                    <div style={{ padding: '0.65rem 0.6rem', borderRadius: '10px', background: 'rgba(52, 211, 153, 0.14)', border: '1px solid rgba(52, 211, 153, 0.35)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0 }}>
+                    <div style={{ padding: '0.55rem 0.5rem', borderRadius: '10px', background: 'rgba(52, 211, 153, 0.14)', border: '1px solid rgba(52, 211, 153, 0.35)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0, overflow: 'hidden' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
                           Cash IN
                         </span>
                         <TrendingUp size={13} color="#34d399" />
                       </div>
-                      <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#34d399', margin: '4px 0 2px 0', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }}>
-                        +₹{Number(bData.bankIn || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      <div style={{ fontSize: 'clamp(0.7rem, 0.85vw, 0.84rem)', fontWeight: 900, color: '#34d399', margin: '4px 0 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }} title={formatLedgerINR(bData.bankIn, { showPlus: true })}>
+                        {formatLedgerINR(bData.bankIn, { showPlus: true })}
                       </div>
-                      <span style={{ fontSize: '0.63rem', color: '#6ee7b7', fontWeight: 600, whiteSpace: 'nowrap' }}>Deposits</span>
+                      <span style={{ fontSize: '0.62rem', color: '#6ee7b7', fontWeight: 600, whiteSpace: 'nowrap' }}>Deposits</span>
                     </div>
 
                     {/* 3. Cash OUT */}
-                    <div style={{ padding: '0.65rem 0.6rem', borderRadius: '10px', background: 'rgba(248, 113, 113, 0.14)', border: '1px solid rgba(248, 113, 113, 0.35)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0 }}>
+                    <div style={{ padding: '0.55rem 0.5rem', borderRadius: '10px', background: 'rgba(248, 113, 113, 0.14)', border: '1px solid rgba(248, 113, 113, 0.35)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0, overflow: 'hidden' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#f87171', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#f87171', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
                           Cash OUT
                         </span>
                         <TrendingDown size={13} color="#f87171" />
                       </div>
-                      <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#f87171', margin: '4px 0 2px 0', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }}>
-                        -₹{Number(bData.bankExpense || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      <div style={{ fontSize: 'clamp(0.7rem, 0.85vw, 0.84rem)', fontWeight: 900, color: '#f87171', margin: '4px 0 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }} title={`-${formatLedgerINR(Math.abs(Number(bData.bankExpense || 0)))}`}>
+                        -{formatLedgerINR(Math.abs(Number(bData.bankExpense || 0)))}
                       </div>
-                      <span style={{ fontSize: '0.63rem', color: '#fca5a5', fontWeight: 600, whiteSpace: 'nowrap' }}>Transfers</span>
+                      <span style={{ fontSize: '0.62rem', color: '#fca5a5', fontWeight: 600, whiteSpace: 'nowrap' }}>Transfers</span>
                     </div>
 
                     {/* 4. Closing */}
                     <div style={{
-                      padding: '0.65rem 0.6rem',
+                      padding: '0.55rem 0.5rem',
                       borderRadius: '10px',
                       background: isPositive ? 'rgba(56, 189, 248, 0.14)' : 'rgba(248, 113, 113, 0.14)',
                       border: isPositive ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid rgba(248, 113, 113, 0.35)',
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
-                      minWidth: 0
+                      minWidth: 0,
+                      overflow: 'hidden'
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: '0.68rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.03em', color: isPositive ? '#38bdf8' : '#f87171', whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: '0.66rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.03em', color: isPositive ? '#38bdf8' : '#f87171', whiteSpace: 'nowrap' }}>
                           Closing
                         </span>
                         <Landmark size={13} color={isPositive ? '#38bdf8' : '#f87171'} />
                       </div>
-                      <div style={{ fontSize: '0.96rem', fontWeight: 900, color: isPositive ? '#38bdf8' : '#f87171', margin: '4px 0 2px 0', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }}>
-                        {Number(bData.bankClosing || 0) < 0
-                          ? `-₹${Math.abs(Number(bData.bankClosing || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                          : `₹${Number(bData.bankClosing || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                      <div style={{ fontSize: 'clamp(0.7rem, 0.85vw, 0.84rem)', fontWeight: 900, color: isPositive ? '#38bdf8' : '#f87171', margin: '4px 0 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }} title={formatLedgerINR(bData.bankClosing)}>
+                        {formatLedgerINR(bData.bankClosing)}
                       </div>
-                      <span style={{ fontSize: '0.63rem', fontWeight: 700, color: isPositive ? '#7dd3fc' : '#fca5a5', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: '0.62rem', fontWeight: 700, color: isPositive ? '#7dd3fc' : '#fca5a5', whiteSpace: 'nowrap' }}>
                         Net {bName}
                       </span>
                     </div>
@@ -2539,7 +2622,12 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                             {item.category}
                           </td>
                           <td style={{ padding: '0.75rem 1rem', textAlign: 'right', fontWeight: 900, fontSize: '0.9rem', color: isIN ? '#34d399' : '#f87171' }}>
-                            {isIN ? '+' : '-'} ₹{(item.amount || 0).toLocaleString('en-IN')}
+                            <div>{isIN ? '+' : '-'} ₹{(item.amount || 0).toLocaleString('en-IN')}</div>
+                            {Number(item.gstRate) > 0 && (
+                              <div style={{ fontSize: '0.65rem', fontWeight: 700, color: item.itcEligible ? '#10b981' : '#94a3b8', marginTop: '2px' }}>
+                                GST {item.gstRate}% (₹{Number(item.gstAmount || 0).toFixed(0)}){item.itcEligible ? ' · ITC' : ''}
+                              </div>
+                            )}
                           </td>
                           <td style={{ padding: '0.75rem 1rem', color: 'var(--text-muted)' }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', alignItems: 'flex-start' }}>
@@ -3733,6 +3821,78 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                   />
                 </div>
               </div>
+
+              {/* Optional GST & ITC Details for Expense Register (C-025) */}
+              {transactionMode !== 'CONTRA' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', padding: '0.65rem 0.75rem', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.06)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
+                  <div>
+                    <label style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>GST Rate (%)</label>
+                    <select
+                      value={formVal.gstRate ?? 0}
+                      onChange={e => {
+                        const rate = Number(e.target.value) || 0;
+                        const amt = Number(formVal.amount) || 0;
+                        const calcGst = rate > 0 && amt > 0 ? Math.round(((amt * rate) / (100 + rate)) * 100) / 100 : 0;
+                        setFormVal(prev => ({
+                          ...prev,
+                          gstRate: rate,
+                          gstAmount: calcGst > 0 ? String(calcGst) : '',
+                          itcEligible: rate > 0 && (prev.vendorGstin || '').trim().length >= 15
+                        }));
+                      }}
+                      style={{ width: '100%', marginTop: 4, fontSize: '0.8rem' }}
+                    >
+                      <option value={0}>0% (No GST)</option>
+                      <option value={5}>5% GST</option>
+                      <option value={12}>12% GST</option>
+                      <option value={18}>18% GST</option>
+                      <option value={28}>28% GST</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Vendor GSTIN (ITC)</label>
+                    <input
+                      type="text"
+                      maxLength={15}
+                      placeholder="15-char GSTIN"
+                      value={formVal.vendorGstin || ''}
+                      onChange={e => {
+                        const g = e.target.value.toUpperCase();
+                        setFormVal(prev => ({
+                          ...prev,
+                          vendorGstin: g,
+                          itcEligible: (Number(prev.gstRate) || 0) > 0 && g.trim().length >= 15
+                        }));
+                      }}
+                      style={{ width: '100%', marginTop: 4, fontSize: '0.8rem', textTransform: 'uppercase' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                    <label style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>GST ₹ &amp; ITC</label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: 4 }}>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0"
+                        disabled={(Number(formVal.gstRate) || 0) === 0}
+                        value={formVal.gstAmount ?? ''}
+                        onChange={e => setFormVal(prev => ({ ...prev, gstAmount: e.target.value }))}
+                        style={{ width: '74px', fontSize: '0.8rem', padding: '0.35rem 0.45rem' }}
+                      />
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                        <input
+                          type="checkbox"
+                          disabled={(Number(formVal.gstRate) || 0) === 0}
+                          checked={Boolean(formVal.itcEligible)}
+                          onChange={e => setFormVal(prev => ({ ...prev, itcEligible: e.target.checked }))}
+                        />
+                        ITC
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Description */}
               <div>

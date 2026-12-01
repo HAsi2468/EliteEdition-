@@ -438,7 +438,19 @@ export default function DocumentDesignStudio({
 
   const selectedElement = activeTemplate?.elements?.find((el) => el.id === selectedElementId);
   const selectedRecord = recentRecords.find((r) => r.id === selectedRecordId);
-  const currentDataContext = selectedRecord ? selectedRecord.dataContext : (MOCK_DATA_CONTEXT[documentType] || MOCK_DATA_CONTEXT);
+  const baseMockCtx = MOCK_DATA_CONTEXT[documentType] || MOCK_DATA_CONTEXT;
+  const activeMockCompanyName = companyEntity && companyEntity !== 'digital_print'
+    ? (companyEntity === 'elite_online' ? 'Elite Online' : companyEntity === 'elite_edition' ? 'Elite Edition' : companyEntity === 'elite_fabtex' ? 'Elite Fabtex' : companyEntity === 'sobise' ? 'Sobise' : companyEntity === 'ethno_wear' ? 'Ethno wear' : companyEntity === 'yamunaji' ? 'Yamunaji' : companyEntity === 'stitching' ? 'Elite Stitching' : companyEntity)
+    : 'Elite Digital Prints';
+  const currentDataContext = selectedRecord
+    ? selectedRecord.dataContext
+    : {
+        ...baseMockCtx,
+        company: {
+          ...(baseMockCtx.company || {}),
+          name: activeMockCompanyName,
+        }
+      };
 
   return (
     <div style={styles.studioContainer}>

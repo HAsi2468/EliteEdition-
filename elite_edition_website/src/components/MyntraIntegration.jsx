@@ -675,48 +675,45 @@ export default function MyntraIntegration() {
               <div 
                 className={`myntra-stage-item ${stageFilter === 'ALL' ? 'selected' : ''}`}
                 onClick={() => setStageFilter('ALL')}
+                style={{ whiteSpace: 'nowrap' }}
               >
                 <span>All Orders</span>
                 <span className="myntra-stage-count">{orders.length}</span>
               </div>
 
-              <div className="myntra-stage-arrow"><ChevronRight size={14} /></div>
-
               <div 
                 className={`myntra-stage-item ${stageFilter === 'UNACKNOWLEDGED' ? 'selected' : ''}`}
                 onClick={() => setStageFilter('UNACKNOWLEDGED')}
+                style={{ whiteSpace: 'nowrap' }}
               >
                 <span>Unacknowledged</span>
                 <span className="myntra-stage-count">{pipelineCounts.unacknowledged}</span>
               </div>
 
-              <div className="myntra-stage-arrow"><ChevronRight size={14} /></div>
-
               <div 
                 className={`myntra-stage-item ${stageFilter === 'ACCEPTED' ? 'selected' : ''}`}
                 onClick={() => setStageFilter('ACCEPTED')}
+                style={{ whiteSpace: 'nowrap' }}
               >
                 <span>Accepted</span>
                 <span className="myntra-stage-count">{pipelineCounts.accepted}</span>
               </div>
 
-              <div className="myntra-stage-arrow"><ChevronRight size={14} /></div>
-
               <div 
                 className={`myntra-stage-item ${stageFilter === 'RTD' ? 'selected' : ''}`}
                 onClick={() => setStageFilter('RTD')}
+                style={{ whiteSpace: 'nowrap' }}
               >
-                <span>Ready To Dispatch (RTD)</span>
+                <span>RTD</span>
                 <span className="myntra-stage-count">{pipelineCounts.rtd}</span>
               </div>
-
-              <div className="myntra-stage-arrow"><ChevronRight size={14} /></div>
 
               <div 
                 className={`myntra-stage-item ${stageFilter === 'RTS' ? 'selected' : ''}`}
                 onClick={() => setStageFilter('RTS')}
+                style={{ whiteSpace: 'nowrap' }}
               >
-                <span>Ready To Ship (RTS)</span>
+                <span>RTS</span>
                 <span className="myntra-stage-count">{pipelineCounts.rts}</span>
               </div>
             </div>
