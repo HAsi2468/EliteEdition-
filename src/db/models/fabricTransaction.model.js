@@ -163,8 +163,9 @@ fabricTransactionSchema.pre('save', async function () {
       }
     }
 
-    // 2. Quality-level overall sufficiency check (applies whether lotNo is present or not)
-    if (this.fabricQuality && String(this.fabricQuality).trim()) {
+    // 2. Quality-level overall sufficiency check (applies to real outward dispatches, NOT internal Lot Transfers LT-* which are net-zero on total quality stock)
+    const isInternalLotTransfer = String(this.challanNo || '').startsWith('LT-') || /^Lot Transfer to /i.test(String(this.notes || ''));
+    if (!isInternalLotTransfer && this.fabricQuality && String(this.fabricQuality).trim()) {
       const cleanQual = String(this.fabricQuality).trim();
       const qualMatch = {
         fabricQuality: new RegExp(`^${cleanQual.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}$`, 'i')
