@@ -388,10 +388,6 @@ export default function EliteBillingDepartment({
     }, 100);
   }, [invoiceLoadingMore, invoicePageSize]);
 
-  useEffect(() => {
-    setInvoiceVisibleCount(invoicePageSize === 'all' ? 999999 : (typeof invoicePageSize === 'number' ? invoicePageSize : 25));
-  }, [search, signedCopyFilter, statusFilter, datePreset, customDateStart, customDateEnd, companyEntity, invoicePageSize]);
-
   // ── NON-BLOCKING VALIDATION DOCK & INDUSTRIAL SCANNER HOOKS ────────────────
   const { errors: validationErrors, setErrors: setValidationErrors, clearErrors: clearValidationErrors } = useValidationDock();
 
@@ -3530,7 +3526,8 @@ export default function EliteBillingDepartment({
 
   useEffect(() => {
     setInvoicePage(1);
-  }, [search, statusFilter, signedCopyFilter, datePreset, customDateStart, customDateEnd]);
+    setInvoiceVisibleCount(invoicePageSize === 'all' ? 999999 : (typeof invoicePageSize === 'number' ? invoicePageSize : 25));
+  }, [search, statusFilter, signedCopyFilter, datePreset, customDateStart, customDateEnd, companyEntity, invoicePageSize]);
 
   useEffect(() => {
     setPurchasePage(1);
