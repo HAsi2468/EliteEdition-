@@ -443,9 +443,16 @@ async function processGroupImageMessage({ room, message, user, io }) {
       ? invoice.signedCopy.images.filter(Boolean)
       : [];
 
-    if (invoice.signedCopy?.status === 'PENDING' && (existingImages.includes(attachmentUrl) || existingImages.length >= 2)) {
+    const isMultiPageExtra = Boolean(
+      meta.pageInfo &&
+      meta.pageInfo.total > 1 &&
+      !existingImages.includes(attachmentUrl) &&
+      existingImages.length < Math.min(2, meta.pageInfo.total)
+    );
+
+    if (invoice.signedCopy?.status === 'PENDING' && existingImages.length > 0 && !isMultiPageExtra) {
       await postToSignaturedCopyGroup({
-        content: `⚠️ Duplicate / Already Pending — **${invoice.invoiceNo}** (${invoice.companyEntity}) already has ${existingImages.length} signed copy photo(s) waiting for Admin approval.`,
+        content: `ℹ️ Already Sent — **${invoice.invoiceNo}** (${invoice.companyEntity}) was already uploaded by ${invoice.signedCopy.uploadedByName || 'a user'}.\nCurrent Status: **Pending Admin Approval**.`,
         replyTo: message._id,
         io
       });
