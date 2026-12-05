@@ -16,9 +16,9 @@ function startSignedCopyScheduler() {
     });
   }, 5000);
 
-  // Run every night at 21:30 (9:30 PM IST)
+  // Run every day at 09:30 AM and 21:30 (9:30 PM) IST
   cron.schedule(
-    '30 21 * * *',
+    '30 9,21 * * *',
     async () => {
       await postNightlyPendingSignedCopySummary();
     },
@@ -27,7 +27,7 @@ function startSignedCopyScheduler() {
     }
   );
 
-  console.log('[Scheduler] Nightly 9:30 PM Signed Copy Pending Summary registered (Asia/Kolkata).');
+  console.log('[Scheduler] Daily 9:30 AM & 9:30 PM Signed Copy Pending Summary registered (Asia/Kolkata).');
 }
 
 module.exports = {

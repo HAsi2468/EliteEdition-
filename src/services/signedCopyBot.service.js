@@ -597,13 +597,13 @@ async function postNightlyPendingSignedCopySummary(io = null) {
 
     if (pendingApproval.length === 0 && rejectedDocs.length === 0 && missingUpload.length === 0) {
       await postToSignaturedCopyGroup({
-        content: `🌙 **Nightly Signed Copy Summary**\n✅ All recent invoices have approved signed copies! Zero pending items.`,
+        content: `📋 **Signed Copy Summary**\n✅ All recent invoices have approved signed copies! Zero pending items.`,
         io
       });
       return;
     }
 
-    const lines = ['🌙 **Nightly Signed Copy Pending Report**'];
+    const lines = ['📋 **Signed Copy Pending Report**'];
 
     if (pendingApproval.length > 0) {
       lines.push(`\n⏳ **Waiting Admin Approval (${pendingApproval.length}):**`);
