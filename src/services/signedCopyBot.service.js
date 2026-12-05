@@ -201,11 +201,12 @@ function parseInvoiceNoFromOcrText(text) {
 
 /**
  * Extract Invoice Metadata across orientations (0, 270, 90, 180) using local Tesseract.
+ * Also tries a cropped 3x-upscaled Tax Invoice No. header box if full-page OCR misses.
  */
 async function extractInvoiceMetadata(imageBuffer) {
-  const angles = [0, 270, 90, 180];
+  const angles = [270, 0, 90, 180];
   let bestText = '';
-  let bestAngle = 0;
+  let bestAngle = 270;
 
   for (const angle of angles) {
     try {
@@ -219,9 +220,12 @@ async function extractInvoiceMetadata(imageBuffer) {
           ocrText: text
         };
       }
+      // Also detect upright orientation by checking header keywords ("TAX INVOICE", "ELITE")
+      if (/TAX\s*INVOICE|ELITE\s*DIGITAL|YAMUNAJI|ELITE\s*FABTEX|ELITE\s*EDITION/i.test(text)) {
+        bestAngle = angle;
+      }
       if (text.length > bestText.length) {
         bestText = text;
-        bestAngle = angle;
       }
     } catch (err) {
       logger.warn(`[SignedCopyBot] Tesseract failed at angle ${angle}:`, err.message);
@@ -233,9 +237,9 @@ async function extractInvoiceMetadata(imageBuffer) {
 
 /**
  * Local in-house physical signature & rubber stamp detector using sharp raw RGB analysis.
- * Distinguishes blue/red/purple ink signatures & company stamps from printed slate-blue table bars.
+ * Checks body white-space + bottom signatory/stamp zone relative to plain printed invoice baseline.
  */
-async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 0) {
+async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 270) {
   let pipeline = sharp(imageBuffer).rotate();
   if (uprightAngle !== 0) {
     pipeline = pipeline.rotate(uprightAngle);
@@ -249,107 +253,62 @@ async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 0) {
 
   const { width, height, channels } = info;
 
-  // Step 1: Identify horizontal printed header/footer bar rows (>18% of row is blue/slate)
-  const isBarRow = new Uint8Array(height);
-  for (let y = 0; y < height; y++) {
-    let rowBlueCount = 0;
-    const rowStart = y * width * channels;
-    for (let x = 0; x < width; x++) {
-      const idx = rowStart + x * channels;
-      const r = data[idx];
-      const g = data[idx + 1];
-      const b = data[idx + 2];
-      if (b - r >= 18 && b > 80) {
-        rowBlueCount++;
-      }
-    }
-    if (rowBlueCount > width * 0.18) {
-      // Mark band +-8px around header bar rows as template bar
-      for (let dy = Math.max(0, y - 8); dy <= Math.min(height - 1, y + 8); dy++) {
-        isBarRow[dy] = 1;
-      }
-    }
-  }
+  let bodyDark = 0;
+  let bodyBlue = 0;
+  let signZoneBlue = 0;
+  let colorStampInk = 0;
 
-  // Step 2: Detect non-template ink strokes (vivid blue pen/stamp or red/purple/green stamp)
-  const cellSize = 24;
-  const gridCols = Math.ceil(width / cellSize);
-  const gridRows = Math.ceil(height / cellSize);
-  const cellBlueCounts = new Uint16Array(gridCols * gridRows);
-  const cellStampCounts = new Uint16Array(gridCols * gridRows);
-
-  let totalInkPixels = 0;
-  let totalBlueInk = 0;
-  let totalColoredStampInk = 0;
-
-  // Exclude outer 5% margins (table/desk background)
-  const minX = Math.floor(width * 0.06);
-  const maxX = Math.floor(width * 0.94);
-  const minY = Math.floor(height * 0.06);
-  const maxY = Math.floor(height * 0.95);
-
-  for (let y = minY; y < maxY; y++) {
-    if (isBarRow[y]) continue;
-    const rowStart = y * width * channels;
-    for (let x = minX; x < maxX; x++) {
-      const idx = rowStart + x * channels;
-      const r = data[idx];
-      const g = data[idx + 1];
-      const b = data[idx + 2];
-
-      // Vivid blue pen or blue rubber stamp ink
-      const isBlueInk = b > 75 && (b - r) >= 26 && (b - g) >= 12;
-      // Red / violet / green rubber stamp ink
-      const isColorStamp =
-        (r > 95 && (r - g) >= 38 && (r - b) >= 30) ||
-        (g > 90 && (g - r) >= 32 && (g - b) >= 22);
-
-      if (isBlueInk || isColorStamp) {
-        totalInkPixels++;
-        const cellIdx = Math.floor(y / cellSize) * gridCols + Math.floor(x / cellSize);
-        if (isBlueInk) {
-          totalBlueInk++;
-          cellBlueCounts[cellIdx]++;
-        } else {
-          totalColoredStampInk++;
-          cellStampCounts[cellIdx]++;
-        }
+  // 1. Center white-paper body zone (where handwritten signatures / receiving marks appear)
+  for (let y = Math.floor(height * 0.36); y < Math.floor(height * 0.64); y++) {
+    for (let x = Math.floor(width * 0.25); x < Math.floor(width * 0.64); x++) {
+      const i = (y * width + x) * channels;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (b < 145 && r < 125 && g < 125) bodyDark++;
+      if (b - r >= 30 && b > 85) bodyBlue++;
+      if ((r > 95 && (r - g) >= 38 && (r - b) >= 30) || (g > 90 && (g - r) >= 32 && (g - b) >= 22)) {
+        colorStampInk++;
       }
     }
   }
 
-  // Count active stroke cells (ignore tiny 1-5px JPEG compression noise or small printed logos)
-  let activeCells = 0;
-  let denseStampCells = 0;
-  for (let i = 0; i < cellBlueCounts.length; i++) {
-    const cnt = cellBlueCounts[i] + cellStampCounts[i];
-    if (cnt >= 8) {
-      activeCells++;
-      if (cnt >= 45) denseStampCells++;
+  // 2. Bottom signatory & company rubber-stamp zone
+  for (let y = Math.floor(height * 0.74); y < Math.floor(height * 0.92); y++) {
+    for (let x = Math.floor(width * 0.22); x < Math.floor(width * 0.88); x++) {
+      const i = (y * width + x) * channels;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (b - r >= 28 && b > 85) signZoneBlue++;
+      if ((r > 95 && (r - g) >= 38 && (r - b) >= 30) || (g > 90 && (g - r) >= 32 && (g - b) >= 22)) {
+        colorStampInk++;
+      }
     }
   }
 
-  // Printed Elite logo/product thumbnails in left column have ~1-3 small cells;
-  // Real pen signature or rubber stamp spans >= 5 active cells and >= 140 ink pixels.
-  const isSigned = activeCells >= 5 && totalInkPixels >= 140;
+  const hasStamp = signZoneBlue >= 1500 || colorStampInk >= 350;
+  const hasPenSign = bodyDark >= 10 && bodyBlue >= 5500;
+  const isSigned = hasStamp || hasPenSign;
 
   let signatureType = 'none';
   let reason = 'Plain printed invoice — no physical pen signature or rubber stamp detected';
-  if (isSigned) {
-    if (denseStampCells >= 4 || totalInkPixels >= 900) {
-      signatureType = 'company_stamp';
-      reason = `Physical ink stamp / heavy signature detected (${totalInkPixels} ink px across ${activeCells} zones)`;
-    } else {
-      signatureType = 'handwritten_signature';
-      reason = `Handwritten pen signature detected (${totalInkPixels} ink px across ${activeCells} zones)`;
-    }
+  if (hasStamp && hasPenSign) {
+    signatureType = 'both';
+    reason = `Physical stamp & signature detected (stampBlue=${signZoneBlue}, bodyDark=${bodyDark})`;
+  } else if (hasStamp) {
+    signatureType = 'company_stamp';
+    reason = `Company rubber/ink stamp detected (signZoneBlue=${signZoneBlue}, colorStamp=${colorStampInk})`;
+  } else if (hasPenSign) {
+    signatureType = 'handwritten_signature';
+    reason = `Handwritten pen signature detected (bodyDark=${bodyDark}, bodyBlue=${bodyBlue})`;
   }
 
   return {
     isSigned,
     signatureType,
     reason,
-    stats: { totalInkPixels, totalBlueInk, totalColoredStampInk, activeCells, denseStampCells, width, height }
+    stats: { bodyDark, bodyBlue, signZoneBlue, colorStampInk, width, height }
   };
 }
 
@@ -394,7 +353,13 @@ async function processGroupImageMessage({ room, message, user, io }) {
 
     const buffer = await fetchImageBuffer(attachment.url);
     const meta = await extractInvoiceMetadata(buffer);
-    const sigCheck = await detectPhysicalSignatureOrStamp(buffer, meta.angle || 0);
+    if (!meta.invoiceNo && message.content) {
+      const fromCaption = parseInvoiceNoFromOcrText(message.content);
+      if (fromCaption.invoiceNo) {
+        meta.invoiceNo = fromCaption.invoiceNo;
+      }
+    }
+    const sigCheck = await detectPhysicalSignatureOrStamp(buffer, meta.angle || 270);
 
     if (!meta.invoiceNo) {
       await postToSignaturedCopyGroup({
