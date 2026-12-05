@@ -5,14 +5,18 @@
 const cron = require('node-cron');
 const {
   ensureSignaturedCopyGroup,
+  ensurePurchaseBillGroup,
   postNightlyPendingSignedCopySummary
 } = require('../services/signedCopyBot.service');
 
 function startSignedCopyScheduler() {
-  // Ensure the "Signatured Copy" group exists on server startup (only owner added initially)
+  // Ensure "Signatured Copy" and "Purchase Bill copy" groups exist on server startup (only owner added initially)
   setTimeout(() => {
     ensureSignaturedCopyGroup().catch((err) => {
-      console.warn('[SignedCopyScheduler] Group init warning:', err.message);
+      console.warn('[SignedCopyScheduler] Signatured Copy init warning:', err.message);
+    });
+    ensurePurchaseBillGroup().catch((err) => {
+      console.warn('[SignedCopyScheduler] Purchase Bill copy init warning:', err.message);
     });
   }, 5000);
 

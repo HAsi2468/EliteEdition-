@@ -388,23 +388,57 @@ const bulkUpdateApprovalStatus = async (req, res) => {
 
     logger.info(`[SignedDocument] ${adminName} bulk ${action} ${items.length} signed documents`);
 
-    if (action === 'REJECTED' && invoiceIds.length > 0) {
+    if (action === 'REJECTED' && (invoiceIds.length > 0 || purchaseIds.length > 0 || challanIds.length > 0)) {
       try {
         const { notifySignedCopyRejection } = require('../services/signedCopyBot.service');
         const io = req.app.get('io') || req.app.get('socketio') || global.io;
-        const rejInvs = await BillingInvoice.find({ _id: { $in: invoiceIds } })
-          .select('invoiceNo companyEntity customer.businessName customer.name')
-          .lean();
-        for (const inv of rejInvs) {
-          notifySignedCopyRejection({
-            docType: 'invoice',
-            invoiceNo: inv.invoiceNo,
-            companyEntity: inv.companyEntity,
-            partyName: inv.customer?.businessName || inv.customer?.name || '',
-            rejectionReason: rejectionReason || 'Rejected by administrator',
-            adminName,
-            io
-          }).catch(() => {});
+        if (invoiceIds.length > 0) {
+          const rejInvs = await BillingInvoice.find({ _id: { $in: invoiceIds } })
+            .select('invoiceNo companyEntity customer.businessName customer.name')
+            .lean();
+          for (const inv of rejInvs) {
+            notifySignedCopyRejection({
+              docType: 'invoice',
+              invoiceNo: inv.invoiceNo,
+              companyEntity: inv.companyEntity,
+              partyName: inv.customer?.businessName || inv.customer?.name || '',
+              rejectionReason: rejectionReason || 'Rejected by administrator',
+              adminName,
+              io
+            }).catch(() => {});
+          }
+        }
+        if (purchaseIds.length > 0) {
+          const rejPurs = await BillingPurchase.find({ _id: { $in: purchaseIds } })
+            .select('purchaseNo billNo companyEntity vendorName')
+            .lean();
+          for (const pur of rejPurs) {
+            notifySignedCopyRejection({
+              docType: 'purchase',
+              docNo: pur.billNo ? `Bill #${pur.billNo} (${pur.purchaseNo})` : pur.purchaseNo,
+              companyEntity: pur.companyEntity,
+              partyName: pur.vendorName || '',
+              rejectionReason: rejectionReason || 'Rejected by administrator',
+              adminName,
+              io
+            }).catch(() => {});
+          }
+        }
+        if (challanIds.length > 0) {
+          const rejChals = await FabricChallan.find({ _id: { $in: challanIds } })
+            .select('challanNo companyEntity partyName')
+            .lean();
+          for (const chal of rejChals) {
+            notifySignedCopyRejection({
+              docType: 'challan',
+              docNo: `Challan #${chal.challanNo}`,
+              companyEntity: chal.companyEntity,
+              partyName: chal.partyName || '',
+              rejectionReason: rejectionReason || 'Rejected by administrator',
+              adminName,
+              io
+            }).catch(() => {});
+          }
         }
       } catch (notifyErr) {
         logger.warn('[SignedDocument] bulk notifySignedCopyRejection warning:', notifyErr.message);
