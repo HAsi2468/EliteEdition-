@@ -427,8 +427,8 @@ async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null) {
 /**
  * Local in-house physical signature & rubber stamp detector using sharp raw RGB analysis.
  */
-async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 0, preCroppedBuf = null) {
-  const baseBuf = preCroppedBuf || (await autoCropPaper(imageBuffer));
+async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 0) {
+  const baseBuf = await sharp(imageBuffer).rotate().toBuffer();
   let pipeline = sharp(baseBuf);
   if (uprightAngle !== 0) {
     pipeline = pipeline.rotate(uprightAngle);
@@ -635,7 +635,7 @@ async function processGroupImageMessage({ room, message, user, io }) {
     } else {
       const croppedPaper = await autoCropPaper(buffer);
       meta = await extractInvoiceMetadata(buffer, croppedPaper);
-      sigCheck = await detectPhysicalSignatureOrStamp(buffer, meta.angle || 0, croppedPaper);
+      sigCheck = await detectPhysicalSignatureOrStamp(buffer, meta.angle || 0);
     }
 
     if (!meta.invoiceNo && !meta.challanNo && !meta.purchaseNo && !meta.numericChallanNo && message.content) {
