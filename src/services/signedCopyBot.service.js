@@ -190,9 +190,13 @@ function parseInvoiceNoFromOcrText(text) {
   let invoiceNo = null;
   if (match) {
     const prefix = normalizePrefix(match[1]);
-    const fy1 = match[2];
+    let fy1 = match[2];
     const fy2 = match[3];
     const seq = match[4];
+    // Fix common OCR digit confusion in FY (e.g. "28-27" -> "26-27")
+    if (Number(fy2) >= 20 && Number(fy2) - Number(fy1) !== 1) {
+      fy1 = String(Number(fy2) - 1).padStart(2, '0');
+    }
     invoiceNo = `${prefix}/${fy1}-${fy2}/${seq}`;
   }
 
