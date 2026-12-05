@@ -287,8 +287,9 @@ async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 270) {
     }
   }
 
-  const hasStamp = signZoneBlue >= 1500 || colorStampInk >= 350;
-  const hasPenSign = bodyDark >= 10 && bodyBlue >= 5500;
+  const pixelScale = Math.max(1, (width * height) / (576 * 1024));
+  const hasStamp = signZoneBlue >= Math.round(800 * pixelScale) || colorStampInk >= Math.round(250 * pixelScale);
+  const hasPenSign = bodyDark >= Math.round(8 * pixelScale) && bodyBlue >= Math.round(2500 * pixelScale);
   const isSigned = hasStamp || hasPenSign;
 
   let signatureType = 'none';
