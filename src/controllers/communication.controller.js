@@ -915,6 +915,19 @@ const postGroupMessage = async (req, res) => {
       console.warn('[postGroupMessage Orchestrator trigger error]:', orchErr.message);
     }
 
+    // Signatured Copy Group Bot Trigger (local OCR + signature/stamp verification)
+    try {
+      const signedCopyBotService = require('../services/signedCopyBot.service');
+      signedCopyBotService.processGroupImageMessage({
+        room: targetRoom,
+        message: newMessage,
+        user: req.user,
+        io
+      }).catch((err) => console.warn('[postGroupMessage SignedCopyBot error]:', err.message));
+    } catch (scErr) {
+      console.warn('[postGroupMessage SignedCopyBot error]:', scErr.message);
+    }
+
     invalidateGroupsCache();
     invalidateGroupMessagesCache(groupId);
     res.json({ success: true, data: populatedMessage });

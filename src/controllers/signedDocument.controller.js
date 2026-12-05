@@ -285,6 +285,25 @@ const updateApprovalStatus = async (req, res) => {
 
     logger.info(`[SignedDocument] ${adminName} ${action} signed copy for ${docType} ${id}`);
 
+    if (action === 'REJECTED') {
+      try {
+        const { notifySignedCopyRejection } = require('../services/signedCopyBot.service');
+        const io = req.app.get('io') || req.app.get('socketio') || global.io;
+        notifySignedCopyRejection({
+          docType,
+          invoiceNo: doc.invoiceNo,
+          docNo: doc.challanNo || doc.purchaseNo || doc.billNo,
+          companyEntity: doc.companyEntity,
+          partyName: doc.customer?.businessName || doc.customer?.name || doc.partyName || doc.vendorName || '',
+          rejectionReason: doc.signedCopy.rejectionReason,
+          adminName,
+          io
+        }).catch(() => {});
+      } catch (notifyErr) {
+        logger.warn('[SignedDocument] notifySignedCopyRejection warning:', notifyErr.message);
+      }
+    }
+
     return res.json({
       success: true,
       message: `Signed copy has been ${action === 'APPROVED' ? 'approved' : 'rejected'} successfully`,
@@ -368,6 +387,29 @@ const bulkUpdateApprovalStatus = async (req, res) => {
     });
 
     logger.info(`[SignedDocument] ${adminName} bulk ${action} ${items.length} signed documents`);
+
+    if (action === 'REJECTED' && invoiceIds.length > 0) {
+      try {
+        const { notifySignedCopyRejection } = require('../services/signedCopyBot.service');
+        const io = req.app.get('io') || req.app.get('socketio') || global.io;
+        const rejInvs = await BillingInvoice.find({ _id: { $in: invoiceIds } })
+          .select('invoiceNo companyEntity customer.businessName customer.name')
+          .lean();
+        for (const inv of rejInvs) {
+          notifySignedCopyRejection({
+            docType: 'invoice',
+            invoiceNo: inv.invoiceNo,
+            companyEntity: inv.companyEntity,
+            partyName: inv.customer?.businessName || inv.customer?.name || '',
+            rejectionReason: rejectionReason || 'Rejected by administrator',
+            adminName,
+            io
+          }).catch(() => {});
+        }
+      } catch (notifyErr) {
+        logger.warn('[SignedDocument] bulk notifySignedCopyRejection warning:', notifyErr.message);
+      }
+    }
 
     return res.json({
       success: true,
