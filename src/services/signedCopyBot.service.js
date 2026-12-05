@@ -141,15 +141,15 @@ async function fetchImageBuffer(attachmentUrl) {
 }
 
 /**
- * Run local Tesseract OCR on an image buffer at a given rotation angle (0, 90, 180, 270).
+ * Run local Tesseract OCR on an already EXIF-normalized buffer at a given rotation angle (0, 90, 180, 270).
  */
-async function runTesseractAtAngle(imageBuffer, angle = 0) {
+async function runTesseractAtAngle(baseBuf, angle = 0) {
   const tmpFile = path.join(
     os.tmpdir(),
     `sc_ocr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.png`
   );
   try {
-    let pipeline = sharp(imageBuffer).rotate();
+    let pipeline = sharp(baseBuf);
     if (angle !== 0) {
       pipeline = pipeline.rotate(angle);
     }
@@ -176,14 +176,20 @@ async function runTesseractAtAngle(imageBuffer, angle = 0) {
 function parseInvoiceNoFromOcrText(text) {
   if (!text) return { invoiceNo: null, pageInfo: null };
 
-  // Match prefix / FY / seq even when OCR misreads '/' as '|' or '1' or 'I' or 'l'
-  const strictPattern = /\b(EDP|EE|EF|SO|EW|YJ|ES|EXEDP|EON)\s*[\/\\|]\s*(\d{2})\s*[-–—]\s*(\d{2})\s*[\/\\|]\s*(\d{1,6})\b/gi;
-  const relaxedPattern = /\b(EDP|EE|EF|SO|EW|YJ|ES|EXEDP|EON)\s*[\/\\|1Il]\s*(\d{2})\s*[-–—]\s*(\d{2})\s*[\/\\|1Il]\s*(\d{1,6})\b/gi;
+  const normalizePrefix = (raw) => {
+    const p = String(raw || '').toUpperCase().trim();
+    if (p === 'FDP' || p === 'EDF' || p === 'EOP') return 'EDP';
+    return p;
+  };
+
+  // Match prefix / FY / seq even when OCR misreads '/' as '|', '1', 'I', 'l' or '-'
+  const strictPattern = /\b(EDP|FDP|EDF|EE|EF|SO|EW|YJ|ES|EXEDP|EON)\s*[\/\\|]\s*(\d{2})\s*[-–—.]\s*(\d{2})\s*[\/\\|]\s*(\d{1,6})\b/gi;
+  const relaxedPattern = /\b(EDP|FDP|EDF|EE|EF|SO|EW|YJ|ES|EXEDP|EON)\s*[\/\\|1Il\-\s]\s*(\d{2})\s*[-–—.\s]\s*(\d{2})\s*[\/\\|1Il\-\s]\s*(\d{1,6})\b/gi;
 
   let match = strictPattern.exec(text) || relaxedPattern.exec(text);
   let invoiceNo = null;
   if (match) {
-    const prefix = match[1].toUpperCase();
+    const prefix = normalizePrefix(match[1]);
     const fy1 = match[2];
     const fy2 = match[3];
     const seq = match[4];
@@ -201,16 +207,22 @@ function parseInvoiceNoFromOcrText(text) {
 
 /**
  * Extract Invoice Metadata across orientations (0, 270, 90, 180) using local Tesseract.
- * Also tries a cropped 3x-upscaled Tax Invoice No. header box if full-page OCR misses.
+ * Pass 1: full-page OCR across orientations.
+ * Pass 2: cropped 3x-upscaled Tax Invoice No. header box (--psm 6 & --psm 11) across candidate angles.
  */
 async function extractInvoiceMetadata(imageBuffer) {
-  const angles = [270, 0, 90, 180];
+  const baseBuf = await sharp(imageBuffer).rotate().toBuffer();
+  const baseMeta = await sharp(baseBuf).metadata();
+  const isPortrait = (baseMeta.height || 0) >= (baseMeta.width || 0);
+  const angles = isPortrait ? [0, 180, 270, 90] : [270, 90, 0, 180];
+
   let bestText = '';
-  let bestAngle = 270;
+  let bestAngle = angles[0];
+  let foundHeaderAngle = null;
 
   for (const angle of angles) {
     try {
-      const text = await runTesseractAtAngle(imageBuffer, angle);
+      const text = await runTesseractAtAngle(baseBuf, angle);
       const parsed = parseInvoiceNoFromOcrText(text);
       if (parsed.invoiceNo) {
         return {
@@ -220,37 +232,42 @@ async function extractInvoiceMetadata(imageBuffer) {
           ocrText: text
         };
       }
-      // Also detect upright orientation by checking header keywords ("TAX INVOICE", "ELITE")
-      if (/TAX\s*INVOICE|ELITE\s*DIGITAL|YAMUNAJI|ELITE\s*FABTEX|ELITE\s*EDITION/i.test(text)) {
+      if (!foundHeaderAngle && /TAX\s*INVOICE|ELITE\s*DIGITAL|YAMUNAJI|ELITE\s*FABTEX|ELITE\s*EDITION/i.test(text)) {
+        foundHeaderAngle = angle;
         bestAngle = angle;
       }
       if (text.length > bestText.length) {
         bestText = text;
+        if (!foundHeaderAngle) bestAngle = angle;
       }
     } catch (err) {
       logger.warn(`[SignedCopyBot] Tesseract failed at angle ${angle}:`, err.message);
     }
   }
 
-  // Pass 2: Cropped & 3x-upscaled INVOICE & DISPATCH DETAILS box at bestAngle
-  try {
-    const rotBuf = await sharp(imageBuffer).rotate().rotate(bestAngle).toBuffer({ resolveWithObject: true });
-    const { width: w, height: h } = rotBuf.info;
+  // Pass 2: Cropped & upscaled INVOICE & DISPATCH DETAILS box at bestAngle, then fallback angles
+  const candidateAngles = [bestAngle, ...angles.filter((a) => a !== bestAngle)].slice(0, 2);
+  for (const candAngle of candidateAngles) {
     const cropTmp = path.join(os.tmpdir(), `sc_box_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
+    const threshTmp = path.join(os.tmpdir(), `sc_box_t_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
     try {
-      await sharp(rotBuf.data)
+      let rotPipeline = sharp(baseBuf);
+      if (candAngle !== 0) rotPipeline = rotPipeline.rotate(candAngle);
+      const rotBuf = await rotPipeline.toBuffer({ resolveWithObject: true });
+      const { width: w, height: h } = rotBuf.info;
+
+      const boxPipeline = sharp(rotBuf.data)
         .extract({
-          left: Math.floor(w * 0.36),
-          top: Math.floor(h * 0.12),
-          width: Math.floor(w * 0.50),
-          height: Math.floor(h * 0.28)
+          left: Math.floor(w * 0.34),
+          top: Math.floor(h * 0.10),
+          width: Math.floor(w * 0.54),
+          height: Math.floor(h * 0.34)
         })
-        .resize(1500, null, { kernel: 'lanczos3' })
+        .resize(1600, null, { kernel: 'lanczos3' })
         .grayscale()
-        .normalize()
-        .sharpen()
-        .png()
-        .toFile(cropTmp);
+        .normalize();
+
+      await boxPipeline.clone().sharpen().png().toFile(cropTmp);
       const { stdout: boxText } = await execFileAsync('tesseract', [cropTmp, 'stdout', '--psm', '6'], {
         timeout: 15000,
         maxBuffer: 4 * 1024 * 1024
@@ -260,15 +277,32 @@ async function extractInvoiceMetadata(imageBuffer) {
         return {
           invoiceNo: parsedBox.invoiceNo,
           pageInfo: parsedBox.pageInfo,
-          angle: bestAngle,
+          angle: candAngle,
           ocrText: boxText
         };
       }
+
+      // Retry with sparse-text (--psm 11) + adaptive binary threshold for low-contrast WhatsApp photos
+      await boxPipeline.clone().threshold(150).png().toFile(threshTmp);
+      const { stdout: sparseText } = await execFileAsync('tesseract', [threshTmp, 'stdout', '--psm', '11'], {
+        timeout: 15000,
+        maxBuffer: 4 * 1024 * 1024
+      });
+      const parsedSparse = parseInvoiceNoFromOcrText(sparseText);
+      if (parsedSparse.invoiceNo) {
+        return {
+          invoiceNo: parsedSparse.invoiceNo,
+          pageInfo: parsedSparse.pageInfo,
+          angle: candAngle,
+          ocrText: sparseText
+        };
+      }
+    } catch (boxErr) {
+      logger.warn(`[SignedCopyBot] Box OCR fallback warning (angle=${candAngle}):`, boxErr.message);
     } finally {
       fs.promises.unlink(cropTmp).catch(() => {});
+      fs.promises.unlink(threshTmp).catch(() => {});
     }
-  } catch (boxErr) {
-    logger.warn('[SignedCopyBot] Box OCR fallback warning:', boxErr.message);
   }
 
   return { invoiceNo: null, pageInfo: null, angle: bestAngle, ocrText: bestText };
