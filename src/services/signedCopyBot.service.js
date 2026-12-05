@@ -6,6 +6,8 @@ const { promisify } = require('util');
 const sharp = require('sharp');
 const mongoose = require('mongoose');
 const BillingInvoice = require('../db/models/billingInvoice.model');
+const FabricChallan = require('../db/models/fabricChallan.model');
+const BillingPurchase = require('../db/models/billingPurchase.model');
 const { ChatRoom, ChatMessage, user: User } = require('../db/models');
 const { dispatchChatMessage } = require('../controllers/chatController');
 const logger = require('../config/logger');
@@ -62,7 +64,7 @@ async function ensureSignaturedCopyGroup() {
 }
 
 /**
- * Post a system/bot message into the "Signatured Copy" group and dispatch over WebSocket/Push.
+ * Post a bot reply into the "Signatured Copy" group and dispatch over WebSocket/Push.
  */
 async function postToSignaturedCopyGroup({ content, replyTo = null, io = null }) {
   try {
@@ -116,9 +118,9 @@ async function postToSignaturedCopyGroup({ content, replyTo = null, io = null })
 }
 
 /**
- * Download or load an image buffer from an attachment URL (R2 / HTTP / local /uploads).
+ * Download or load an attachment buffer from URL (R2 / HTTP / local /uploads).
  */
-async function fetchImageBuffer(attachmentUrl) {
+async function fetchAttachmentBuffer(attachmentUrl) {
   if (!attachmentUrl) throw new Error('Empty attachment URL');
   const cleanUrl = String(attachmentUrl).trim();
 
@@ -127,7 +129,7 @@ async function fetchImageBuffer(attachmentUrl) {
     return fs.promises.readFile(localPath);
   }
 
-  if (cleanUrl.startsWith('data:image/')) {
+  if (cleanUrl.startsWith('data:')) {
     const base64Data = cleanUrl.split(',')[1];
     return Buffer.from(base64Data, 'base64');
   }
@@ -138,6 +140,74 @@ async function fetchImageBuffer(attachmentUrl) {
   }
   const arrBuf = await response.arrayBuffer();
   return Buffer.from(arrBuf);
+}
+
+/**
+ * Auto-crop white/light paper region from dark desk/table background.
+ * Boosts OCR text clarity and prevents background reflections from polluting signature ink checks.
+ */
+async function autoCropPaper(imageBuffer) {
+  try {
+    const baseBuf = await sharp(imageBuffer).rotate().toBuffer();
+    const fullMeta = await sharp(baseBuf).metadata();
+    const fullW = fullMeta.width || 0;
+    const fullH = fullMeta.height || 0;
+    if (!fullW || !fullH) return baseBuf;
+
+    const { data, info } = await sharp(baseBuf)
+      .resize(400, null, { withoutEnlargement: true })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const { width: w, height: h, channels: c } = info;
+    const rowBright = new Uint16Array(h);
+    const colBright = new Uint16Array(w);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * c;
+        if (data[i] > 135 && data[i + 1] > 135 && data[i + 2] > 135) {
+          rowBright[y]++;
+          colBright[x]++;
+        }
+      }
+    }
+
+    let top = 0;
+    while (top < h && rowBright[top] < w * 0.18) top++;
+    let bottom = h - 1;
+    while (bottom > top && rowBright[bottom] < w * 0.18) bottom--;
+    let left = 0;
+    while (left < w && colBright[left] < h * 0.18) left++;
+    let right = w - 1;
+    while (right > left && colBright[right] < h * 0.18) right--;
+
+    const cropWFrac = (right - left + 1) / w;
+    const cropHFrac = (bottom - top + 1) / h;
+
+    // Only crop if we found a meaningful paper region (45%-95% of frame)
+    if (cropWFrac >= 0.45 && cropHFrac >= 0.45 && (cropWFrac < 0.94 || cropHFrac < 0.94)) {
+      const padX = Math.floor(fullW * 0.015);
+      const padY = Math.floor(fullH * 0.015);
+      const extractLeft = Math.max(0, Math.floor((left / w) * fullW) - padX);
+      const extractTop = Math.max(0, Math.floor((top / h) * fullH) - padY);
+      const extractRight = Math.min(fullW, Math.ceil(((right + 1) / w) * fullW) + padX);
+      const extractBottom = Math.min(fullH, Math.ceil(((bottom + 1) / h) * fullH) + padY);
+      const extractW = extractRight - extractLeft;
+      const extractH = extractBottom - extractTop;
+
+      if (extractW > 100 && extractH > 100) {
+        return await sharp(baseBuf)
+          .extract({ left: extractLeft, top: extractTop, width: extractW, height: extractH })
+          .toBuffer();
+      }
+    }
+    return baseBuf;
+  } catch (err) {
+    logger.warn('[SignedCopyBot] autoCropPaper skipped:', err.message);
+    return await sharp(imageBuffer).rotate().toBuffer();
+  }
 }
 
 /**
@@ -171,10 +241,10 @@ async function runTesseractAtAngle(baseBuf, angle = 0) {
 }
 
 /**
- * Extract Invoice Number (e.g. EDP/26-27/547) and Page Info from OCR text.
+ * Extract Invoice Number, Challan No, Date, Amount, Purchase/Bill No, and Page Info from OCR/PDF text.
  */
-function parseInvoiceNoFromOcrText(text) {
-  if (!text) return { invoiceNo: null, pageInfo: null };
+function parseDocumentMetadataFromText(text) {
+  if (!text) return { invoiceNo: null, challanNo: null, numericChallanNo: null, purchaseNo: null, dateIso: null, amount: null, pageInfo: null };
 
   const normalizePrefix = (raw) => {
     const p = String(raw || '').toUpperCase().trim();
@@ -182,7 +252,7 @@ function parseInvoiceNoFromOcrText(text) {
     return p;
   };
 
-  // Match prefix / FY / seq even when OCR misreads '/' as '|', '1', 'I', 'l' or '-'
+  // 1. Invoice Number (e.g. EDP/26-27/575)
   const strictPattern = /\b(EDP|FDP|EDF|EE|EF|SO|EW|YJ|ES|EXEDP|EON)\s*[\/\\|]\s*(\d{2})\s*[-–—.]\s*(\d{2})\s*[\/\\|]\s*(\d{1,6})\b/gi;
   const relaxedPattern = /\b(EDP|FDP|EDF|EE|EF|SO|EW|YJ|ES|EXEDP|EON)\s*[\/\\|1Il\-\s]\s*(\d{2})\s*[-–—.\s]\s*(\d{2})\s*[\/\\|1Il\-\s]\s*(\d{1,6})\b/gi;
 
@@ -193,29 +263,61 @@ function parseInvoiceNoFromOcrText(text) {
     let fy1 = match[2];
     const fy2 = match[3];
     const seq = match[4];
-    // Fix common OCR digit confusion in FY (e.g. "28-27" -> "26-27")
     if (Number(fy2) >= 20 && Number(fy2) - Number(fy1) !== 1) {
       fy1 = String(Number(fy2) - 1).padStart(2, '0');
     }
     invoiceNo = `${prefix}/${fy1}-${fy2}/${seq}`;
   }
 
+  // 2. Challan No (e.g. EDP-1457, YJMC-04, or numeric FabricChallan #3487)
+  let challanNo = null;
+  const challanMatch = text.match(/\b((?:EDP|EE|EF|SO|EW|YJ|ES|YJMC|EFMC)[-\/]\d{2,6})\b/i);
+  if (challanMatch) {
+    challanNo = challanMatch[1].toUpperCase();
+  }
+  let numericChallanNo = null;
+  const numChallanMatch = text.match(/(?:Challan\s*No\.?|Delivery\s*Challan)\s*[:.#-]?\s*(\d{3,6})\b/i);
+  if (numChallanMatch) {
+    numericChallanNo = Number(numChallanMatch[1]);
+  }
+
+  // 3. Purchase No (e.g. PUR/26-27/12)
+  let purchaseNo = null;
+  const purMatch = text.match(/\b(PUR\s*[\/\\|]\s*\d{2}\s*[-–—.]\s*\d{2}\s*[\/\\|]\s*\d{1,6})\b/i);
+  if (purMatch) {
+    purchaseNo = purMatch[1].toUpperCase().replace(/\s+/g, '');
+  }
+
+  // 4. Date (DD-MM-YYYY or DD/MM/YYYY -> YYYY-MM-DD)
+  let dateIso = null;
+  const dateMatch = text.match(/\b(\d{2})[-\/.](\d{2})[-\/.](20\d{2})\b/);
+  if (dateMatch) {
+    dateIso = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
+  }
+
+  // 5. Net / Grand Total Amount
+  let amount = null;
+  const amtMatch = text.match(/(?:Net\s*Receivable|Grand\s*Total|Total\s*Amount|Total)\s*[:.]?\s*(?:Rs\.?|₹)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  if (amtMatch) {
+    const parsedAmt = Number(amtMatch[1].replace(/,/g, ''));
+    if (!isNaN(parsedAmt) && parsedAmt > 0) amount = parsedAmt;
+  }
+
+  // 6. Page X of Y
   let pageInfo = null;
   const pageMatch = text.match(/Page\s*(\d+)\s*of\s*(\d+)/i);
   if (pageMatch) {
     pageInfo = { current: Number(pageMatch[1]), total: Number(pageMatch[2]) };
   }
 
-  return { invoiceNo, pageInfo };
+  return { invoiceNo, challanNo, numericChallanNo, purchaseNo, dateIso, amount, pageInfo };
 }
 
 /**
- * Extract Invoice Metadata across orientations (0, 270, 90, 180) using local Tesseract.
- * Pass 1: full-page OCR across orientations.
- * Pass 2: cropped 3x-upscaled Tax Invoice No. header box (--psm 6 & --psm 11) across candidate angles.
+ * Extract Document Metadata across orientations (0, 270, 90, 180) using local Tesseract on paper-cropped buffer.
  */
-async function extractInvoiceMetadata(imageBuffer) {
-  const baseBuf = await sharp(imageBuffer).rotate().toBuffer();
+async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null) {
+  const baseBuf = preCroppedBuf || (await autoCropPaper(imageBuffer));
   const baseMeta = await sharp(baseBuf).metadata();
   const isPortrait = (baseMeta.height || 0) >= (baseMeta.width || 0);
   const angles = isPortrait ? [0, 180, 270, 90] : [270, 90, 0, 180];
@@ -223,20 +325,17 @@ async function extractInvoiceMetadata(imageBuffer) {
   let bestText = '';
   let bestAngle = angles[0];
   let foundHeaderAngle = null;
+  let partialMeta = {};
 
   for (const angle of angles) {
     try {
       const text = await runTesseractAtAngle(baseBuf, angle);
-      const parsed = parseInvoiceNoFromOcrText(text);
-      if (parsed.invoiceNo) {
-        return {
-          invoiceNo: parsed.invoiceNo,
-          pageInfo: parsed.pageInfo,
-          angle,
-          ocrText: text
-        };
+      const parsed = parseDocumentMetadataFromText(text);
+      if (parsed.invoiceNo || parsed.purchaseNo) {
+        return { ...parsed, angle, ocrText: text };
       }
-      if (!foundHeaderAngle && /TAX\s*INVOICE|ELITE\s*DIGITAL|YAMUNAJI|ELITE\s*FABTEX|ELITE\s*EDITION/i.test(text)) {
+      if (!partialMeta.challanNo && parsed.challanNo) partialMeta = { ...partialMeta, ...parsed };
+      if (!foundHeaderAngle && /TAX\s*INVOICE|CHALLAN|ELITE\s*DIGITAL|YAMUNAJI|ELITE\s*FABTEX|ELITE\s*EDITION/i.test(text)) {
         foundHeaderAngle = angle;
         bestAngle = angle;
       }
@@ -249,7 +348,7 @@ async function extractInvoiceMetadata(imageBuffer) {
     }
   }
 
-  // Pass 2: Cropped & upscaled INVOICE & DISPATCH DETAILS box at bestAngle, then fallback angles
+  // Pass 2: Cropped & upscaled INVOICE & DISPATCH DETAILS box at bestAngle, then fallback angle
   const candidateAngles = [bestAngle, ...angles.filter((a) => a !== bestAngle)].slice(0, 2);
   for (const candAngle of candidateAngles) {
     const cropTmp = path.join(os.tmpdir(), `sc_box_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
@@ -262,10 +361,10 @@ async function extractInvoiceMetadata(imageBuffer) {
 
       const boxPipeline = sharp(rotBuf.data)
         .extract({
-          left: Math.floor(w * 0.34),
-          top: Math.floor(h * 0.10),
-          width: Math.floor(w * 0.54),
-          height: Math.floor(h * 0.34)
+          left: Math.floor(w * 0.30),
+          top: Math.floor(h * 0.08),
+          width: Math.floor(w * 0.60),
+          height: Math.floor(h * 0.36)
         })
         .resize(1600, null, { kernel: 'lanczos3' })
         .grayscale()
@@ -276,27 +375,30 @@ async function extractInvoiceMetadata(imageBuffer) {
         timeout: 15000,
         maxBuffer: 4 * 1024 * 1024
       });
-      const parsedBox = parseInvoiceNoFromOcrText(boxText);
-      if (parsedBox.invoiceNo) {
+      const parsedBox = parseDocumentMetadataFromText(boxText);
+      if (parsedBox.invoiceNo || parsedBox.purchaseNo) {
         return {
-          invoiceNo: parsedBox.invoiceNo,
-          pageInfo: parsedBox.pageInfo,
+          ...partialMeta,
+          ...parsedBox,
+          dateIso: parsedBox.dateIso || partialMeta.dateIso || null,
+          amount: parsedBox.amount || partialMeta.amount || null,
           angle: candAngle,
           ocrText: boxText
         };
       }
 
-      // Retry with sparse-text (--psm 11) + adaptive binary threshold for low-contrast WhatsApp photos
       await boxPipeline.clone().threshold(150).png().toFile(threshTmp);
       const { stdout: sparseText } = await execFileAsync('tesseract', [threshTmp, 'stdout', '--psm', '11'], {
         timeout: 15000,
         maxBuffer: 4 * 1024 * 1024
       });
-      const parsedSparse = parseInvoiceNoFromOcrText(sparseText);
-      if (parsedSparse.invoiceNo) {
+      const parsedSparse = parseDocumentMetadataFromText(sparseText);
+      if (parsedSparse.invoiceNo || parsedSparse.purchaseNo || parsedSparse.challanNo) {
         return {
-          invoiceNo: parsedSparse.invoiceNo,
-          pageInfo: parsedSparse.pageInfo,
+          ...partialMeta,
+          ...parsedSparse,
+          dateIso: parsedSparse.dateIso || partialMeta.dateIso || null,
+          amount: parsedSparse.amount || partialMeta.amount || null,
           angle: candAngle,
           ocrText: sparseText
         };
@@ -309,15 +411,25 @@ async function extractInvoiceMetadata(imageBuffer) {
     }
   }
 
-  return { invoiceNo: null, pageInfo: null, angle: bestAngle, ocrText: bestText };
+  return {
+    invoiceNo: null,
+    challanNo: partialMeta.challanNo || null,
+    numericChallanNo: partialMeta.numericChallanNo || null,
+    purchaseNo: null,
+    dateIso: partialMeta.dateIso || null,
+    amount: partialMeta.amount || null,
+    pageInfo: partialMeta.pageInfo || null,
+    angle: bestAngle,
+    ocrText: bestText
+  };
 }
 
 /**
  * Local in-house physical signature & rubber stamp detector using sharp raw RGB analysis.
- * Checks body white-space + bottom signatory/stamp zone relative to plain printed invoice baseline.
  */
-async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 270) {
-  let pipeline = sharp(imageBuffer).rotate();
+async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 0, preCroppedBuf = null) {
+  const baseBuf = preCroppedBuf || (await autoCropPaper(imageBuffer));
+  let pipeline = sharp(baseBuf);
   if (uprightAngle !== 0) {
     pipeline = pipeline.rotate(uprightAngle);
   }
@@ -335,7 +447,6 @@ async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 270) {
   let signZoneBlue = 0;
   let colorStampInk = 0;
 
-  // 1. Center white-paper body zone (where handwritten signatures / receiving marks appear)
   for (let y = Math.floor(height * 0.36); y < Math.floor(height * 0.64); y++) {
     for (let x = Math.floor(width * 0.25); x < Math.floor(width * 0.64); x++) {
       const i = (y * width + x) * channels;
@@ -350,7 +461,6 @@ async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 270) {
     }
   }
 
-  // 2. Bottom signatory & company rubber-stamp zone
   for (let y = Math.floor(height * 0.74); y < Math.floor(height * 0.92); y++) {
     for (let x = Math.floor(width * 0.22); x < Math.floor(width * 0.88); x++) {
       const i = (y * width + x) * channels;
@@ -370,7 +480,7 @@ async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 270) {
   const isSigned = hasStamp || hasPenSign;
 
   let signatureType = 'none';
-  let reason = 'Plain printed invoice — no physical pen signature or rubber stamp detected';
+  let reason = 'Plain printed document — no physical pen signature or rubber stamp detected';
   if (hasStamp && hasPenSign) {
     signatureType = 'both';
     reason = `Physical stamp & signature detected (stampBlue=${signZoneBlue}, bodyDark=${bodyDark})`;
@@ -391,28 +501,108 @@ async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 270) {
 }
 
 /**
- * Find matching BillingInvoice in MongoDB by normalized invoiceNo.
+ * Find matching BillingInvoice, FabricChallan, or BillingPurchase in MongoDB
+ * with Challan No. + Date + Amount cross-check and backup lookup.
  */
-async function findMatchingInvoice(invoiceNo) {
-  if (!invoiceNo) return null;
-  const escaped = invoiceNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  let inv = await BillingInvoice.findOne({ invoiceNo: new RegExp(`^${escaped}$`, 'i') });
-  if (!inv) {
-    // Fallback: match by suffix sequence + prefix
-    const parts = invoiceNo.split('/');
-    if (parts.length === 3) {
-      const prefix = parts[0];
-      const seq = parts[2];
-      inv = await BillingInvoice.findOne({
-        invoiceNo: new RegExp(`^${prefix}.*\\/${seq}$`, 'i')
-      }).sort({ created_at: -1 });
+async function findMatchingDocument(meta) {
+  let crossCheckNote = '';
+
+  // 1. Primary: BillingInvoice by invoiceNo
+  if (meta.invoiceNo) {
+    const escaped = meta.invoiceNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let inv = await BillingInvoice.findOne({ invoiceNo: new RegExp(`^${escaped}$`, 'i') });
+    if (!inv) {
+      const parts = meta.invoiceNo.split('/');
+      if (parts.length === 3) {
+        inv = await BillingInvoice.findOne({
+          invoiceNo: new RegExp(`^${parts[0]}.*\\/${parts[2]}$`, 'i')
+        }).sort({ created_at: -1 });
+      }
+    }
+    if (inv) {
+      if (meta.dateIso && inv.invoiceDate) {
+        const dbDate = new Date(inv.invoiceDate).toISOString().split('T')[0];
+        if (dbDate !== meta.dateIso) {
+          const diffDays = Math.abs((new Date(meta.dateIso) - new Date(dbDate)) / (1000 * 60 * 60 * 24));
+          if (diffDays > 35) {
+            crossCheckNote = `⚠️ Note: OCR Date (${meta.dateIso}) differs from DB Date (${dbDate})`;
+          }
+        }
+      }
+      return { docType: 'invoice', doc: inv, matchedBy: 'invoiceNo', crossCheckNote };
     }
   }
-  return inv;
+
+  // 2. Backup Lookup: BillingInvoice by Challan No. (+ optional Date / Amount)
+  if (meta.challanNo) {
+    const escChal = meta.challanNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const candidates = await BillingInvoice.find({
+      ourChallanNo: new RegExp(escChal, 'i')
+    }).sort({ created_at: -1 }).limit(5);
+
+    if (candidates.length === 1) {
+      return { docType: 'invoice', doc: candidates[0], matchedBy: `Challan (${meta.challanNo})`, crossCheckNote };
+    }
+    if (candidates.length > 1) {
+      const byDate = meta.dateIso
+        ? candidates.find((c) => c.invoiceDate && new Date(c.invoiceDate).toISOString().split('T')[0] === meta.dateIso)
+        : null;
+      const byAmt = meta.amount
+        ? candidates.find((c) => Math.abs(Number(c.grandTotal || 0) - meta.amount) <= 5)
+        : null;
+      const picked = byDate || byAmt || candidates[0];
+      return { docType: 'invoice', doc: picked, matchedBy: `Challan (${meta.challanNo}) + Date/Amt`, crossCheckNote };
+    }
+  }
+
+  // 3. Purchase Bill lookup (BillingPurchase)
+  if (meta.purchaseNo) {
+    const escPur = meta.purchaseNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pur = await BillingPurchase.findOne({ purchaseNo: new RegExp(`^${escPur}$`, 'i') });
+    if (pur) {
+      return { docType: 'purchase', doc: pur, matchedBy: 'purchaseNo', crossCheckNote };
+    }
+  }
+
+  // 4. Numeric FabricChallan lookup
+  if (meta.numericChallanNo) {
+    const chal = await FabricChallan.findOne({ challanNo: meta.numericChallanNo });
+    if (chal) {
+      return { docType: 'challan', doc: chal, matchedBy: `FabricChallan #${meta.numericChallanNo}`, crossCheckNote };
+    }
+  }
+
+  return { docType: null, doc: null, matchedBy: null, crossCheckNote: '' };
 }
 
 /**
- * Process a newly sent image message inside the "Signatured Copy" group.
+ * Extract text/metadata from PDF attachments using pdf-parse v2 (and optional pdftoppm fallback).
+ */
+async function extractMetadataFromPdf(pdfBuffer) {
+  try {
+    const pdfModule = require('pdf-parse');
+    let text = '';
+    if (pdfModule && pdfModule.PDFParse) {
+      const parser = new pdfModule.PDFParse({ data: pdfBuffer });
+      await parser.load();
+      const parsed = await parser.getText();
+      text = parsed?.text || '';
+      await parser.destroy();
+    } else if (typeof pdfModule === 'function') {
+      const parsed = await pdfModule(pdfBuffer);
+      text = parsed?.text || '';
+    }
+    if (text && text.trim().length > 20) {
+      return { ...parseDocumentMetadataFromText(text), isPdfText: true, ocrText: text };
+    }
+  } catch (err) {
+    logger.warn('[SignedCopyBot] pdf-parse warning:', err.message);
+  }
+  return { invoiceNo: null, challanNo: null, numericChallanNo: null, purchaseNo: null, dateIso: null, amount: null, pageInfo: null, isPdfText: false, ocrText: '' };
+}
+
+/**
+ * Process a newly sent image or PDF message inside the "Signatured Copy" group.
  * Strictly sets status to 'PENDING' (never auto-approves).
  */
 async function processGroupImageMessage({ room, message, user, io }) {
@@ -427,22 +617,35 @@ async function processGroupImageMessage({ room, message, user, io }) {
 
     const fileType = String(attachment.fileType || '').toLowerCase();
     const mimeType = String(attachment.mimeType || '').toLowerCase();
+    const isPdf = fileType === 'pdf' || mimeType === 'application/pdf' || /\.pdf$/i.test(attachmentUrl);
     const isImage = fileType === 'image' || mimeType.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(attachmentUrl);
-    if (!isImage) return;
+    if (!isImage && !isPdf) return;
 
-    const buffer = await fetchImageBuffer(attachmentUrl);
-    const meta = await extractInvoiceMetadata(buffer);
-    if (!meta.invoiceNo && message.content) {
-      const fromCaption = parseInvoiceNoFromOcrText(message.content);
-      if (fromCaption.invoiceNo) {
-        meta.invoiceNo = fromCaption.invoiceNo;
-      }
+    const buffer = await fetchAttachmentBuffer(attachmentUrl);
+    let meta;
+    let sigCheck;
+
+    if (isPdf) {
+      meta = await extractMetadataFromPdf(buffer);
+      sigCheck = {
+        isSigned: true,
+        signatureType: 'pdf_document',
+        reason: 'PDF signed copy uploaded'
+      };
+    } else {
+      const croppedPaper = await autoCropPaper(buffer);
+      meta = await extractInvoiceMetadata(buffer, croppedPaper);
+      sigCheck = await detectPhysicalSignatureOrStamp(buffer, meta.angle || 0, croppedPaper);
     }
-    const sigCheck = await detectPhysicalSignatureOrStamp(buffer, meta.angle || 270);
 
-    if (!meta.invoiceNo) {
+    if (!meta.invoiceNo && !meta.challanNo && !meta.purchaseNo && !meta.numericChallanNo && message.content) {
+      const fromCaption = parseDocumentMetadataFromText(message.content);
+      meta = { ...meta, ...fromCaption };
+    }
+
+    if (!meta.invoiceNo && !meta.challanNo && !meta.purchaseNo && !meta.numericChallanNo) {
       await postToSignaturedCopyGroup({
-        content: `⚠️ Could not read Invoice Number from image (${attachment.fileName || 'photo'}).\nSignature check: ${sigCheck.isSigned ? '✅ ' + sigCheck.reason : '❌ ' + sigCheck.reason}.\nPlease send a clearer photo showing the Tax Invoice No.`,
+        content: `⚠️ Could not read Invoice / Challan Number from ${isPdf ? 'PDF' : 'image'} (${attachment.fileName || 'file'}).\nSignature check: ${sigCheck.isSigned ? '✅ ' + sigCheck.reason : '❌ ' + sigCheck.reason}.\nPlease send a clearer photo showing the Tax Invoice No. or Challan No.`,
         replyTo: message._id,
         io
       });
@@ -450,35 +653,40 @@ async function processGroupImageMessage({ room, message, user, io }) {
     }
 
     if (!sigCheck.isSigned) {
+      const label = meta.invoiceNo || meta.challanNo || meta.purchaseNo || `#${meta.numericChallanNo}`;
       await postToSignaturedCopyGroup({
-        content: `❌ Not Uploaded — **${meta.invoiceNo}**\nReason: ${sigCheck.reason}.\nPlease get it signed or stamped and re-upload.`,
+        content: `❌ Not Uploaded — **${label}**\nReason: ${sigCheck.reason}.\nPlease get it signed or stamped and re-upload.`,
         replyTo: message._id,
         io
       });
       return;
     }
 
-    const invoice = await findMatchingInvoice(meta.invoiceNo);
-    if (!invoice) {
+    const { docType, doc, matchedBy, crossCheckNote } = await findMatchingDocument(meta);
+    if (!doc) {
+      const label = meta.invoiceNo || meta.challanNo || meta.purchaseNo || `#${meta.numericChallanNo}`;
       await postToSignaturedCopyGroup({
-        content: `⚠️ Invoice **${meta.invoiceNo}** was not found in ERP Billing.\nDetected: ${sigCheck.reason}.`,
+        content: `⚠️ Document **${label}** was not found in ERP (${meta.dateIso ? `Date: ${meta.dateIso}` : 'check number'}).\nDetected: ${sigCheck.reason}.`,
         replyTo: message._id,
         io
       });
       return;
     }
 
-    if (invoice.signedCopy?.status === 'APPROVED') {
+    const docLabel = doc.invoiceNo || doc.purchaseNo || (doc.challanNo ? `Challan #${doc.challanNo}` : String(doc._id));
+    const compLabel = doc.companyEntity || 'Elite Digital Print';
+
+    if (doc.signedCopy?.status === 'APPROVED') {
       await postToSignaturedCopyGroup({
-        content: `ℹ️ Duplicate — **${invoice.invoiceNo}** (${invoice.companyEntity}) already has an **APPROVED** signed copy.`,
+        content: `ℹ️ Already Approved — **${docLabel}** (${compLabel}) already has an **APPROVED** signed copy.`,
         replyTo: message._id,
         io
       });
       return;
     }
 
-    const existingImages = Array.isArray(invoice.signedCopy?.images) && invoice.signedCopy?.status !== 'REJECTED'
-      ? invoice.signedCopy.images.filter(Boolean)
+    const existingImages = Array.isArray(doc.signedCopy?.images) && doc.signedCopy?.status !== 'REJECTED'
+      ? doc.signedCopy.images.filter(Boolean)
       : [];
 
     const isMultiPageExtra = Boolean(
@@ -488,9 +696,9 @@ async function processGroupImageMessage({ room, message, user, io }) {
       existingImages.length < Math.min(2, meta.pageInfo.total)
     );
 
-    if (invoice.signedCopy?.status === 'PENDING' && existingImages.length > 0 && !isMultiPageExtra) {
+    if (doc.signedCopy?.status === 'PENDING' && existingImages.length > 0 && !isMultiPageExtra) {
       await postToSignaturedCopyGroup({
-        content: `ℹ️ Already Sent — **${invoice.invoiceNo}** (${invoice.companyEntity}) was already uploaded by ${invoice.signedCopy.uploadedByName || 'a user'}.\nCurrent Status: **Pending Admin Approval**.`,
+        content: `ℹ️ Already Sent — **${docLabel}** (${compLabel}) was already uploaded by ${doc.signedCopy.uploadedByName || 'a user'}.\nCurrent Status: **Pending Admin Approval**.`,
         replyTo: message._id,
         io
       });
@@ -498,11 +706,10 @@ async function processGroupImageMessage({ room, message, user, io }) {
     }
 
     const nextImages = [...existingImages, attachmentUrl].slice(0, 2);
-
     const uploaderName = user?.name || message.senderName || 'Staff User';
     const uploaderId = String(user?.id || user?._id || message.senderId || 'user');
 
-    invoice.signedCopy = {
+    doc.signedCopy = {
       images: nextImages,
       status: 'PENDING', // Strictly PENDING — Admin approves manually
       uploadedAt: new Date(),
@@ -514,23 +721,25 @@ async function processGroupImageMessage({ room, message, user, io }) {
       rejectionReason: ''
     };
 
-    await invoice.save();
+    await doc.save();
 
     const activeIo = io || global.io;
     if (activeIo) {
       activeIo.emit('signed-document-updated', {
         action: 'UPLOADED',
-        docType: 'invoice',
-        docId: String(invoice._id),
+        docType,
+        docId: String(doc._id),
         status: 'PENDING',
         uploaderName
       });
     }
 
-    const partyName = invoice.customer?.businessName || invoice.customer?.name || 'Party';
+    const partyName = doc.customer?.businessName || doc.customer?.name || doc.partyName || doc.vendorName || 'Party';
     const pageLabel = meta.pageInfo ? ` · Page ${meta.pageInfo.current} of ${meta.pageInfo.total}` : '';
+    const matchInfo = matchedBy && matchedBy !== 'invoiceNo' ? ` (Matched via ${matchedBy})` : '';
+    const extraNote = crossCheckNote ? `\n${crossCheckNote}` : '';
     await postToSignaturedCopyGroup({
-      content: `✅ Uploaded to **${invoice.companyEntity}** → **${invoice.invoiceNo}** (${partyName}${pageLabel})\nCheck: ${sigCheck.reason}\nStatus: **Pending Admin Approval**`,
+      content: `✅ Uploaded to **${compLabel}** → **${docLabel}** (${partyName}${pageLabel})${matchInfo}\nCheck: ${sigCheck.reason}${extraNote}\nStatus: **Pending Admin Approval**`,
       replyTo: message._id,
       io
     });
@@ -549,7 +758,7 @@ async function notifySignedCopyRejection({ docType, invoiceNo, docNo, companyEnt
     const partyPart = partyName ? ` (${partyName})` : '';
     const reasonPart = rejectionReason || 'Rejected by administrator';
     await postToSignaturedCopyGroup({
-      content: `🚫 **Signed Copy Rejected by ${adminName || 'Admin'}**\nInvoice: **${numberLabel}**${partyPart} · ${compLabel}\nReason: ${reasonPart}\nPlease re-upload a clear signed/stamped copy here.`,
+      content: `🚫 **Signed Copy Rejected by ${adminName || 'Admin'}**\nDocument: **${numberLabel}**${partyPart} · ${compLabel}\nReason: ${reasonPart}\nPlease re-upload a clear signed/stamped copy here.`,
       io
     });
   } catch (err) {
@@ -558,11 +767,10 @@ async function notifySignedCopyRejection({ docType, invoiceNo, docNo, companyEnt
 }
 
 /**
- * Nightly summary of Pending Signed Copy invoices posted to "Signatured Copy" group.
+ * Daily Pending Signed Copy Report (9:30 AM & 9:30 PM IST) posted to "Signatured Copy" group.
  */
 async function postNightlyPendingSignedCopySummary(io = null) {
   try {
-    // 1. Invoices uploaded and waiting for Admin approval (PENDING)
     const pendingApproval = await BillingInvoice.find({
       'signedCopy.status': 'PENDING'
     })
@@ -571,7 +779,6 @@ async function postNightlyPendingSignedCopySummary(io = null) {
       .limit(50)
       .lean();
 
-    // 2. Rejected invoices waiting for re-upload (REJECTED)
     const rejectedDocs = await BillingInvoice.find({
       'signedCopy.status': 'REJECTED'
     })
@@ -580,7 +787,6 @@ async function postNightlyPendingSignedCopySummary(io = null) {
       .limit(30)
       .lean();
 
-    // 3. Recent invoices (last 30 days) with NO signed copy uploaded yet (NONE / missing)
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const missingUpload = await BillingInvoice.find({
       invoiceDate: { $gte: thirtyDaysAgo },
@@ -635,8 +841,10 @@ module.exports = {
   SIGNATURED_COPY_GROUP_NAME,
   ensureSignaturedCopyGroup,
   postToSignaturedCopyGroup,
+  autoCropPaper,
   extractInvoiceMetadata,
   detectPhysicalSignatureOrStamp,
+  findMatchingDocument,
   processGroupImageMessage,
   notifySignedCopyRejection,
   postNightlyPendingSignedCopySummary
