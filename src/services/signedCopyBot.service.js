@@ -81,7 +81,7 @@ async function postToSignaturedCopyGroup({ content, replyTo = null, io = null })
       content: String(content || '').trim(),
       replyTo: replyTo || null,
       type: 'text',
-      msgType: 'system_activity',
+      msgType: 'human',
       priority: 'normal',
       readBy: [],
       createdAt: new Date(),
@@ -230,6 +230,45 @@ async function extractInvoiceMetadata(imageBuffer) {
     } catch (err) {
       logger.warn(`[SignedCopyBot] Tesseract failed at angle ${angle}:`, err.message);
     }
+  }
+
+  // Pass 2: Cropped & 3x-upscaled INVOICE & DISPATCH DETAILS box at bestAngle
+  try {
+    const rotBuf = await sharp(imageBuffer).rotate().rotate(bestAngle).toBuffer({ resolveWithObject: true });
+    const { width: w, height: h } = rotBuf.info;
+    const cropTmp = path.join(os.tmpdir(), `sc_box_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
+    try {
+      await sharp(rotBuf.data)
+        .extract({
+          left: Math.floor(w * 0.36),
+          top: Math.floor(h * 0.12),
+          width: Math.floor(w * 0.50),
+          height: Math.floor(h * 0.28)
+        })
+        .resize(1500, null, { kernel: 'lanczos3' })
+        .grayscale()
+        .normalize()
+        .sharpen()
+        .png()
+        .toFile(cropTmp);
+      const { stdout: boxText } = await execFileAsync('tesseract', [cropTmp, 'stdout', '--psm', '6'], {
+        timeout: 15000,
+        maxBuffer: 4 * 1024 * 1024
+      });
+      const parsedBox = parseInvoiceNoFromOcrText(boxText);
+      if (parsedBox.invoiceNo) {
+        return {
+          invoiceNo: parsedBox.invoiceNo,
+          pageInfo: parsedBox.pageInfo,
+          angle: bestAngle,
+          ocrText: boxText
+        };
+      }
+    } finally {
+      fs.promises.unlink(cropTmp).catch(() => {});
+    }
+  } catch (boxErr) {
+    logger.warn('[SignedCopyBot] Box OCR fallback warning:', boxErr.message);
   }
 
   return { invoiceNo: null, pageInfo: null, angle: bestAngle, ocrText: bestText };
@@ -393,7 +432,7 @@ async function processGroupImageMessage({ room, message, user, io }) {
 
     if (invoice.signedCopy?.status === 'APPROVED') {
       await postToSignaturedCopyGroup({
-        content: `ℹ️ **${invoice.invoiceNo}** (${invoice.companyEntity}) already has an **APPROVED** signed copy.`,
+        content: `ℹ️ Duplicate — **${invoice.invoiceNo}** (${invoice.companyEntity}) already has an **APPROVED** signed copy.`,
         replyTo: message._id,
         io
       });
@@ -404,9 +443,16 @@ async function processGroupImageMessage({ room, message, user, io }) {
       ? invoice.signedCopy.images.filter(Boolean)
       : [];
 
-    const nextImages = existingImages.includes(attachmentUrl)
-      ? existingImages
-      : [...existingImages, attachmentUrl].slice(0, 2);
+    if (invoice.signedCopy?.status === 'PENDING' && (existingImages.includes(attachmentUrl) || existingImages.length >= 2)) {
+      await postToSignaturedCopyGroup({
+        content: `⚠️ Duplicate / Already Pending — **${invoice.invoiceNo}** (${invoice.companyEntity}) already has ${existingImages.length} signed copy photo(s) waiting for Admin approval.`,
+        replyTo: message._id,
+        io
+      });
+      return;
+    }
+
+    const nextImages = [...existingImages, attachmentUrl].slice(0, 2);
 
     const uploaderName = user?.name || message.senderName || 'Staff User';
     const uploaderId = String(user?.id || user?._id || message.senderId || 'user');
