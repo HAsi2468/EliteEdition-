@@ -345,14 +345,15 @@ async function processGroupImageMessage({ room, message, user, io }) {
     if (message.msgType === 'system_activity' || message.senderName === 'Signatured Copy Bot') return;
 
     const attachment = message.attachment;
-    if (!attachment || !attachment.url) return;
+    const attachmentUrl = attachment?.fileUrl || attachment?.url;
+    if (!attachment || !attachmentUrl) return;
 
     const fileType = String(attachment.fileType || '').toLowerCase();
     const mimeType = String(attachment.mimeType || '').toLowerCase();
-    const isImage = fileType === 'image' || mimeType.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(attachment.url);
+    const isImage = fileType === 'image' || mimeType.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(attachmentUrl);
     if (!isImage) return;
 
-    const buffer = await fetchImageBuffer(attachment.url);
+    const buffer = await fetchImageBuffer(attachmentUrl);
     const meta = await extractInvoiceMetadata(buffer);
     if (!meta.invoiceNo && message.content) {
       const fromCaption = parseInvoiceNoFromOcrText(message.content);
@@ -403,9 +404,9 @@ async function processGroupImageMessage({ room, message, user, io }) {
       ? invoice.signedCopy.images.filter(Boolean)
       : [];
 
-    const nextImages = existingImages.includes(attachment.url)
+    const nextImages = existingImages.includes(attachmentUrl)
       ? existingImages
-      : [...existingImages, attachment.url].slice(0, 2);
+      : [...existingImages, attachmentUrl].slice(0, 2);
 
     const uploaderName = user?.name || message.senderName || 'Staff User';
     const uploaderId = String(user?.id || user?._id || message.senderId || 'user');
