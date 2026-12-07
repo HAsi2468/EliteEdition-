@@ -4,11 +4,45 @@ import { webPushClient } from '../services/webPushClient';
 import { soundEffects } from '../services/soundEffects';
 import { api } from '../services/api';
 
+let _globalRefreshTimer = null;
+let _queuedRefreshDetail = null;
+
 export const triggerGlobalDataRefresh = (detail = 'all') => {
-  const payload = typeof detail === 'string'
+  const normalized = typeof detail === 'string'
     ? { source: detail, timestamp: Date.now() }
-    : { ...detail, timestamp: Date.now() };
-  window.dispatchEvent(new CustomEvent('elite-data-refresh', { detail: payload }));
+    : { ...(detail || {}), timestamp: Date.now() };
+
+  // Coalesce burst Socket.io / UI triggers into a single dispatch per 450ms
+  // so 10 concurrent events don't fire 10 parallel re-fetch storms per user.
+  if (normalized.immediate) {
+    if (_globalRefreshTimer) {
+      clearTimeout(_globalRefreshTimer);
+      _globalRefreshTimer = null;
+      _queuedRefreshDetail = null;
+    }
+    window.dispatchEvent(new CustomEvent('elite-data-refresh', { detail: normalized }));
+    return;
+  }
+
+  if (!_queuedRefreshDetail) {
+    _queuedRefreshDetail = { ...normalized };
+  } else {
+    const prevSource = _queuedRefreshDetail.source || _queuedRefreshDetail.entity;
+    const nextSource = normalized.source || normalized.entity;
+    if (prevSource === 'all' || nextSource === 'all' || (prevSource && nextSource && prevSource !== nextSource)) {
+      _queuedRefreshDetail.source = 'all';
+      delete _queuedRefreshDetail.entity;
+    }
+    _queuedRefreshDetail.timestamp = normalized.timestamp;
+  }
+
+  if (_globalRefreshTimer) return;
+  _globalRefreshTimer = setTimeout(() => {
+    const payload = _queuedRefreshDetail || { source: 'all', timestamp: Date.now() };
+    _globalRefreshTimer = null;
+    _queuedRefreshDetail = null;
+    window.dispatchEvent(new CustomEvent('elite-data-refresh', { detail: payload }));
+  }, 450);
 };
 
 export const getNotificationHistory = () => {

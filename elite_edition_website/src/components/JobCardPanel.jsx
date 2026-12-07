@@ -4333,7 +4333,13 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchCards(true, pageRef.current);
     }, 120000);
-    const handleDataRefresh = () => fetchCards(true, pageRef.current);
+    const JOB_ENTITIES = new Set(['all', 'jobcards', 'job', 'jobcard', 'design', 'fabric', 'challan', 'stitching', 'fusing']);
+    const handleDataRefresh = (e) => {
+      const d = e?.detail;
+      const src = typeof d === 'string' ? d : (d?.entity || d?.source);
+      if (src && !JOB_ENTITIES.has(String(src).toLowerCase())) return;
+      fetchCards(true, pageRef.current);
+    };
     window.addEventListener('elite-data-refresh', handleDataRefresh);
 
     return () => {

@@ -599,82 +599,98 @@ const groupInventoryItems = (rawItems, qtyField = 'currentlyAvailableStock') => 
 };
 
 // ─────────────────────────────────────────────────────────────
-// Shared: enrich missing images from InventoryProduct
+// Shared: fast 60s cached SKU -> imageUrl map (avoids per-request regex COLLSCAN)
 // ─────────────────────────────────────────────────────────────
-const enrichImages = async (items) => {
-  const { normalizeImageUrl, extractApiImageUrl } = require('../utils/imageUrlHelper');
-  const needImageSkus = items.filter(i => !i.imageUrl).map(i => i.sku || i.skuCode).filter(Boolean);
-  if (needImageSkus.length === 0) return;
+let cachedSkuImageMap = null;
+let cachedSkuImageMapTime = 0;
+let skuImageMapPromise = null;
+const SKU_IMAGE_MAP_TTL = 60 * 1000;
 
-  const baseSkus = [...new Set(needImageSkus.map(s => extractBaseSku(s)).filter(Boolean))];
-  const regexes = baseSkus.map(s => new RegExp('^' + s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([-_]|$)', 'i'));
-  const designCandidates = [...new Set(baseSkus.flatMap(s => {
-    const clean = s.replace(/^(?:\d+|[A-Z]{1,4})[-_]/i, '').replace(/[_-]\d+$/, '').trim().toUpperCase();
-    return clean ? [s.toUpperCase(), clean, `ED-${clean}`] : [s.toUpperCase()];
-  }))];
+const getSkuImageMap = async () => {
+  const now = Date.now();
+  if (cachedSkuImageMap && (now - cachedSkuImageMapTime < SKU_IMAGE_MAP_TTL)) {
+    return cachedSkuImageMap;
+  }
+  if (skuImageMapPromise) return skuImageMapPromise;
 
-  const [productDocs, masterProducts, designs] = await Promise.all([
-    db.InventoryProduct.find(
-      { $or: [{ skuCode: { $in: regexes } }, { 'brandCodes.code': { $in: regexes } }] },
-      { skuCode: 1, imageUrl: 1, brandCodes: 1, customFieldValues: 1, itemDetailFieldDTOList: 1 }
-    ).lean().catch(() => []),
-    db.Product ? db.Product.find(
-      { $or: [{ skuCode: { $in: regexes } }, { 'brandCodes.code': { $in: regexes } }] },
-      { skuCode: 1, imageUrl: 1, brandCodes: 1, customFieldValues: 1, itemDetailFieldDTOList: 1 }
-    ).lean().catch(() => []) : Promise.resolve([]),
-    db.Design ? db.Design.find(
-      { $or: [{ designName: { $in: designCandidates } }, { designNo: { $in: designCandidates } }] },
-      { designNo: 1, designName: 1, imageUrl: 1 }
-    ).lean().catch(() => []) : Promise.resolve([])
-  ]);
+  skuImageMapPromise = (async () => {
+    const { normalizeImageUrl, extractApiImageUrl } = require('../utils/imageUrlHelper');
+    const [productDocs, masterProducts, designs] = await Promise.all([
+      db.InventoryProduct.find(
+        {},
+        { skuCode: 1, imageUrl: 1, brandCodes: 1, customFieldValues: 1, itemDetailFieldDTOList: 1 }
+      ).lean().catch(() => []),
+      db.Product ? db.Product.find(
+        {},
+        { skuCode: 1, imageUrl: 1, brandCodes: 1, customFieldValues: 1, itemDetailFieldDTOList: 1 }
+      ).lean().catch(() => []) : Promise.resolve([]),
+      db.Design ? db.Design.find(
+        {},
+        { designNo: 1, designName: 1, imageUrl: 1 }
+      ).lean().catch(() => []) : Promise.resolve([])
+    ]);
 
-  const imageMap = new Map();
-  const registerImg = (key, img) => {
-    if (!key || !img) return;
-    const k = String(key).trim().toUpperCase();
-    if (k && !imageMap.has(k)) imageMap.set(k, img);
-  };
+    const imageMap = new Map();
+    const registerImg = (key, img) => {
+      if (!key || !img) return;
+      const k = String(key).trim().toUpperCase();
+      if (k && !imageMap.has(k)) imageMap.set(k, img);
+    };
 
-  [...productDocs, ...masterProducts].forEach(p => {
-    const cleanImg = normalizeImageUrl(extractApiImageUrl(p) || p.imageUrl);
-    if (!cleanImg) return;
-    if (p.skuCode) {
-      registerImg(p.skuCode, cleanImg);
-      registerImg(extractBaseSku(p.skuCode), cleanImg);
-    }
-    if (Array.isArray(p.brandCodes)) {
-      p.brandCodes.forEach(bc => {
-        const code = typeof bc === 'string' ? bc : (bc?.code || bc?.brandCode);
-        if (code) {
-          registerImg(code, cleanImg);
-          registerImg(extractBaseSku(code), cleanImg);
-        }
-      });
-    }
-  });
-
-  designs.forEach(d => {
-    const cleanImg = normalizeImageUrl(d?.imageUrl);
-    if (!cleanImg) return;
-    [d.designName, d.designNo].filter(Boolean).forEach(dn => {
-      registerImg(dn, cleanImg);
-      const numOnly = String(dn).trim().toUpperCase().replace(/^ED[-_]?/i, '');
-      if (numOnly) registerImg(numOnly, cleanImg);
+    [...productDocs, ...masterProducts].forEach(p => {
+      const cleanImg = normalizeImageUrl(extractApiImageUrl(p) || p.imageUrl);
+      if (!cleanImg) return;
+      if (p.skuCode) {
+        registerImg(p.skuCode, cleanImg);
+        registerImg(extractBaseSku(p.skuCode), cleanImg);
+      }
+      if (Array.isArray(p.brandCodes)) {
+        p.brandCodes.forEach(bc => {
+          const code = typeof bc === 'string' ? bc : (bc?.code || bc?.brandCode);
+          if (code) {
+            registerImg(code, cleanImg);
+            registerImg(extractBaseSku(code), cleanImg);
+          }
+        });
+      }
     });
+
+    designs.forEach(d => {
+      const cleanImg = normalizeImageUrl(d?.imageUrl);
+      if (!cleanImg) return;
+      [d.designName, d.designNo].filter(Boolean).forEach(dn => {
+        registerImg(dn, cleanImg);
+        const numOnly = String(dn).trim().toUpperCase().replace(/^ED[-_]?/i, '');
+        if (numOnly) registerImg(numOnly, cleanImg);
+      });
+    });
+
+    cachedSkuImageMap = imageMap;
+    cachedSkuImageMapTime = Date.now();
+    return imageMap;
+  })().finally(() => {
+    skuImageMapPromise = null;
   });
 
-  items.forEach(item => {
-    if (!item.imageUrl) {
-      const sku = (item.sku || item.skuCode || '').trim();
-      const fullK = sku.toUpperCase();
-      const baseK = extractBaseSku(sku).toUpperCase();
-      const coreNum = baseK.replace(/^(?:\d+|[A-Z]{1,4})[-_]/i, '').replace(/[_-]\d+$/, '').trim();
-      item.imageUrl =
-        imageMap.get(fullK) ||
-        imageMap.get(baseK) ||
-        (coreNum ? (imageMap.get(coreNum) || imageMap.get(`ED-${coreNum}`)) : '') ||
-        '';
-    }
+  return skuImageMapPromise;
+};
+
+const enrichImages = async (items) => {
+  const needImageItems = items.filter(i => !i.imageUrl);
+  if (needImageItems.length === 0) return;
+
+  const imageMap = await getSkuImageMap();
+
+  needImageItems.forEach(item => {
+    const sku = (item.sku || item.skuCode || '').trim();
+    const fullK = sku.toUpperCase();
+    const baseK = extractBaseSku(sku).toUpperCase();
+    const coreNum = baseK.replace(/^(?:\d+|[A-Z]{1,4})[-_]/i, '').replace(/[_-]\d+$/, '').trim();
+    item.imageUrl =
+      imageMap.get(fullK) ||
+      imageMap.get(baseK) ||
+      (coreNum ? (imageMap.get(coreNum) || imageMap.get(`ED-${coreNum}`)) : '') ||
+      '';
   });
 };
 
@@ -1246,60 +1262,90 @@ const getStockValueData = async (req, res) => {
   }
 };
 
+// Short-lived in-memory cache + in-flight coalescing for stock inward/outward reports
+const stockReportCache = new Map();
+const stockReportInFlight = new Map();
+const STOCK_REPORT_CACHE_TTL = 3 * 1000;
+
 const getStockInwardData = async (req, res) => {
   try {
     const { dateStart = '', dateEnd = '', facility } = req.query;
-    let query = { party: { $ne: 'Uniware Channel Sync' } };
-
-    if (facility && facility !== 'All') {
-      query.facility = facility;
+    const cacheKey = `inward::${dateStart}::${dateEnd}::${facility || 'All'}`;
+    const cached = stockReportCache.get(cacheKey);
+    if (cached && (Date.now() - cached.time < STOCK_REPORT_CACHE_TTL)) {
+      return res.json(cached.payload);
     }
 
-    if (dateStart && dateEnd) {
-      const start = new Date(dateStart);
-      const end   = new Date(dateEnd);
-      end.setHours(23, 59, 59, 999);
-      query.created_date_time = { $gte: start, $lte: end };
+    if (stockReportInFlight.has(cacheKey)) {
+      const payload = await stockReportInFlight.get(cacheKey);
+      return res.json(payload);
     }
 
-    const raw = await db.Inventory.find(query).sort({ created_date_time: -1 }).lean();
-    let totalQty = 0;
-    let totalPurchase = 0;
-    const byFacility = {};
+    const work = (async () => {
+      let query = { party: { $ne: 'Uniware Channel Sync' } };
 
-    const items = raw.map(item => {
-      const qty = Number(item.qty || item.currentlyAvailableStock || 0);
-      const buyPrice = Number(item.purchasePrice || 0);
-      const purchaseVal = qty * buyPrice;
-      const facName = item.facility || 'Pankhudi';
+      if (facility && facility !== 'All') {
+        query.facility = facility;
+      }
 
-      totalQty += qty;
-      totalPurchase += purchaseVal;
-      byFacility[facName] = (byFacility[facName] || 0) + qty;
+      if (dateStart && dateEnd) {
+        const start = new Date(dateStart);
+        const end   = new Date(dateEnd);
+        end.setHours(23, 59, 59, 999);
+        query.created_date_time = { $gte: start, $lte: end };
+      }
 
-      return {
-        _id: item._id,
-        id: item._id,
-        created_date_time: item.created_date_time || item.createdAt,
-        skuCode: item.skuCode,
-        sku: item.skuCode,
-        itemName: item.itemName || item.skuCode,
-        party: item.party || 'N/A',
-        facility: facName,
-        challanNo: item.challanNo || '',
-        size: item.size || 'N/A',
-        sizes: [{ size: item.size || 'N/A', qty }],
-        qty: qty,
-        total: qty,
-        purchasePrice: buyPrice,
-        totalPurchaseAmount: purchaseVal,
-        salePrice: Number(item.salePrice || 0),
-        imageUrl: item.imageUrl || '',
-      };
+      const raw = await db.Inventory.find(query).sort({ created_date_time: -1 }).lean();
+      let totalQty = 0;
+      let totalPurchase = 0;
+      const byFacility = {};
+
+      const items = raw.map(item => {
+        const qty = Number(item.qty || item.currentlyAvailableStock || 0);
+        const buyPrice = Number(item.purchasePrice || 0);
+        const purchaseVal = qty * buyPrice;
+        const facName = item.facility || 'Pankhudi';
+
+        totalQty += qty;
+        totalPurchase += purchaseVal;
+        byFacility[facName] = (byFacility[facName] || 0) + qty;
+
+        return {
+          _id: item._id,
+          id: item._id,
+          created_date_time: item.created_date_time || item.createdAt,
+          skuCode: item.skuCode,
+          sku: item.skuCode,
+          itemName: item.itemName || item.skuCode,
+          party: item.party || 'N/A',
+          facility: facName,
+          challanNo: item.challanNo || '',
+          size: item.size || 'N/A',
+          sizes: [{ size: item.size || 'N/A', qty }],
+          qty: qty,
+          total: qty,
+          purchasePrice: buyPrice,
+          totalPurchaseAmount: purchaseVal,
+          salePrice: Number(item.salePrice || 0),
+          imageUrl: item.imageUrl || '',
+        };
+      });
+
+      await enrichImages(items);
+      const payload = { totalQty, totalPurchase, byFacility, items };
+      stockReportCache.set(cacheKey, { payload, time: Date.now() });
+      if (stockReportCache.size > 40) {
+        const oldest = stockReportCache.keys().next().value;
+        if (oldest) stockReportCache.delete(oldest);
+      }
+      return payload;
+    })().finally(() => {
+      stockReportInFlight.delete(cacheKey);
     });
 
-    await enrichImages(items);
-    res.json({ totalQty, totalPurchase, byFacility, items });
+    stockReportInFlight.set(cacheKey, work);
+    const payload = await work;
+    res.json(payload);
   } catch (err) {
     logger.error('getStockInwardData error: %o', err);
     res.status(500).json({ error: 'Internal Server Error', details: err.message });
@@ -1309,95 +1355,120 @@ const getStockInwardData = async (req, res) => {
 const getStockOutwardData = async (req, res) => {
   try {
     const { dateStart = '', dateEnd = '', facility } = req.query;
-    let query = {};
-
-    if (facility && facility !== 'All') {
-      query.facility = facility;
+    const cacheKey = `outward::${dateStart}::${dateEnd}::${facility || 'All'}`;
+    const cached = stockReportCache.get(cacheKey);
+    if (cached && (Date.now() - cached.time < STOCK_REPORT_CACHE_TTL)) {
+      return res.json(cached.payload);
     }
 
-    if (dateStart && dateEnd) {
-      const start = new Date(dateStart);
-      const end   = new Date(dateEnd);
-      end.setHours(23, 59, 59, 999);
-      query.created_date_time = { $gte: start, $lte: end };
+    if (stockReportInFlight.has(cacheKey)) {
+      const payload = await stockReportInFlight.get(cacheKey);
+      return res.json(payload);
     }
 
-    const stockOutLogs = await db.StockOut.find(query).sort({ created_date_time: -1 }).lean();
-    const uniqueSkus = [...new Set(stockOutLogs.map(l => l.skuCode).filter(Boolean))];
-    const [invDocs, catProds] = await Promise.all([
-      uniqueSkus.length > 0
-        ? db.Inventory.find(
-            { skuCode: { $in: uniqueSkus } },
-            { skuCode: 1, itemName: 1, party: 1, facility: 1, size: 1, purchasePrice: 1, salePrice: 1, imageUrl: 1 }
-          ).lean()
-        : [],
-      uniqueSkus.length > 0 && db.Product
-        ? db.Product.find(
-            { skuCode: { $in: uniqueSkus } },
-            { skuCode: 1, basePrice: 1, costPrice: 1, price: 1, description: 1 }
-          ).lean()
-        : []
-    ]);
-    const invMap = new Map();
-    invDocs.forEach(doc => {
-      if (doc?.skuCode && !invMap.has(doc.skuCode)) invMap.set(doc.skuCode, doc);
-    });
-    const catMap = new Map();
-    catProds.forEach(p => {
-      if (p?.skuCode && !catMap.has(p.skuCode.toUpperCase())) catMap.set(p.skuCode.toUpperCase(), p);
-    });
+    const work = (async () => {
+      let query = {};
 
-    let totalQty = 0;
-    let totalPurchase = 0;
-    let totalSell = 0;
-    const byFacility = {};
+      if (facility && facility !== 'All') {
+        query.facility = facility;
+      }
 
-    const items = [];
-    for (const log of stockOutLogs) {
-      const inv = invMap.get(log.skuCode);
-      const cat = catMap.get(String(log.skuCode || '').toUpperCase());
-      const rawQty = Number(log.qtyOut || 1);
-      const isReturnAdjustment = rawQty < 0;
-      const absQty = Math.abs(rawQty);
-      const buyPrice = Number(log.purchasePrice || inv?.purchasePrice || cat?.costPrice || cat?.basePrice || 0);
-      const sellPrice = Number(log.salePrice || inv?.salePrice || cat?.price || 0);
-      const buyVal = rawQty * buyPrice;
-      const sellVal = rawQty * sellPrice;
-      const facName = log.facility || inv?.facility || 'Pankhudi';
+      if (dateStart && dateEnd) {
+        const start = new Date(dateStart);
+        const end   = new Date(dateEnd);
+        end.setHours(23, 59, 59, 999);
+        query.created_date_time = { $gte: start, $lte: end };
+      }
 
-      totalQty += rawQty;
-      totalPurchase += buyVal;
-      totalSell += sellVal;
-      byFacility[facName] = (byFacility[facName] || 0) + rawQty;
-
-      items.push({
-        _id: log._id,
-        id: log._id,
-        created_date_time: log.created_date_time || log.createdAt,
-        skuCode: log.skuCode,
-        sku: log.skuCode,
-        itemName: inv?.itemName || cat?.description || log.skuCode || 'Unknown',
-        party: log.party || inv?.party || 'N/A',
-        facility: facName,
-        size: inv?.size || log.size || 'N/A',
-        sizes: [{ size: inv?.size || log.size || 'N/A', qty: isReturnAdjustment ? absQty : rawQty }],
-        qty: rawQty,
-        total: rawQty,
-        isReturnAdjustment,
-        purchasePrice: buyPrice,
-        totalPurchaseAmount: Math.round(buyVal * 100) / 100,
-        salePrice: sellPrice,
-        totalSellableAmount: Math.round(sellVal * 100) / 100,
-        profit: buyPrice > 0 ? Math.round((sellVal - buyVal) * 100) / 100 : 0,
-        costMissing: buyPrice <= 0,
-        imageUrl: inv?.imageUrl || '',
+      const stockOutLogs = await db.StockOut.find(query).sort({ created_date_time: -1 }).lean();
+      const uniqueSkus = [...new Set(stockOutLogs.map(l => l.skuCode).filter(Boolean))];
+      const [invDocs, catProds] = await Promise.all([
+        uniqueSkus.length > 0
+          ? db.Inventory.find(
+              { skuCode: { $in: uniqueSkus } },
+              { skuCode: 1, itemName: 1, party: 1, facility: 1, size: 1, purchasePrice: 1, salePrice: 1, imageUrl: 1 }
+            ).lean()
+          : [],
+        uniqueSkus.length > 0 && db.Product
+          ? db.Product.find(
+              { skuCode: { $in: uniqueSkus } },
+              { skuCode: 1, basePrice: 1, costPrice: 1, price: 1, description: 1 }
+            ).lean()
+          : []
+      ]);
+      const invMap = new Map();
+      invDocs.forEach(doc => {
+        if (doc?.skuCode && !invMap.has(doc.skuCode)) invMap.set(doc.skuCode, doc);
       });
-    }
+      const catMap = new Map();
+      catProds.forEach(p => {
+        if (p?.skuCode && !catMap.has(p.skuCode.toUpperCase())) catMap.set(p.skuCode.toUpperCase(), p);
+      });
 
-    const totalProfit = totalSell - totalPurchase;
-    await enrichImages(items);
+      let totalQty = 0;
+      let totalPurchase = 0;
+      let totalSell = 0;
+      const byFacility = {};
 
-    res.json({ totalQty, totalSell, totalPurchase, totalProfit, byFacility, items });
+      const items = [];
+      for (const log of stockOutLogs) {
+        const inv = invMap.get(log.skuCode);
+        const cat = catMap.get(String(log.skuCode || '').toUpperCase());
+        const rawQty = Number(log.qtyOut || 1);
+        const isReturnAdjustment = rawQty < 0;
+        const absQty = Math.abs(rawQty);
+        const buyPrice = Number(log.purchasePrice || inv?.purchasePrice || cat?.costPrice || cat?.basePrice || 0);
+        const sellPrice = Number(log.salePrice || inv?.salePrice || cat?.price || 0);
+        const buyVal = rawQty * buyPrice;
+        const sellVal = rawQty * sellPrice;
+        const facName = log.facility || inv?.facility || 'Pankhudi';
+
+        totalQty += rawQty;
+        totalPurchase += buyVal;
+        totalSell += sellVal;
+        byFacility[facName] = (byFacility[facName] || 0) + rawQty;
+
+        items.push({
+          _id: log._id,
+          id: log._id,
+          created_date_time: log.created_date_time || log.createdAt,
+          skuCode: log.skuCode,
+          sku: log.skuCode,
+          itemName: inv?.itemName || cat?.description || log.skuCode || 'Unknown',
+          party: log.party || inv?.party || 'N/A',
+          facility: facName,
+          size: inv?.size || log.size || 'N/A',
+          sizes: [{ size: inv?.size || log.size || 'N/A', qty: isReturnAdjustment ? absQty : rawQty }],
+          qty: rawQty,
+          total: rawQty,
+          isReturnAdjustment,
+          purchasePrice: buyPrice,
+          totalPurchaseAmount: Math.round(buyVal * 100) / 100,
+          salePrice: sellPrice,
+          totalSellableAmount: Math.round(sellVal * 100) / 100,
+          profit: buyPrice > 0 ? Math.round((sellVal - buyVal) * 100) / 100 : 0,
+          costMissing: buyPrice <= 0,
+          imageUrl: inv?.imageUrl || '',
+        });
+      }
+
+      const totalProfit = totalSell - totalPurchase;
+      await enrichImages(items);
+
+      const payload = { totalQty, totalSell, totalPurchase, totalProfit, byFacility, items };
+      stockReportCache.set(cacheKey, { payload, time: Date.now() });
+      if (stockReportCache.size > 40) {
+        const oldest = stockReportCache.keys().next().value;
+        if (oldest) stockReportCache.delete(oldest);
+      }
+      return payload;
+    })().finally(() => {
+      stockReportInFlight.delete(cacheKey);
+    });
+
+    stockReportInFlight.set(cacheKey, work);
+    const payload = await work;
+    res.json(payload);
   } catch (err) {
     logger.error('getStockOutwardData error: %o', err);
     res.status(500).json({ error: 'Internal Server Error', details: err.message });

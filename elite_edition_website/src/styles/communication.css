@@ -1065,3 +1065,30 @@ body.glass-theme-active .wa-bubble-trigger:hover {
   border-radius: 14px !important;
   animation: replyJumpHighlight 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
 }
+
+.phoenix-attach-menu {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 0;
+  width: min(450px, 92vw);
+}
+
+.phoenix-emoji-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: 410px;
+  max-width: calc(100vw - 24px);
+}
+
+@media (max-width: 768px) {
+  .phoenix-attach-menu,
+  .phoenix-emoji-popover {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
+    width: auto;
+    max-width: calc(100vw - 24px);
+  }
+}

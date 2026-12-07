@@ -166,10 +166,84 @@ const getBackoffDelay = (attempt) => {
   return base + jitter;
 };
 
+// In-flight GET deduplication + short read micro-cache to eliminate thundering-herd spikes
+const inFlightGetRequests = new Map();
+const shortGetCache = new Map();
+const SHORT_CACHE_DEFAULT_MS = 1200;
+const SHORT_CACHE_LONG_MS = 15000;
+
+const getShortCacheTtl = (cleanPath) => {
+  if (
+    cleanPath.includes('/notifications/vapid-key') ||
+    cleanPath.includes('/billing/company-settings') ||
+    cleanPath.includes('/communication/users')
+  ) {
+    return SHORT_CACHE_LONG_MS;
+  }
+  return SHORT_CACHE_DEFAULT_MS;
+};
+
+export const invalidateShortGetCache = () => {
+  shortGetCache.clear();
+};
+
 // Generic request wrapper with Auto-Retry, Timeout & Safe Error Parser
 const request = async (path, options = {}) => {
   const method = (options.method || 'GET').toUpperCase();
   const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+  const rawCleanPath = typeof path === 'string' ? path.replace(/[\uD800-\uDFFF]/g, '') : path;
+
+  if (isMutating) {
+    shortGetCache.clear();
+  }
+
+  // Deduplicate identical concurrent GET requests and serve ultra-fresh cached reads (< 1.2s, or 15s for static/directory data)
+  if (method === 'GET' && !options.signal && !options.bypassDedupe && !rawCleanPath.includes('/auth/')) {
+    const cacheCompany = typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_department') || '') : '';
+    const dedupeKey = `${getBaseUrl()}::${rawCleanPath}::${cacheCompany}::${inMemoryAccessToken ? 'auth' : 'anon'}`;
+
+    if (!options.noCache && shortGetCache.has(dedupeKey)) {
+      const entry = shortGetCache.get(dedupeKey);
+      if (Date.now() - entry.time < getShortCacheTtl(rawCleanPath)) {
+        return JSON.parse(entry.serialized);
+      }
+      shortGetCache.delete(dedupeKey);
+    }
+
+    if (inFlightGetRequests.has(dedupeKey)) {
+      return inFlightGetRequests.get(dedupeKey).then((res) => (res && typeof res === 'object' ? JSON.parse(JSON.stringify(res)) : res));
+    }
+
+    const inflightPromise = _executeRequest(path, options, method, isMutating)
+      .then((json) => {
+        if (!options.noCache && json && typeof json === 'object') {
+          try {
+            const serialized = JSON.stringify(json);
+            if (serialized.length <= 2 * 1024 * 1024) {
+              shortGetCache.set(dedupeKey, { serialized, time: Date.now() });
+              if (shortGetCache.size > 120) {
+                const oldestKey = shortGetCache.keys().next().value;
+                if (oldestKey) shortGetCache.delete(oldestKey);
+              }
+            }
+          } catch (_) { }
+        }
+        return json;
+      })
+      .finally(() => {
+        inFlightGetRequests.delete(dedupeKey);
+      });
+
+    inFlightGetRequests.set(dedupeKey, inflightPromise);
+    return inflightPromise;
+  }
+
+  return _executeRequest(path, options, method, isMutating);
+};
+
+const _executeRequest = async (path, options = {}, methodOverride, isMutatingOverride) => {
+  const method = methodOverride || (options.method || 'GET').toUpperCase();
+  const isMutating = isMutatingOverride !== undefined ? isMutatingOverride : ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
 
   // Resolve or generate Idempotency-Key for mutating requests
   let idempotencyKey =
@@ -309,17 +383,17 @@ const request = async (path, options = {}) => {
         if (errJson?.error && typeof errJson.error === 'string' && errJson.error.startsWith('CSRF_TOKEN_')) {
           inMemoryCsrfToken = null;
           await fetchCsrfToken();
-          return request(path, { ...options, _csrfRetried: true, headers: { ...options.headers, 'Idempotency-Key': idempotencyKey } });
+          return _executeRequest(path, { ...options, _csrfRetried: true, headers: { ...options.headers, 'Idempotency-Key': idempotencyKey } }, method, isMutating);
         }
       } catch (e) { }
     }
 
     // Auto-refresh expired JWT via SilentAuthInterceptor on 401 Unauthorized
-    const isAuthRoute = path.includes('/auth/login') || path.includes('/auth/refresh') || path.includes('/auth/register');
+    const isAuthRoute = path.includes('/auth/login') || path.includes('/auth/refresh') || path.includes('/auth/register') || path.includes('/auth/logout');
     if (response.status === 401 && !options._authRetried && !isAuthRoute) {
       try {
         const freshAccessToken = await silentAuth.getFreshAccessToken();
-        return request(path, {
+        return _executeRequest(path, {
           ...options,
           _authRetried: true,
           headers: {
@@ -327,7 +401,7 @@ const request = async (path, options = {}) => {
             'Authorization': `Bearer ${freshAccessToken}`,
             ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {})
           }
-        });
+        }, method, isMutating);
       } catch (refreshErr) {
         throw new Error('Your session has expired. Please log in again.');
       }
@@ -449,9 +523,13 @@ export const api = {
     });
   },
 
-  logout() {
+  logout(opts = {}) {
+    const { skipRemote = false, skipBroadcast = false } = opts || {};
+    const hadSessionToken = Boolean(inMemoryAccessToken);
     inMemoryAccessToken = null;
     inMemoryCsrfToken = null;
+    shortGetCache.clear();
+    inFlightGetRequests.clear();
 
     // Purge all user-scoped data, cache keys, and custom storage (SEC-007)
     try {
@@ -484,10 +562,14 @@ export const api = {
       }
     } catch (_) { }
 
-    request('/auth/logout', { method: 'POST' }).catch(() => { });
-    try {
-      import('../utils/crossTabSync').then((m) => m.broadcastCrossTab('AUTH_LOGOUT'));
-    } catch (_) { }
+    if (!skipRemote && (hadSessionToken || typeof window === 'undefined')) {
+      request('/auth/logout', { method: 'POST', maxRetries: 0 }).catch(() => { });
+    }
+    if (!skipBroadcast) {
+      try {
+        import('../utils/crossTabSync').then((m) => m.broadcastCrossTab('AUTH_LOGOUT'));
+      } catch (_) { }
+    }
   },
 
   getCurrentUser() {

@@ -31,5 +31,9 @@ const stockOutSchema = new mongoose.Schema(
   }
 );
 
+stockOutSchema.index({ created_date_time: -1 });
+stockOutSchema.index({ facility: 1, created_date_time: -1 });
+stockOutSchema.index({ skuCode: 1, created_date_time: -1 });
+
 const StockOut = mongoose.model('StockOut', stockOutSchema);
 module.exports = StockOut;

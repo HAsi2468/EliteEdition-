@@ -112,12 +112,19 @@ export class WebPushClientManager {
       // 2. Await active service worker registration
       const registration = await navigator.serviceWorker.ready;
 
-      // 3. Fetch public VAPID key from backend
-      const vapidResponse = await fetch('/v1/notifications/vapid-key', { credentials: 'include' });
-      if (!vapidResponse.ok) {
-        throw new Error(`Failed to retrieve VAPID key: HTTP ${vapidResponse.status}`);
+      // 3. Fetch public VAPID key from backend (cached per session to avoid redundant polls)
+      let publicKey = (window as any).__eliteVapidPublicKey;
+      if (!publicKey) {
+        const vapidResponse = await fetch('/v1/notifications/vapid-key', { credentials: 'include' });
+        if (!vapidResponse.ok) {
+          throw new Error(`Failed to retrieve VAPID key: HTTP ${vapidResponse.status}`);
+        }
+        const vapidJson = await vapidResponse.json();
+        publicKey = vapidJson?.publicKey;
+        if (publicKey) {
+          (window as any).__eliteVapidPublicKey = publicKey;
+        }
       }
-      const { publicKey } = await vapidResponse.json();
 
       // 4. Convert key to Uint8Array and subscribe with PushManager (recover cleanly from stale VAPID key)
       const convertedVapidKey = urlBase64ToUint8Array(publicKey);

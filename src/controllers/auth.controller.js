@@ -237,8 +237,10 @@ const logout = catchAsync(async (req, res) => {
     } catch (_) {}
   }
 
-  // Invalidate all sessions & bump token version in MongoDB so old tokens are instantly rejected
-  if (userId) {
+  // Only invalidate all devices globally when explicitly requested (?allDevices=true);
+  // normal logout revokes the current device's refresh token family & blacklists its access token.
+  const allDevices = req.body?.allDevices === true || req.query?.allDevices === 'true';
+  if (userId && allDevices) {
     try {
       const User = require('../db/models/user.model');
       if (mongoose.Types.ObjectId.isValid(userId)) {

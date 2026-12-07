@@ -926,10 +926,8 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
       totalReceivedFromMills += chReceivedMtrs;
       totalShortageMtrs += chShortageMtrs;
 
-      const isClosed = ch.isClosed || ch.status === 'Fully Received' || (receivedLots.some(l => l.isChallanClosed));
-      const chPending = isClosed
-        ? 0
-        : Math.max(0, parseFloat((sentMtr - (chReceivedMtrs + chShortageMtrs)).toFixed(1)));
+      const rawPending = Math.max(0, parseFloat((sentMtr - (chReceivedMtrs + chShortageMtrs)).toFixed(1)));
+      const chPending = rawPending > 0.1 ? rawPending : 0;
 
       stillAtMillMtrs += chPending;
       if (chPending > 0) openChallansCount++;
@@ -2184,10 +2182,10 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
         const chRfdLots = rfdLots.filter(l => l.sourceChallanId === ch.id || (ch.challanNo && l.millChallanNo === ch.challanNo));
         const chReceivedMtrs = chRfdLots.reduce((sum, l) => sum + (parseFloat(l.receivedRfdMeters) || 0), 0);
         const chShortageMtrs = chRfdLots.reduce((sum, l) => sum + (parseFloat(l.shrinkageLossMeters) || 0), 0);
-        const isClosed = ch.isClosed || ch.status === 'Fully Received' || chRfdLots.some(l => l.isChallanClosed);
-        const stillAtMill = isClosed ? 0 : Math.max(0, parseFloat((sentMtr - (chReceivedMtrs + chShortageMtrs)).toFixed(1)));
+        const rawPending = Math.max(0, parseFloat((sentMtr - (chReceivedMtrs + chShortageMtrs)).toFixed(1)));
+        const stillAtMill = rawPending > 0.1 ? rawPending : 0;
         const isPartiallyReceived = chReceivedMtrs > 0 && stillAtMill > 0;
-        const isFullyReceived = isClosed || (chReceivedMtrs > 0 && stillAtMill === 0);
+        const isFullyReceived = (ch.isClosed && stillAtMill === 0) || (chReceivedMtrs > 0 && stillAtMill === 0);
         const isOpen = stillAtMill > 0 && chReceivedMtrs === 0;
 
         const matchesStatus = activeFilters.status.some(st => {
@@ -4234,10 +4232,10 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
                       const chRfdLots = rfdLots.filter(l => l.sourceChallanId === ch.id || (ch.challanNo && l.millChallanNo === ch.challanNo));
                       const chReceivedMtrs = chRfdLots.reduce((sum, l) => sum + (parseFloat(l.receivedRfdMeters) || 0), 0);
                       const chShortageMtrs = chRfdLots.reduce((sum, l) => sum + (parseFloat(l.shrinkageLossMeters) || 0), 0);
-                      const isClosed = ch.isClosed || ch.status === 'Fully Received' || chRfdLots.some(l => l.isChallanClosed);
-                      const stillAtMill = isClosed ? 0 : Math.max(0, parseFloat((sentMtr - (chReceivedMtrs + chShortageMtrs)).toFixed(1)));
+                      const rawPending = Math.max(0, parseFloat((sentMtr - (chReceivedMtrs + chShortageMtrs)).toFixed(1)));
+                      const stillAtMill = rawPending > 0.1 ? rawPending : 0;
                       const isPartiallyReceived = chReceivedMtrs > 0 && stillAtMill > 0;
-                      const isFullyReceived = isClosed || (chReceivedMtrs > 0 && stillAtMill === 0);
+                      const isFullyReceived = (ch.isClosed && stillAtMill === 0) || (chReceivedMtrs > 0 && stillAtMill === 0);
                       const isExpanded = expandedChallanIds.includes(ch.id);
 
                       return (
@@ -4466,9 +4464,12 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
                             >
                               <div
                                 style={{
-                                  padding: '16px 20px',
+                                  padding: '14px 16px',
                                   background: 'linear-gradient(180deg, #f0f9ff 0%, #f8fafc 40px, #ffffff 100%)',
-                                  borderTop: '1px solid #bae6fd'
+                                  borderTop: '1px solid #bae6fd',
+                                  maxWidth: '100%',
+                                  boxSizing: 'border-box',
+                                  overflowX: 'auto'
                                 }}
                               >
                                 {/* Header bar of expanded section */}
@@ -4594,7 +4595,11 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
                                         {chRfdLots.map((lot, idx) => {
                                           const balance = Math.max(0, lot.receivedRfdMeters - (lot.issuedMeters || 0));
                                           const rolls = lot.receivedRollsCount || (lot.tps ? lot.tps.length : 1);
-                                          const isHighShortage = (lot.shrinkagePercent || 0) > 4.0;
+                                          const rowShortage = parseFloat(lot.shrinkageLossMeters) || 0;
+                                          const rowShortagePct = sentMtr > 0
+                                            ? parseFloat(((rowShortage / sentMtr) * 100).toFixed(1))
+                                            : (lot.shrinkagePercent || 0);
+                                          const isHighShortage = rowShortagePct > 4.0;
                                           return (
                                             <tr key={lot.id || idx} style={{ borderBottom: idx < chRfdLots.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
                                               <td style={{ padding: '8px 10px', fontWeight: 800, color: '#0284c7' }}>
@@ -4628,7 +4633,7 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
                                                     border: `1px solid ${isHighShortage ? '#fecaca' : '#bbf7d0'}`
                                                   }}
                                                 >
-                                                  {lot.shrinkageLossMeters > 0 ? `-${lot.shrinkageLossMeters} Mtr` : '0 Mtr'} ({lot.shrinkagePercent || 0}%)
+                                                  {lot.shrinkageLossMeters > 0 ? `-${lot.shrinkageLossMeters} Mtr` : '0 Mtr'} ({rowShortagePct}%)
                                                 </span>
                                               </td>
                                               <td style={{ padding: '8px 10px' }}>
@@ -8894,7 +8899,8 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
                       const prevLots = rfdLots.filter(l => l.sourceChallanId === ch.id || (ch.challanNo && l.millChallanNo === ch.challanNo));
                       const prevRec = prevLots.reduce((sum, l) => sum + (parseFloat(l.receivedRfdMeters) || 0), 0);
                       const prevShort = prevLots.reduce((sum, l) => sum + (parseFloat(l.shrinkageLossMeters) || 0), 0);
-                      const atMill = ch.isClosed || ch.status === 'Fully Received' ? 0 : Math.max(0, (sentMtr - (prevRec + prevShort)).toFixed(1));
+                      const rawAtMill = Math.max(0, parseFloat((sentMtr - (prevRec + prevShort)).toFixed(1)));
+                      const atMill = rawAtMill > 0.1 ? rawAtMill : 0;
                       return (
                         <option key={ch.id} value={ch.id}>
                           Challan #{ch.challanNo} — {ch.millParty} ({ch.fabricQuality || 'Gray'}) — Sent: {sentMtr} Mtr | Still at Mill: {atMill} Mtr [{ch.status}]

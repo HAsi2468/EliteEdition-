@@ -341,13 +341,13 @@ export const ALL_KNOWN_ERP_TABS = new Set([
 
 export function getDepartmentForTab(tab) {
   if (!tab) return null;
-  if (tab.startsWith('jobcards')) return 'digital_print';
+  if (tab.startsWith('jobcards') || ['designer_screen', 'designer_module', 'designer', 'expense_dashboard', 'expense_create', 'expenses', 'qa', 'qa_dashboard', 'crm_department', 'crm', 'crm_profiles', 'crm_leads', 'master_ai_agent', 'business_connection', 'complaint_dashboard', 'complaint_create'].includes(tab)) return 'digital_print';
   if (tab === 'raw_materials') {
     const saved = typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_dept') || localStorage.getItem('elite_active_department')) : '';
     return saved || 'digital_print';
   }
   if (tab.startsWith('es_') || tab.startsWith('stitching')) return 'stitching';
-  if (tab.startsWith('eo_') || ['inventory', 'catalog', 'returns', 'sales', 'reports', 'unicommerce', 'myntra', 'elite_online'].includes(tab)) return 'elite_online';
+  if (tab.startsWith('eo_') || ['dashboard', 'inventory', 'catalog', 'returns', 'sales', 'reports', 'unicommerce', 'myntra', 'elite_online'].includes(tab)) return 'elite_online';
   if (tab.startsWith('ee_')) return 'elite_edition';
   if (tab.startsWith('ef_')) return 'elite_fabtex';
   if (tab.startsWith('so_')) return 'sobise';
@@ -410,6 +410,9 @@ export function resolveActiveRoute(hashStr = '') {
   if (path === 'fabric-process' || path === 'fabric_process' || path === 'rfd') {
     const activeDept = query.dept || (typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_dept') || localStorage.getItem('elite_active_department')) : '');
     if (activeDept === 'elite_fabtex') return { tab: 'ef_rfd', dept: 'elite_fabtex', query, queryString, path };
+    if (activeDept === 'sobise') return { tab: 'so_rfd', dept: 'sobise', query, queryString, path };
+    if (activeDept === 'elite_edition') return { tab: 'ee_rfd', dept: 'elite_edition', query, queryString, path };
+    if (activeDept === 'ethno_wear') return { tab: 'ew_rfd', dept: 'ethno_wear', query, queryString, path };
     return { tab: 'yj_rfd', dept: 'yamunaji', query, queryString, path };
   }
 
@@ -666,9 +669,12 @@ export default function App() {
 
   // Listen for broadcast session expiration (silent refresh failure / 401 unrecoverable)
   useEffect(() => {
-    const handleExpired = () => {
+    const handleExpired = (e) => {
+      const reason = e?.detail?.reason;
       socketManager.disconnect();
-      api.logout();
+      // Never re-call POST /auth/logout or re-broadcast AUTH_LOGOUT when session already expired
+      // or came from another tab — prevents the infinite cross-tab logout ping-pong storm.
+      api.logout({ skipRemote: true, skipBroadcast: true });
       setIsAuthenticated(false);
       setCurrentUser(null);
       setItems([]);
@@ -1822,12 +1828,14 @@ export default function App() {
     };
   }, []);
 
-  // Auto-request Push Notification permission on site open & register browser Web Push
+  // Auto-request Push Notification permission on site open & register browser Web Push (once per user session)
+  const subscribedPushUserRef = useRef(null);
   useEffect(() => {
-    if (isAuthenticated) {
+    const userId = currentUser?._id || currentUser?.id;
+    if (isAuthenticated && userId && subscribedPushUserRef.current !== String(userId)) {
+      subscribedPushUserRef.current = String(userId);
       const subscribePush = async () => {
         try {
-          const userId = currentUser?._id || currentUser?.id;
           if ('Notification' in window) {
             if (Notification.permission === 'default') {
               const perm = await Notification.requestPermission();
@@ -1844,8 +1852,10 @@ export default function App() {
         }
       };
       subscribePush();
+    } else if (!isAuthenticated) {
+      subscribedPushUserRef.current = null;
     }
-  }, [isAuthenticated, currentUser]);
+  }, [isAuthenticated, currentUser?._id, currentUser?.id]);
 
   // Tab permission validation — STRICT enforcement of company + screen permissions (fixes C-001, C-006, C-010)
   useEffect(() => {
@@ -1886,13 +1896,17 @@ export default function App() {
     // Company Admin (non-Main-Admin): full access strictly within their assigned allowedCompanies
     const routeDept = getDepartmentForTab(activeTab);
     if (isSuperOrAdmin) {
-      if (['communication', 'workspace', 'task_management', 'admin'].includes(activeTab)) return;
-      if (activeTab === 'job_challan' || activeTab === 'raw_materials') {
+      if (['communication', 'workspace', 'task_management', 'tasks', 'task', 'task-manager', 'admin'].includes(activeTab)) return;
+      if (['job_challan', 'raw_materials', 'reconciliation', 'ledger-reconciliation', 'voucher', 'voucher_entry'].includes(activeTab)) {
         if (activeDepartment && isCompanyAllowed(activeDepartment)) return;
         setActiveTab('no-access');
         return;
       }
       if (routeDept && isCompanyAllowed(routeDept)) return;
+      if (activeTab === 'dashboard' && !isCompanyAllowed('elite_online')) {
+        goToDepartmentDashboard();
+        return;
+      }
       setActiveTab('no-access');
       return;
     }
@@ -2002,9 +2016,15 @@ export default function App() {
       fetchData();
       // NO MORE 60s background polling! 100% Real-time Socket.io events across all screens!
 
-      const handleDataRefresh = () => {
+      const RELEVANT_ROOT_SOURCES = new Set(['all', 'inventory', 'catalog', 'dashboard', 'item', 'sale', 'sales', 'stock', 'stock_inward', 'stock_out', 'returns', 'party', 'product']);
+      const handleDataRefresh = (e) => {
         if (activeTabRef.current === 'communication') return;
-        fetchData();
+        const d = e?.detail;
+        const src = typeof d === 'string' ? d : (d?.entity || d?.source);
+        if (src && !RELEVANT_ROOT_SOURCES.has(String(src).toLowerCase())) {
+          return;
+        }
+        fetchData({ silent: true });
       };
       window.addEventListener('elite-data-refresh', handleDataRefresh);
 
@@ -2108,14 +2128,15 @@ export default function App() {
           data.actionTab || 'communication'
         );
       }
-      triggerGlobalDataRefresh();
+      const mod = data?.entity || data?.module;
+      triggerGlobalDataRefresh(mod ? { source: String(mod).toLowerCase(), entity: String(mod).toLowerCase() } : 'activity');
     };
 
     const handleOverdue = (data) => {
       if (data && data.message) {
         triggerPushNotification('🚨 OVERDUE TASK ALERT', data.message, 'warning', 'communication');
       }
-      triggerGlobalDataRefresh();
+      triggerGlobalDataRefresh({ source: 'task', entity: 'task' });
     };
 
     const handleMention = (data) => {
@@ -2146,7 +2167,7 @@ export default function App() {
           triggerPushNotification('⚙️ Job Stage Updated', `Job #${data.jobNo} moved to '${stageName}'`, 'success', 'jobcards_list');
         }
       }
-      triggerGlobalDataRefresh();
+      triggerGlobalDataRefresh({ source: 'jobcards', entity: 'job' });
     };
 
     const handleDataUpdate = (event) => {
@@ -2315,7 +2336,10 @@ export default function App() {
     };
   }, [socket, isAuthenticated, currentUser?._id]);
 
-  const fetchData = async () => {
+  const fetchDataInFlightRef = useRef(null);
+  const fetchDataLastAtRef = useRef(0);
+
+  const fetchData = async (opts = {}) => {
     if (api.isClientUser()) {
       const clientData = api.getClientData();
       if (clientData) {
@@ -2343,55 +2367,72 @@ export default function App() {
       return;
     }
 
+    if (fetchDataInFlightRef.current) {
+      return fetchDataInFlightRef.current;
+    }
+    const now = Date.now();
+    if (opts?.silent && (now - fetchDataLastAtRef.current < 2000)) {
+      return;
+    }
+    fetchDataLastAtRef.current = now;
+
     if (items.length === 0 && catalogItems.length === 0) {
       setLoading(true);
     }
     setError('');
-    try {
-      // Load product catalog if navigating to inventory/catalog screens or if catalog is not yet loaded
-      const isCatalogNeeded = activeTabRef.current === 'inventory' || activeTabRef.current === 'catalog' || catalogItems.length === 0;
 
-      // Run requests in parallel with pagination limits to prevent 504 timeouts
-      const [inventoryResult, catalogResult, salesResult, partiesResult, userResult] = await Promise.allSettled([
-        api.getInventory(),
-        isCatalogNeeded ? api.getProductsCatalog({ limit: 10000 }) : Promise.resolve([]),
-        api.getSales({ limit: 50 }),
-        api.getParties({ limit: 50 }),
-        api.refreshCurrentUser(),
-      ]);
+    const runFetch = (async () => {
+      try {
+        // Load product catalog if navigating to inventory/catalog screens or if catalog is not yet loaded
+        const isCatalogNeeded = activeTabRef.current === 'inventory' || activeTabRef.current === 'catalog' || catalogItems.length === 0;
+        const shouldRefreshUser = !currentUser;
 
-      if (userResult.status === 'fulfilled' && userResult.value) {
-        setCurrentUser(userResult.value);
-      }
+        // Run requests in parallel with pagination limits to prevent 504 timeouts
+        const [inventoryResult, catalogResult, salesResult, partiesResult, userResult] = await Promise.allSettled([
+          api.getInventory(),
+          isCatalogNeeded ? api.getProductsCatalog({ limit: 10000 }) : Promise.resolve([]),
+          api.getSales({ limit: 50 }),
+          api.getParties({ limit: 50 }),
+          shouldRefreshUser ? api.refreshCurrentUser() : Promise.resolve(null),
+        ]);
 
-      if (inventoryResult.status === 'fulfilled') {
-        setItems(inventoryResult.value || []);
-      }
-      if (catalogResult.status === 'fulfilled' && isCatalogNeeded) {
-        setCatalogItems(catalogResult.value || []);
-      } else if (!isCatalogNeeded) {
-        // Keep existing catalog items if already loaded
-      } else {
-        console.warn('Failed to fetch product catalog:', catalogResult.reason);
-      }
-      if (salesResult.status === 'fulfilled' && salesResult.value?.data) {
-        setSales(salesResult.value.data);
-        setSalesSummary(salesResult.value.summary || salesResult.value.meta?.summary || null);
-      }
-      if (partiesResult.status === 'fulfilled' && partiesResult.value) {
-        setParties(partiesResult.value);
-      }
+        if (userResult.status === 'fulfilled' && userResult.value) {
+          setCurrentUser(userResult.value);
+        }
 
-      // Surface critical errors (inventory or sales failed)
-      const criticalFail = [inventoryResult, salesResult].find(r => r.status === 'rejected');
-      if (criticalFail) {
-        setError(criticalFail.reason?.message || 'Some data failed to load.');
+        if (inventoryResult.status === 'fulfilled') {
+          setItems(inventoryResult.value || []);
+        }
+        if (catalogResult.status === 'fulfilled' && isCatalogNeeded) {
+          setCatalogItems(catalogResult.value || []);
+        } else if (!isCatalogNeeded) {
+          // Keep existing catalog items if already loaded
+        } else {
+          console.warn('Failed to fetch product catalog:', catalogResult.reason);
+        }
+        if (salesResult.status === 'fulfilled' && salesResult.value?.data) {
+          setSales(salesResult.value.data);
+          setSalesSummary(salesResult.value.summary || salesResult.value.meta?.summary || null);
+        }
+        if (partiesResult.status === 'fulfilled' && partiesResult.value) {
+          setParties(partiesResult.value);
+        }
+
+        // Surface critical errors (inventory or sales failed)
+        const criticalFail = [inventoryResult, salesResult].find(r => r.status === 'rejected');
+        if (criticalFail) {
+          setError(criticalFail.reason?.message || 'Some data failed to load.');
+        }
+      } catch (err) {
+        setError(err.message || 'Failed to fetch dashboard analytics.');
+      } finally {
+        fetchDataInFlightRef.current = null;
+        setLoading(false);
       }
-    } catch (err) {
-      setError(err.message || 'Failed to fetch dashboard analytics.');
-    } finally {
-      setLoading(false);
-    }
+    })();
+
+    fetchDataInFlightRef.current = runFetch;
+    return runFetch;
   };
 
   const handleLoginSuccess = () => {
@@ -4777,9 +4818,9 @@ export default function App() {
                   ) : activeTab.startsWith('jobcards') ? (
                     <JobCardPanel currentUser={currentUser} activeSubTab={activeTab === 'jobcards' ? 'jobcards' : activeTab.replace('jobcards_', '')} department={activeDepartment} />
                   ) : activeTab === 'ee_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Elite Edition" onNavigate={(tab) => setActiveTab(tab)} />
+                    <CompanyDedicatedDashboard companyEntity="Elite Edition" onNavigate={handleNavClick} />
                   ) : activeTab === 'ee_rfd' ? (
-                    <YamunajiRfdPanel key="Elite Edition" companyEntity="Elite Edition" onNavigate={(tab) => setActiveTab(tab)} />
+                    <YamunajiRfdPanel key="Elite Edition" companyEntity="Elite Edition" onNavigate={handleNavClick} />
                   ) : activeTab === 'ee_stitching' ? (
                     <StitchingHubPanel onNavigateToBilling={() => setActiveTab('ee_invoices')} />
                   ) : activeTab === 'ee_settings' ? (
@@ -4793,9 +4834,9 @@ export default function App() {
                   ) : activeTab === 'ee_invoices' ? (
                     <EliteBillingDepartment companyEntity="Elite Edition" />
                   ) : activeTab === 'ef_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Elite Fabtex" onNavigate={(tab) => setActiveTab(tab)} />
+                    <CompanyDedicatedDashboard companyEntity="Elite Fabtex" onNavigate={handleNavClick} />
                   ) : activeTab === 'ef_rfd' ? (
-                    <YamunajiRfdPanel key="Elite Fabtex" companyEntity="Elite Fabtex" onNavigate={(tab) => setActiveTab(tab)} />
+                    <YamunajiRfdPanel key="Elite Fabtex" companyEntity="Elite Fabtex" onNavigate={handleNavClick} />
                   ) : activeTab === 'ef_settings' ? (
                     <CompanySettingsPanel companyEntity="Elite Fabtex" currentUser={currentUser} />
                   ) : activeTab === 'ef_complaints' ? (
@@ -4807,9 +4848,9 @@ export default function App() {
                   ) : activeTab === 'ef_invoices' ? (
                     <EliteBillingDepartment companyEntity="Elite Fabtex" department="elite_fabtex" />
                   ) : activeTab === 'so_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Sobise" onNavigate={(tab) => setActiveTab(tab)} />
+                    <CompanyDedicatedDashboard companyEntity="Sobise" onNavigate={handleNavClick} />
                   ) : activeTab === 'so_rfd' ? (
-                    <YamunajiRfdPanel key="Sobise" companyEntity="Sobise" onNavigate={(tab) => setActiveTab(tab)} />
+                    <YamunajiRfdPanel key="Sobise" companyEntity="Sobise" onNavigate={handleNavClick} />
                   ) : activeTab === 'so_settings' ? (
                     <CompanySettingsPanel companyEntity="Sobise" currentUser={currentUser} />
                   ) : activeTab === 'so_complaints' ? (
@@ -4821,7 +4862,7 @@ export default function App() {
                   ) : activeTab === 'so_invoices' ? (
                     <EliteBillingDepartment companyEntity="Sobise" />
                   ) : activeTab === 'ew_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Ethno wear" onNavigate={(tab) => setActiveTab(tab)} />
+                    <CompanyDedicatedDashboard companyEntity="Ethno wear" onNavigate={handleNavClick} />
                   ) : activeTab === 'ew_design' ? (
                     <DesignCatalogue
                       department="ethno_wear"
@@ -4829,7 +4870,7 @@ export default function App() {
                       initialSubTab="catalogue"
                     />
                   ) : activeTab === 'ew_rfd' ? (
-                    <YamunajiRfdPanel key="Ethno wear" companyEntity="Ethno wear" onNavigate={(tab) => setActiveTab(tab)} />
+                    <YamunajiRfdPanel key="Ethno wear" companyEntity="Ethno wear" onNavigate={handleNavClick} />
                   ) : activeTab === 'ew_settings' ? (
                     <CompanySettingsPanel companyEntity="Ethno wear" currentUser={currentUser} />
                   ) : activeTab === 'ew_complaints' ? (
@@ -4841,9 +4882,9 @@ export default function App() {
                   ) : activeTab === 'ew_invoices' ? (
                     <EliteBillingDepartment companyEntity="Ethno wear" department="ethno_wear" />
                   ) : activeTab === 'yj_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Yamunaji" onNavigate={(tab) => setActiveTab(tab)} />
+                    <CompanyDedicatedDashboard companyEntity="Yamunaji" onNavigate={handleNavClick} />
                   ) : activeTab === 'yj_rfd' ? (
-                    <YamunajiRfdPanel key="Yamunaji" companyEntity="Yamunaji" onNavigate={(tab) => setActiveTab(tab)} />
+                    <YamunajiRfdPanel key="Yamunaji" companyEntity="Yamunaji" onNavigate={handleNavClick} />
                   ) : activeTab === 'yj_settings' ? (
                     <CompanySettingsPanel companyEntity="Yamunaji" currentUser={currentUser} />
                   ) : activeTab === 'yj_complaints' ? (

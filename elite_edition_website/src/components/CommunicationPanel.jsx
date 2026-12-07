@@ -3789,18 +3789,17 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
   const [uploadingFile, setUploadingFile] = useState(false);
 
-  const processFileUpload = async (file) => {
-    if (!file) return;
+  const uploadSingleChatFile = async (file) => {
+    if (!file) return null;
 
-    // Upfront 0-byte empty file and 10MB limit enforcement for Chat (C-016, C-055)
     if (file.size === 0) {
-      alert('Uploaded file is empty (0 bytes). Please choose a valid non-empty file.');
-      return;
+      alert(`File "${file.name || 'file'}" is empty (0 bytes) and was skipped.`);
+      return null;
     }
     const MAX_CHAT_SIZE = 10 * 1024 * 1024;
     if (file.size > MAX_CHAT_SIZE) {
-      alert(`File size exceeds 10MB limit (selected: ${(file.size / (1024 * 1024)).toFixed(1)}MB). Please choose a file under 10MB.`);
-      return;
+      alert(`"${file.name || 'File'}" exceeds 10MB limit (${(file.size / (1024 * 1024)).toFixed(1)}MB).`);
+      return null;
     }
 
     const FORBIDDEN_EXTS = [
@@ -3818,36 +3817,41 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     const fileExt = '.' + (lowerName.split('.').pop() || '');
 
     if (FORBIDDEN_EXTS.includes(fileExt) || (file.type || '').toLowerCase().includes('svg')) {
-      alert(`File type "${fileExt}" is blocked for security reasons. Executables, HTML, and SVG files cannot be uploaded to chat.`);
-      return;
+      alert(`File type "${fileExt}" is blocked for security reasons.`);
+      return null;
     }
 
-    const isImage = (file.type?.startsWith('image/') && !file.type.includes('svg')) || /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(lowerName);
     const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
-    const isAudio = file.type?.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac)$/i.test(lowerName);
-    const isSpreadsheet = /\.(xls|xlsx|csv)$/i.test(lowerName);
+    const roomName = activeGroup?.name || 'General';
+    const cleanRoom = String(roomName || 'General').trim().replace(/[^a-zA-Z0-9_\-\s]/g, '').replace(/\s+/g, '_');
+    const fileInfo = await uploadChatFileToR2(file, {
+      folder: `Chat/${cleanRoom}`,
+      useChatEndpoint: true
+    });
 
+    if (fileInfo && fileInfo.fileUrl) {
+      let safeName = fileInfo.fileName || rawFileName || '';
+      if (!safeName || safeName.toLowerCase() === 'blob' || safeName.toLowerCase() === 'blob.blob' || safeName.startsWith('blob:')) {
+        safeName = rawFileName || `image-${Date.now()}.${ext}`;
+      }
+      return {
+        fileName: safeName,
+        fileType: fileInfo.fileType,
+        fileUrl: fileInfo.fileUrl,
+        fileSize: fileInfo.fileSize || file.size,
+        mimeType: fileInfo.mimeType || (isPdf ? 'application/pdf' : 'application/octet-stream')
+      };
+    }
+    return null;
+  };
+
+  const processFileUpload = async (file) => {
+    if (!file) return;
     setUploadingFile(true);
     try {
-      const roomName = activeGroup?.name || 'General';
-      const cleanRoom = String(roomName || 'General').trim().replace(/[^a-zA-Z0-9_\-\s]/g, '').replace(/\s+/g, '_');
-      const fileInfo = await uploadChatFileToR2(file, {
-        folder: `Chat/${cleanRoom}`,
-        useChatEndpoint: true
-      });
-
-      if (fileInfo && fileInfo.fileUrl) {
-        let safeName = fileInfo.fileName || rawFileName || '';
-        if (!safeName || safeName.toLowerCase() === 'blob' || safeName.toLowerCase() === 'blob.blob' || safeName.startsWith('blob:')) {
-          safeName = rawFileName || `image-${Date.now()}.${ext}`;
-        }
-        setAttachedFile({
-          fileName: safeName,
-          fileType: fileInfo.fileType,
-          fileUrl: fileInfo.fileUrl,
-          fileSize: fileInfo.fileSize || file.size,
-          mimeType: fileInfo.mimeType || (isPdf ? 'application/pdf' : 'application/octet-stream')
-        });
+      const attachmentObj = await uploadSingleChatFile(file);
+      if (attachmentObj) {
+        setAttachedFile(attachmentObj);
       } else {
         alert('Failed to upload attachment.');
       }
@@ -3858,9 +3862,58 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     }
   };
 
+  const processMultipleFilesUpload = async (files) => {
+    const fileArray = Array.from(files || []).filter(Boolean);
+    if (fileArray.length === 0 || !activeGroup?._id) return;
+    if (fileArray.length === 1) {
+      const single = fileArray[0];
+      if (single.type && single.type.startsWith('image/') && !single.type.includes('gif')) {
+        setMarkupImageFile(single);
+        return;
+      }
+      await processFileUpload(single);
+      return;
+    }
+
+    setUploadingFile(true);
+    try {
+      for (const file of fileArray) {
+        try {
+          const attachmentObj = await uploadSingleChatFile(file);
+          if (!attachmentObj) continue;
+          const clientMsgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+          const messagePayload = {
+            content: attachmentObj.fileName || 'Image',
+            type: 'text',
+            priority: 'normal',
+            clientMsgId,
+            attachment: attachmentObj
+          };
+          const res = activeGroup?.type === 'broadcast'
+            ? await api.sendBroadcastMessage(activeGroup._id, messagePayload)
+            : await api.sendCommunicationMessage(activeGroup._id, messagePayload);
+          if (res && res.success && res.data) {
+            const realMsg = { ...res.data, isOptimistic: false };
+            setMessages((prev) => mergeMessages(prev, [realMsg]));
+          }
+        } catch (err) {
+          console.warn('[MultiFileUpload] failed for', file?.name, err?.message);
+        }
+      }
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
   const handleFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length === 0) return;
+    if (files.length > 1) {
+      e.target.value = '';
+      await processMultipleFilesUpload(files);
+      return;
+    }
+    const file = files[0];
     if (file.type && file.type.startsWith('image/') && !file.type.includes('gif')) {
       setMarkupImageFile(file);
       e.target.value = '';
@@ -3918,8 +3971,11 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     setIsChatDragging(false);
 
     if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0];
-      await processFileUpload(file);
+      if (e.dataTransfer.files.length > 1) {
+        await processMultipleFilesUpload(e.dataTransfer.files);
+      } else {
+        await processFileUpload(e.dataTransfer.files[0]);
+      }
     } else if (e.dataTransfer?.items) {
       for (let i = 0; i < e.dataTransfer.items.length; i++) {
         const item = e.dataTransfer.items[i];
@@ -5657,10 +5713,14 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     }
   };
 
+  const lastLoadedCommUserRef = useRef(String(currentUser?._id || currentUser?.id || ''));
   useEffect(() => {
+    const uid = String(currentUser?._id || currentUser?.id || '');
+    if (!uid || lastLoadedCommUserRef.current === uid) return;
+    lastLoadedCommUserRef.current = uid;
     fetchGroups(true);
     fetchUsersForDMList();
-  }, [currentUser]);
+  }, [currentUser?._id, currentUser?.id]);
 
   const fetchUsersForDMList = async () => {
     try {
@@ -5825,15 +5885,15 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
   const getActionBadgeStyle = (action) => {
     switch ((action || '').toUpperCase()) {
       case 'CREATE':
-        return { bg: '#dcfce7', color: '#15803d', border: '#86efac' };
+        return { bg: 'rgba(16, 185, 129, 0.16)', color: '#10b981', border: 'rgba(16, 185, 129, 0.35)' };
       case 'UPDATE':
-        return { bg: '#dbeafe', color: '#1d4ed8', border: '#93c5fd' };
+        return { bg: 'rgba(59, 130, 246, 0.16)', color: '#3b82f6', border: 'rgba(59, 130, 246, 0.35)' };
       case 'DELETE':
-        return { bg: '#fee2e2', color: '#b91c1c', border: '#fca5a5' };
+        return { bg: 'rgba(239, 68, 68, 0.16)', color: '#ef4444', border: 'rgba(239, 68, 68, 0.35)' };
       case 'STAGE_CHANGE':
-        return { bg: '#fef3c7', color: '#b45309', border: '#fde68a' };
+        return { bg: 'rgba(245, 158, 11, 0.16)', color: '#f59e0b', border: 'rgba(245, 158, 11, 0.35)' };
       default:
-        return { bg: '#f3f4f6', color: '#4b5563', border: '#e5e7eb' };
+        return { bg: 'rgba(148, 163, 184, 0.18)', color: 'var(--text-primary, #94a3b8)', border: 'rgba(148, 163, 184, 0.35)' };
     }
   };
 
@@ -9946,9 +10006,6 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                               <div
                                 className="phoenix-attach-menu"
                                 style={{
-                                  position: 'absolute',
-                                  bottom: 'calc(100% + 12px)',
-                                  right: 0,
                                   background: 'rgba(15, 23, 42, 0.96)',
                                   backdropFilter: 'blur(20px)',
                                   border: '1px solid rgba(148, 163, 184, 0.25)',
@@ -9956,7 +10013,6 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                   boxShadow: '0 16px 40px rgba(2, 6, 23, 0.65)',
                                   zIndex: 9999,
                                   padding: '10px',
-                                  width: 'min(450px, 92vw)',
                                   maxHeight: '64vh',
                                   overflowY: 'auto',
                                   display: 'grid',

@@ -76,6 +76,7 @@ const createCsrfMiddleware = (options = {}) => {
       path.includes('/auth/csrf-token') ||
       path.includes('/auth/login') ||
       path.includes('/auth/logout') ||
+      path.includes('/auth/refresh-tokens') ||
       path.includes('/notifications/') ||
       path.includes('/telemetry') ||
       path.includes('/challanVerification') ||

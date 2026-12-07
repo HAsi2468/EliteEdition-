@@ -715,11 +715,6 @@ export default function EmojiPickerPopover({
       <div
         className="phoenix-emoji-popover"
         style={{
-          position: 'absolute',
-          bottom: 'calc(100% + 10px)',
-          left: 0,
-          width: '410px',
-          maxWidth: 'calc(100vw - 20px)',
           height: '465px',
           maxHeight: 'min(465px, 80vh)',
           background: 'rgba(15, 23, 42, 0.97)',

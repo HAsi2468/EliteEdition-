@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   Edit2, Trash2, Printer, Search, Plus, Minus, SlidersHorizontal, 
   TrendingDown, MoreVertical, Sparkles, Package, AlertTriangle, 
@@ -553,39 +553,66 @@ export default function InventoryGrid({
     }
   }, [outwardDateStart, outwardDateEnd, facilityFilter]);
 
-  // Initial load on mount so Inward & Outward counts are populated immediately without clicking tabs
+  const initialStockLoadRef = useRef({ mounted: false, lastFac: facilityFilter });
+
+  // Initial load on mount / facility change — only fetch unfiltered logs if not already on a filtered tab
   useEffect(() => {
-    fetchInwardData('', '', facilityFilter);
-    fetchOutwardData('', '', facilityFilter);
+    const prev = initialStockLoadRef.current;
+    if (!prev.mounted || prev.lastFac !== facilityFilter) {
+      prev.mounted = true;
+      prev.lastFac = facilityFilter;
+      if (activeSubTab === 'inward') {
+        fetchInwardData(inwardDateStart, inwardDateEnd, facilityFilter);
+        fetchOutwardData('', '', facilityFilter);
+      } else if (activeSubTab === 'outward') {
+        fetchOutwardData(outwardDateStart, outwardDateEnd, facilityFilter);
+        fetchInwardData('', '', facilityFilter);
+      } else {
+        fetchInwardData('', '', facilityFilter);
+        fetchOutwardData('', '', facilityFilter);
+      }
+    }
   }, [facilityFilter]);
 
-  // Trigger data fetch when switching tabs
+  // Trigger data fetch when switching to Inward/Outward tab with active date filters
+  const prevSubTabRef = useRef(activeSubTab);
   useEffect(() => {
-    if (activeSubTab === 'inward') {
+    if (prevSubTabRef.current === activeSubTab) return;
+    prevSubTabRef.current = activeSubTab;
+    if (activeSubTab === 'inward' && (inwardDateStart || inwardDateEnd)) {
       fetchInwardData(inwardDateStart, inwardDateEnd, facilityFilter);
-    } else if (activeSubTab === 'outward') {
+    } else if (activeSubTab === 'outward' && (outwardDateStart || outwardDateEnd)) {
       fetchOutwardData(outwardDateStart, outwardDateEnd, facilityFilter);
     }
   }, [activeSubTab, facilityFilter]);
 
-  // Auto-refresh without page reload: listen to global event dispatched on inward, outward, or inventory transactions
+  // Auto-refresh only on relevant inventory/stock/sale updates with cooldown to avoid cascading storms
+  const lastStockLogRefreshRef = useRef(0);
   const refreshAllStockLogs = useCallback(async () => {
-    fetchInwardData();
-    fetchOutwardData();
-    if (inwardDateStart || inwardDateEnd) {
-      api.getStockInwardReportData('', '')
-        .then(res => setTotalInwardCount(res?.items?.length || 0))
-        .catch(() => {});
+    const now = Date.now();
+    if (now - lastStockLogRefreshRef.current < 2000) return;
+    lastStockLogRefreshRef.current = now;
+
+    if (activeSubTab === 'inward') {
+      fetchInwardData();
+      fetchOutwardData('', '', facilityFilter);
+    } else if (activeSubTab === 'outward') {
+      fetchOutwardData();
+      fetchInwardData('', '', facilityFilter);
+    } else {
+      fetchInwardData('', '', facilityFilter);
+      fetchOutwardData('', '', facilityFilter);
     }
-    if (outwardDateStart || outwardDateEnd) {
-      api.getStockOutwardReportData('', '')
-        .then(res => setTotalOutwardCount(res?.items?.length || 0))
-        .catch(() => {});
-    }
-  }, [fetchInwardData, fetchOutwardData, inwardDateStart, inwardDateEnd, outwardDateStart, outwardDateEnd]);
+  }, [activeSubTab, facilityFilter, fetchInwardData, fetchOutwardData]);
 
   useEffect(() => {
-    const handleRefresh = () => {
+    const RELEVANT_INVENTORY_SOURCES = new Set(['all', 'inventory', 'stock', 'stock_inward', 'stock_out', 'item', 'sale', 'sales', 'returns', 'catalog', 'product']);
+    const handleRefresh = (e) => {
+      const d = e?.detail;
+      const src = typeof d === 'string' ? d : (d?.entity || d?.source);
+      if (src && !RELEVANT_INVENTORY_SOURCES.has(String(src).toLowerCase())) {
+        return;
+      }
       refreshAllStockLogs();
     };
     window.addEventListener('elite-data-refresh', handleRefresh);

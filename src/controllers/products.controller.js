@@ -320,6 +320,7 @@ const getOrders = async (
 };
 
 const productsListCache = new Map();
+const productsListInFlight = new Map();
 const PRODUCTS_CACHE_TTL = 30 * 1000;
 const attemptedLiveLookupMap = new Map();
 const LIVE_LOOKUP_COOLDOWN_MS = 10 * 60 * 1000;
@@ -435,28 +436,43 @@ const getAllProductsList = async (req, res) => {
   }
 
   try {
-    const filters = {};
-    if (search) {
-      filters.search = search;
-    }
-    const allData = await getOrders(
-      page,
-      cappedLimit,
-      sortField,
-      sortOrder,
-      {
-        start: dateStart,
-        end: dateEnd,
-      },
-      null,
-      filters,
-      true // useInventoryTable
-    );
+    const fetchWork = async () => {
+      const filters = {};
+      if (search) {
+        filters.search = search;
+      }
+      const allData = await getOrders(
+        page,
+        cappedLimit,
+        sortField,
+        sortOrder,
+        {
+          start: dateStart,
+          end: dateEnd,
+        },
+        null,
+        filters,
+        true // useInventoryTable
+      );
+
+      if (isDefaultQuery) {
+        productsListCache.set(cacheKey, { data: allData, time: Date.now() });
+      }
+      return allData;
+    };
 
     if (isDefaultQuery) {
-      productsListCache.set(cacheKey, { data: allData, time: Date.now() });
+      if (productsListInFlight.has(cacheKey)) {
+        const allData = await productsListInFlight.get(cacheKey);
+        return res.send(allData);
+      }
+      const p = fetchWork().finally(() => productsListInFlight.delete(cacheKey));
+      productsListInFlight.set(cacheKey, p);
+      const allData = await p;
+      return res.send(allData);
     }
 
+    const allData = await fetchWork();
     res.send(allData);
   } catch (error) {
     res.status(500).send({ message: 'somtheng went wrong' });

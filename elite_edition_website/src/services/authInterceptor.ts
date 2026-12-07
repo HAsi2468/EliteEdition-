@@ -36,6 +36,7 @@ interface QueuedAxiosRequest {
 
 export class SilentAuthInterceptor {
   private isRefreshing = false;
+  private isTerminating = false;
   private failedQueue: QueuedRequest[] = [];
   private failedAxiosQueue: QueuedAxiosRequest[] = [];
   private refreshEndpoint = '/v1/auth/refresh-tokens';
@@ -125,10 +126,16 @@ export class SilentAuthInterceptor {
    * Executes the silent token refresh call
    */
   public async performSilentRefresh(): Promise<string> {
+    const csrfMatch = typeof document !== 'undefined'
+      ? document.cookie.match(/(?:^|;\s*)(?:XSRF-TOKEN|xsrf-token)=([^;]+)/)
+      : null;
+    const csrfToken = csrfMatch ? decodeURIComponent(csrfMatch[1]) : '';
+
     const response = await fetch(this.refreshEndpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       },
       credentials: 'include', // Guarantees HttpOnly authentication cookies are included
       body: JSON.stringify({}),
@@ -191,6 +198,14 @@ export class SilentAuthInterceptor {
    * Gracefully notifies application that refresh has failed, wipes storage, and ends session
    */
   public handleSessionTermination(): void {
+    if (this.isTerminating) {
+      return;
+    }
+    this.isTerminating = true;
+    setTimeout(() => {
+      this.isTerminating = false;
+    }, 5000);
+
     if (typeof window !== 'undefined' && (
       window.location.hostname === 'localhost' ||
       window.location.hostname === '127.0.0.1' ||
