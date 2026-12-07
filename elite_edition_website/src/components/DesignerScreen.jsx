@@ -346,7 +346,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
 
   // Operational Stage Tabs & Status Dropdowns (Table View is the primary high-density view)
   const [viewMode, setViewMode] = useState('table'); // 'table' view
-  const [stageTab, setStageTab] = useState('ALL'); // 'ALL' | 'DROW' | 'CM' | 'STAGE_3' | 'APPROVED' | 'REVISION'
+  const [stageTab, setStageTab] = useState('DROW'); // 'DROW' | 'CM' | 'STAGE_3' | 'APPROVED' | 'REVISION' | 'ALL'
   const [openStatusDropdownId, setOpenStatusDropdownId] = useState(null);
 
   // Comment & Image Upload states
@@ -749,12 +749,12 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       icon: Clock,
       multi: false,
       options: [
-        { value: 'ALL', label: `All Stages (${stageCounts.all})` },
         { value: 'DROW', label: `1. Drawing (${stageCounts.drow})` },
         { value: 'CM', label: `2. Colour Match (${stageCounts.cm})` },
         { value: 'STAGE_3', label: `3. Hold / Continue (${stageCounts.stage3})` },
         { value: 'APPROVED', label: `4. Approved (${stageCounts.approved})` },
-        { value: 'REVISION', label: `5. Reject / Revisions (${stageCounts.revision})` }
+        { value: 'REVISION', label: `5. Reject / Revisions (${stageCounts.revision})` },
+        { value: 'ALL', label: `All Stages (${stageCounts.all})` }
       ]
     },
     ...(!isUserRestricted ? [{
@@ -833,7 +833,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
   };
 
   const handleClearAllFilters = () => {
-    setStageTab('ALL');
+    setStageTab('DROW');
     setSelectedDesigner([]);
     setSelectedColourMatcher([]);
     setSelectedFabric([]);
@@ -2126,12 +2126,12 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       {/* ─── TIER 2: STAGE NAVIGATION SUBTABS BAR ── */}
       <div className="glass-subtabs-bar" style={{ marginBottom: '1rem' }}>
         {[
-          { id: 'ALL', label: `All Designs (${stageCounts.all})` },
           { id: 'DROW', label: `1. Drawing (${stageCounts.drow})` },
           { id: 'CM', label: `2. Colour Match (${stageCounts.cm})` },
           { id: 'STAGE_3', label: `3. Hold / Continue (${stageCounts.stage3})` },
           { id: 'APPROVED', label: `Approved (${stageCounts.approved})` },
           { id: 'REVISION', label: `Reject / Revisions (${stageCounts.revision})` },
+          { id: 'ALL', label: `All Designs (${stageCounts.all})` },
         ].map((tab) => {
           const isActive = stageTab === tab.id;
           return (
@@ -2246,21 +2246,21 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                 padding: '0.45rem 0.75rem',
                 fontSize: '0.82rem',
                 borderRadius: '8px',
-                border: stageTab !== 'ALL' ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
-                background: stageTab !== 'ALL' ? '#eff6ff' : '#ffffff',
-                color: stageTab !== 'ALL' ? '#1d4ed8' : '#0f172a',
-                fontWeight: stageTab !== 'ALL' ? 800 : 600,
+                border: stageTab !== 'DROW' ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                background: stageTab !== 'DROW' ? '#eff6ff' : '#ffffff',
+                color: stageTab !== 'DROW' ? '#1d4ed8' : '#0f172a',
+                fontWeight: stageTab !== 'DROW' ? 800 : 600,
                 cursor: 'pointer',
                 outline: 'none',
               }}
               title="Filter by Stage / Status"
             >
-              <option value="ALL">📋 Status: All Stages ({stageCounts.all})</option>
               <option value="DROW">🎨 1. Drawing ({stageCounts.drow})</option>
               <option value="CM">🌈 2. Colour Match ({stageCounts.cm})</option>
               <option value="STAGE_3">⏸️ 3. Hold / Continue ({stageCounts.stage3})</option>
               <option value="APPROVED">✅ 4. Approved ({stageCounts.approved})</option>
               <option value="REVISION">❌ 5. Reject / Revisions ({stageCounts.revision})</option>
+              <option value="ALL">📋 Status: All Stages ({stageCounts.all})</option>
             </select>
           </div>
 
@@ -2317,7 +2317,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
             selectedPriority !== 'All' ||
             selectedMachine !== 'All' ||
             selectedCreatedBy !== 'All' ||
-            stageTab !== 'ALL' ||
+            stageTab !== 'DROW' ||
             searchQuery) && (
             <button
               type="button"
@@ -2329,7 +2329,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                 setSelectedPriority('All');
                 setSelectedMachine('All');
                 setSelectedCreatedBy('All');
-                setStageTab('ALL');
+                setStageTab('DROW');
                 setSearchQuery('');
               }}
               style={{
