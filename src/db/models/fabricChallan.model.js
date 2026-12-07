@@ -234,7 +234,9 @@ fabricChallanSchema.index({ partyName: 1 });
 fabricChallanSchema.index({ status: 1 });
 // Lookup challans by job number
 fabricChallanSchema.index({ jobNo: 1 });
-// Default sort
+// Default sort & status-filtered descending sort
+fabricChallanSchema.index({ challanNo: -1 });
+fabricChallanSchema.index({ status: 1, challanNo: -1 });
 fabricChallanSchema.index({ createdAt: -1 });
 // Signed copy approval status index
 fabricChallanSchema.index({ 'signedCopy.status': 1 });

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '../services/api';
+import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from '../services/erpDB';
 import CatalogManagerModal from './CatalogManagerModal';
 import { triggerPushNotification, triggerGlobalDataRefresh } from './NotificationToast';
 import ScreenGroupRoster from './ScreenGroupRoster';
@@ -833,7 +834,28 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
   };
 
   const fetchData = async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
+    const fabCacheKey = `fabric:${getActiveCacheUserId() || 'anon'}:${department || 'default'}`;
+    let cachedFab = null;
+    let hadWarmFabric = stock.length > 0 || transactions.length > 0;
+    if (!isSilent && !hadWarmFabric) {
+      cachedFab = await loadModuleCache(fabCacheKey);
+      if (cachedFab && (Array.isArray(cachedFab.stock) || Array.isArray(cachedFab.transactions))) {
+        if (cachedFab.fabricsList) setFabricsList(cachedFab.fabricsList);
+        if (cachedFab.partiesList) setPartiesList(cachedFab.partiesList);
+        if (cachedFab.widthsList) setWidthsList(cachedFab.widthsList);
+        if (cachedFab.billToOptions) setBillToOptions(cachedFab.billToOptions);
+        if (cachedFab.shipToOptions) setShipToOptions(cachedFab.shipToOptions);
+        if (cachedFab.deliveryByOptions) setDeliveryByOptions(cachedFab.deliveryByOptions);
+        if (cachedFab.lotPartyMap) setLotPartyMap(cachedFab.lotPartyMap);
+        if (cachedFab.vendorsList) setVendorsList(cachedFab.vendorsList);
+        if (Array.isArray(cachedFab.stock)) setStock(cachedFab.stock);
+        if (Array.isArray(cachedFab.transactions)) setTransactions(cachedFab.transactions);
+        if (Array.isArray(cachedFab.pannaStock)) setPannaStock(cachedFab.pannaStock);
+        if (Array.isArray(cachedFab.lotTransfers)) setLotTransfers(cachedFab.lotTransfers);
+        hadWarmFabric = true;
+      }
+    }
+    if (!isSilent && !hadWarmFabric) setLoading(true);
     setError('');
     try {
       const [
@@ -852,48 +874,80 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
         api.getLotTransfers()
       ]);
 
+      const nextSnapshot = { ...(cachedFab || {}) };
       if (cfgRes.status === 'fulfilled' && cfgRes.value) {
         const cfg = cfgRes.value;
         if (Array.isArray(cfg.fabrics)) {
           setFabricsList(cfg.fabrics);
+          nextSnapshot.fabricsList = cfg.fabrics;
         } else if (cfg.fabrics) {
-          setFabricsList(Object.keys(cfg.fabrics));
+          const fabricKeys = Object.keys(cfg.fabrics);
+          setFabricsList(fabricKeys);
+          nextSnapshot.fabricsList = fabricKeys;
         }
-        if (cfg.parties) setPartiesList(cfg.parties);
+        if (cfg.parties) {
+          setPartiesList(cfg.parties);
+          nextSnapshot.partiesList = cfg.parties;
+        }
         if (cfg.widths) {
           const defaultWidths = ['58', '44', '36'];
           const cleanWidths = cfg.widths.map(w => String(w).replace(/['"]/g, '')).filter(Boolean);
           const combined = Array.from(new Set([...defaultWidths, ...cleanWidths]));
           setWidthsList(combined);
+          nextSnapshot.widthsList = combined;
         } else {
           setWidthsList(['58', '44', '36']);
+          nextSnapshot.widthsList = ['58', '44', '36'];
         }
-        if (cfg.billToOptions) setBillToOptions(cfg.billToOptions);
-        if (cfg.shipToOptions) setShipToOptions(cfg.shipToOptions);
+        if (cfg.billToOptions) {
+          setBillToOptions(cfg.billToOptions);
+          nextSnapshot.billToOptions = cfg.billToOptions;
+        }
+        if (cfg.shipToOptions) {
+          setShipToOptions(cfg.shipToOptions);
+          nextSnapshot.shipToOptions = cfg.shipToOptions;
+        }
         if (Array.isArray(cfg.deliveryOptions) && cfg.deliveryOptions.length > 0) {
           setDeliveryByOptions(cfg.deliveryOptions);
+          nextSnapshot.deliveryByOptions = cfg.deliveryOptions;
         }
-        if (cfg.lotPartyMap) setLotPartyMap(cfg.lotPartyMap);
+        if (cfg.lotPartyMap) {
+          setLotPartyMap(cfg.lotPartyMap);
+          nextSnapshot.lotPartyMap = cfg.lotPartyMap;
+        }
       }
 
       if (vRes.status === 'fulfilled' && vRes.value) {
         setVendorsList(vRes.value);
+        nextSnapshot.vendorsList = vRes.value;
       }
 
       if (stockRes.status === 'fulfilled' && stockRes.value?.success) {
-        setStock(stockRes.value.data || []);
+        const nextStock = stockRes.value.data || [];
+        setStock(nextStock);
+        nextSnapshot.stock = nextStock;
       }
 
       if (transRes.status === 'fulfilled' && transRes.value?.success) {
-        setTransactions(transRes.value.data || []);
+        const nextTrans = transRes.value.data || [];
+        setTransactions(nextTrans);
+        nextSnapshot.transactions = nextTrans;
       }
 
       if (pannaRes.status === 'fulfilled' && pannaRes.value?.success) {
-        setPannaStock(pannaRes.value.data || []);
+        const nextPanna = pannaRes.value.data || [];
+        setPannaStock(nextPanna);
+        nextSnapshot.pannaStock = nextPanna;
       }
 
       if (ltRes.status === 'fulfilled' && ltRes.value?.success) {
-        setLotTransfers(ltRes.value.data || []);
+        const nextLt = ltRes.value.data || [];
+        setLotTransfers(nextLt);
+        nextSnapshot.lotTransfers = nextLt;
+      }
+
+      if ((stockRes.status === 'fulfilled' && stockRes.value?.success) || (transRes.status === 'fulfilled' && transRes.value?.success)) {
+        saveModuleCache(fabCacheKey, nextSnapshot);
       }
 
       // Preload active job cards in background without blocking screen render

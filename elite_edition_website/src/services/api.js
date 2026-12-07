@@ -564,6 +564,7 @@ export const api = {
 
     try {
       import('./chatDB').then((m) => m.clearAllMessages()).catch(() => { });
+      import('./erpDB').then((m) => m.clearAllModuleCache()).catch(() => { });
     } catch (_) { }
 
     if (!skipRemote && (hadSessionToken || typeof window === 'undefined')) {

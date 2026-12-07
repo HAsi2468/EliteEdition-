@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { api } from '../services/api';
+import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from '../services/erpDB';
 import { triggerPushNotification } from './NotificationToast';
 import { formatDateDDMMYYYY, formatForInputDate, toLocalYMD } from '../utils/dateUtils';
 import { matchSearchQuery } from '../utils/searchUtils';
@@ -1235,7 +1236,13 @@ export default function EliteBillingDepartment({
   };
 
   const fetchPurchases = async () => {
+    const purCacheKey = `billing_pur:${getActiveCacheUserId() || 'anon'}:${companyEntity || 'edp'}`;
     try {
+      const cachedPur = await loadModuleCache(purCacheKey);
+      if (Array.isArray(cachedPur) && cachedPur.length > 0) {
+        setPurchases(cachedPur);
+      }
+
       // One-time client purge of deleted test/stale entries from legacy localStorage keys
       try {
         const legacyKeys = [
@@ -1264,6 +1271,7 @@ export default function EliteBillingDepartment({
       let dbPurchases = (res && res.data) ? res.data : [];
 
       setPurchases(dbPurchases);
+      saveModuleCache(purCacheKey, dbPurchases);
       try {
         localStorage.setItem(`elite_purchases_${companyEntity || 'edp'}`, JSON.stringify(dbPurchases));
       } catch (e) { }
@@ -3976,7 +3984,18 @@ export default function EliteBillingDepartment({
 
   // ── Fetch Invoices & Dashboard Stats ──────────────────────────────────────
   const fetchInvoicesAndStats = async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
+    const isDefaultInvQuery = !String(debouncedSearch || '').trim() && (!statusFilter || statusFilter === 'ALL' || statusFilter === 'all');
+    const invCacheKey = `billing_inv:${getActiveCacheUserId() || 'anon'}:${companyEntity || 'edp'}`;
+    let hadWarmInv = false;
+    if (!isSilent && isDefaultInvQuery) {
+      const cachedInv = await loadModuleCache(invCacheKey);
+      if (cachedInv && Array.isArray(cachedInv.invoices)) {
+        if (cachedInv.stats) setStats(cachedInv.stats);
+        setInvoices(cachedInv.invoices);
+        hadWarmInv = true;
+      }
+    }
+    if (!isSilent && !hadWarmInv) setLoading(true);
     setError('');
     try {
       const [sRes, iRes] = await Promise.all([
@@ -3985,7 +4004,14 @@ export default function EliteBillingDepartment({
       ]);
 
       if (sRes?.data) setStats(sRes.data);
-      if (iRes?.data) setInvoices(Array.isArray(iRes.data) ? iRes.data : []);
+      const nextInvoices = iRes?.data ? (Array.isArray(iRes.data) ? iRes.data : []) : null;
+      if (nextInvoices !== null) setInvoices(nextInvoices);
+      if (isDefaultInvQuery && nextInvoices !== null) {
+        saveModuleCache(invCacheKey, {
+          stats: sRes?.data || null,
+          invoices: nextInvoices
+        });
+      }
     } catch (err) {
       if (!isSilent) setError(err.message || 'Failed to load billing invoices');
     } finally {

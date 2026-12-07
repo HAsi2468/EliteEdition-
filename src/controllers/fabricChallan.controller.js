@@ -6,6 +6,33 @@ const fs = require('fs');
 const axios = require('axios');
 const sharp = require('sharp');
 
+const _challanListCache = new Map();
+const _challanListInFlight = new Map();
+const CHALLAN_LIST_CACHE_TTL_MS = 3000;
+
+async function withChallanListCache(cacheKey, loader) {
+  const hit = _challanListCache.get(cacheKey);
+  if (hit && Date.now() - hit.ts < CHALLAN_LIST_CACHE_TTL_MS) {
+    return hit.data;
+  }
+  if (_challanListInFlight.has(cacheKey)) {
+    return _challanListInFlight.get(cacheKey);
+  }
+  const p = loader()
+    .then((data) => {
+      _challanListCache.set(cacheKey, { ts: Date.now(), data });
+      if (_challanListCache.size > 50) {
+        _challanListCache.delete(_challanListCache.keys().next().value);
+      }
+      return data;
+    })
+    .finally(() => {
+      _challanListInFlight.delete(cacheKey);
+    });
+  _challanListInFlight.set(cacheKey, p);
+  return p;
+}
+
 // ── In-Memory Fast Cache for Challan Artwork Buffers (prevents duplicate network fetches) ──
 const challanImageBufferCache = new Map();
 const CHALLAN_IMG_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
@@ -1240,9 +1267,16 @@ const getChallans = async (req, res) => {
       filter.$and = andConditions;
     }
 
-    const challans = await FabricChallan.find(filter)
+    const parsedLimit = Math.max(1, parseInt(limit, 10) || 500);
+    const runQuery = () => FabricChallan.find(filter)
       .sort({ challanNo: -1 })
-      .limit(parseInt(limit));
+      .limit(parsedLimit)
+      .lean();
+
+    const isDefaultCacheable = !search && !jobNo && !dateStart && !dateEnd && (!status || status === 'All');
+    const challans = isDefaultCacheable
+      ? await withChallanListCache(`challans:${page}:${parsedLimit}`, runQuery)
+      : await runQuery();
 
     res.json({ success: true, data: challans });
   } catch (error) {

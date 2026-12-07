@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom';
 import { api, getBaseUrl, setBaseUrl } from './services/api';
+import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from './services/erpDB';
 import { soundEffects } from './services/soundEffects';
 import Login from './components/Login';
 
@@ -2375,16 +2376,35 @@ export default function App() {
       return;
     }
     fetchDataLastAtRef.current = now;
-
-    if (items.length === 0 && catalogItems.length === 0) {
-      setLoading(true);
-    }
     setError('');
+
+    const cacheKey = `app_core:${getActiveCacheUserId() || 'anon'}`;
+    const isColdMemory = items.length === 0 && catalogItems.length === 0;
 
     const runFetch = (async () => {
       try {
+        let hadWarmCache = false;
+        let cachedSnapshot = null;
+        if (isColdMemory) {
+          cachedSnapshot = await loadModuleCache(cacheKey);
+          if (cachedSnapshot && (cachedSnapshot.items?.length || cachedSnapshot.catalogItems?.length)) {
+            if (cachedSnapshot.items?.length) setItems(cachedSnapshot.items);
+            if (cachedSnapshot.catalogItems?.length) setCatalogItems(cachedSnapshot.catalogItems);
+            if (cachedSnapshot.sales?.length) setSales(cachedSnapshot.sales);
+            if (cachedSnapshot.salesSummary) setSalesSummary(cachedSnapshot.salesSummary);
+            if (cachedSnapshot.parties?.length) setParties(cachedSnapshot.parties);
+            hadWarmCache = true;
+          }
+        }
+        if (isColdMemory && !hadWarmCache) {
+          setLoading(true);
+        }
+
         // Load product catalog if navigating to inventory/catalog screens or if catalog is not yet loaded
-        const isCatalogNeeded = activeTabRef.current === 'inventory' || activeTabRef.current === 'catalog' || catalogItems.length === 0;
+        const isCatalogNeeded =
+          activeTabRef.current === 'inventory' ||
+          activeTabRef.current === 'catalog' ||
+          (catalogItems.length === 0 && !(cachedSnapshot?.catalogItems?.length));
         const shouldRefreshUser = !currentUser;
 
         // Run requests in parallel with pagination limits to prevent 504 timeouts
@@ -2400,22 +2420,45 @@ export default function App() {
           setCurrentUser(userResult.value);
         }
 
+        const nextItems = inventoryResult.status === 'fulfilled' ? (inventoryResult.value || []) : (cachedSnapshot?.items || items);
         if (inventoryResult.status === 'fulfilled') {
-          setItems(inventoryResult.value || []);
+          setItems(nextItems);
         }
+        const nextCatalog = (catalogResult.status === 'fulfilled' && isCatalogNeeded)
+          ? (catalogResult.value || [])
+          : (catalogItems.length > 0 ? catalogItems : (cachedSnapshot?.catalogItems || []));
         if (catalogResult.status === 'fulfilled' && isCatalogNeeded) {
-          setCatalogItems(catalogResult.value || []);
+          setCatalogItems(nextCatalog);
         } else if (!isCatalogNeeded) {
           // Keep existing catalog items if already loaded
         } else {
           console.warn('Failed to fetch product catalog:', catalogResult.reason);
         }
+        const nextSales = (salesResult.status === 'fulfilled' && salesResult.value?.data)
+          ? salesResult.value.data
+          : (cachedSnapshot?.sales || sales);
+        const nextSalesSummary = (salesResult.status === 'fulfilled' && salesResult.value?.data)
+          ? (salesResult.value.summary || salesResult.value.meta?.summary || null)
+          : (cachedSnapshot?.salesSummary || salesSummary);
         if (salesResult.status === 'fulfilled' && salesResult.value?.data) {
-          setSales(salesResult.value.data);
-          setSalesSummary(salesResult.value.summary || salesResult.value.meta?.summary || null);
+          setSales(nextSales);
+          setSalesSummary(nextSalesSummary);
         }
+        const nextParties = (partiesResult.status === 'fulfilled' && partiesResult.value)
+          ? partiesResult.value
+          : (cachedSnapshot?.parties || parties);
         if (partiesResult.status === 'fulfilled' && partiesResult.value) {
-          setParties(partiesResult.value);
+          setParties(nextParties);
+        }
+
+        if (inventoryResult.status === 'fulfilled' || salesResult.status === 'fulfilled' || (catalogResult.status === 'fulfilled' && isCatalogNeeded)) {
+          saveModuleCache(cacheKey, {
+            items: nextItems,
+            catalogItems: nextCatalog,
+            sales: nextSales,
+            salesSummary: nextSalesSummary,
+            parties: nextParties
+          });
         }
 
         // Surface critical errors (inventory or sales failed)

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '../services/api';
+import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from '../services/erpDB';
 import { soundEffects } from '../services/soundEffects';
 import { celebration } from '../services/celebrationEffects';
 import { useSocket } from '../contexts/SocketContext';
@@ -563,6 +564,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
       }));
 
       setAllUsers(normalizedUsers);
+      saveModuleCache(`task_users:${getActiveCacheUserId() || 'anon'}`, normalizedUsers);
       return normalizedUsers;
     } catch (err) {
       console.error('Failed to fetch staff members:', err);
@@ -571,7 +573,28 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
   };
 
   const fetchInitialData = async () => {
-    setLoading(true);
+    const uid = getActiveCacheUserId() || 'anon';
+    const tasksCacheKey = `tasks:${uid}`;
+    const usersCacheKey = `task_users:${uid}`;
+
+    let hadWarmTasks = tasks.length > 0;
+    if (!hadWarmTasks) {
+      const [cachedTasks, cachedUsers] = await Promise.all([
+        loadModuleCache(tasksCacheKey),
+        loadModuleCache(usersCacheKey)
+      ]);
+      if (Array.isArray(cachedTasks) && cachedTasks.length > 0) {
+        setTasks(isMasterAdmin ? cachedTasks : cachedTasks.filter(isTaskVisible));
+        if (Array.isArray(cachedUsers) && cachedUsers.length > 0 && allUsers.length === 0) {
+          setAllUsers(cachedUsers);
+        }
+        hadWarmTasks = true;
+      }
+    }
+
+    if (!hadWarmTasks) {
+      setLoading(true);
+    }
     try {
       await Promise.allSettled([
         (async () => {
@@ -586,6 +609,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
             if (tasksRes?.success && tasksRes?.data) {
               const rawTasks = tasksRes.data;
               setTasks(isMasterAdmin ? rawTasks : rawTasks.filter(isTaskVisible));
+              saveModuleCache(tasksCacheKey, rawTasks);
             }
           } catch (tErr) {
             console.error('Failed to load tasks:', tErr);

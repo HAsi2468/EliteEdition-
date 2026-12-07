@@ -21,6 +21,75 @@ const {
   isMeaningfulValue
 } = require('../utils/departmentThemeHelper');
 
+const _billingStatsCache = new Map();
+const _billingStatsInFlight = new Map();
+const BILLING_STATS_CACHE_TTL_MS = 3000;
+
+async function withBillingStatsCache(cacheKey, loader) {
+  const hit = _billingStatsCache.get(cacheKey);
+  if (hit && Date.now() - hit.ts < BILLING_STATS_CACHE_TTL_MS) {
+    return hit.data;
+  }
+  if (_billingStatsInFlight.has(cacheKey)) {
+    return _billingStatsInFlight.get(cacheKey);
+  }
+  const p = loader()
+    .then((data) => {
+      _billingStatsCache.set(cacheKey, { ts: Date.now(), data });
+      if (_billingStatsCache.size > 50) {
+        _billingStatsCache.delete(_billingStatsCache.keys().next().value);
+      }
+      return data;
+    })
+    .finally(() => {
+      _billingStatsInFlight.delete(cacheKey);
+    });
+  _billingStatsInFlight.set(cacheKey, p);
+  return p;
+}
+
+const CANONICAL_COMPANY_ENTITIES = {
+  exedp: { $in: ['EXEDP', 'EX-EDP', 'exedp'] },
+  'ex-edp': { $in: ['EXEDP', 'EX-EDP', 'exedp'] },
+  ex_edp: { $in: ['EXEDP', 'EX-EDP', 'exedp'] },
+  oldedp: { $in: ['EXEDP', 'EX-EDP', 'exedp'] },
+  eliteedition: 'Elite Edition',
+  ee: 'Elite Edition',
+  elitefabtex: 'Elite Fabtex',
+  ef: 'Elite Fabtex',
+  sobise: 'Sobise',
+  so: 'Sobise',
+  elitestitching: 'Elite Stitching',
+  es: 'Elite Stitching',
+  eliteonline: 'Elite Online',
+  eon: 'Elite Online',
+  eo: 'Elite Online',
+  ethnowear: 'Ethno wear',
+  ew: 'Ethno wear',
+  yamunaji: 'Yamunaji',
+  yj: 'Yamunaji',
+};
+
+function buildInvoiceCompanyFilter(companyEntity) {
+  if (!companyEntity) return {};
+  const raw = String(companyEntity).trim();
+  if (!raw || raw === '[object Object]') return {};
+
+  const norm = raw.toLowerCase().replace(/[\s_-]+/g, '');
+  if (norm === 'elitedigitalprint' || norm === 'elitedigitalprints' || norm === 'edp' || norm === 'digitalprint') {
+    return {
+      companyEntity: {
+        $in: ['Elite Digital Print', 'Elite Digital Prints', 'EDP', 'edp'],
+        $nin: ['EXEDP', 'EX-EDP', 'exedp']
+      }
+    };
+  }
+  if (Object.prototype.hasOwnProperty.call(CANONICAL_COMPANY_ENTITIES, norm)) {
+    return { companyEntity: CANONICAL_COMPANY_ENTITIES[norm] };
+  }
+  return buildCompanyFilter(companyEntity);
+}
+
 // Helper to convert number to Indian Currency Words
 function numToWords(amount) {
   const words = [
@@ -388,61 +457,60 @@ const getBillingDashboardStats = async (req, res) => {
       });
     }
     const effectiveCompany = activeCompany || (req.user?.allowedCompanies?.[0]);
-    const filter = buildCompanyFilter(effectiveCompany);
-    const now = new Date();
+    const data = await withBillingStatsCache(`stats:${effectiveCompany || 'all'}`, async () => {
+      const filter = buildInvoiceCompanyFilter(effectiveCompany);
+      const now = new Date();
 
-    const [totalInvoices, statsAgg, recentInvoices] = await Promise.all([
-      BillingInvoice.countDocuments(filter),
-      BillingInvoice.aggregate([
-        { $match: filter },
-        {
-          $group: {
-            _id: null,
-            totalInvoiced: { $sum: { $ifNull: ['$grandTotal', 0] } },
-            totalPaid: { $sum: { $ifNull: ['$paidAmount', 0] } },
-            totalBalanceDue: { $sum: { $ifNull: ['$balanceDue', 0] } },
-            paidCount: {
-              $sum: { $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, 1, 0] }
-            },
-            unpaidCount: {
-              $sum: { $cond: [{ $ne: ['$paymentStatus', 'PAID'] }, 1, 0] }
-            },
-            partiallyPaidCount: {
-              $sum: { $cond: [{ $eq: ['$paymentStatus', 'PARTIALLY_PAID'] }, 1, 0] }
-            },
-            overdueCount: {
-              $sum: {
-                $cond: [
-                  {
-                    $and: [
-                      { $ne: ['$paymentStatus', 'PAID'] },
-                      { $ne: ['$dueDate', null] },
-                      { $lt: ['$dueDate', now] }
-                    ]
-                  },
-                  1,
-                  0
-                ]
+      const [totalInvoices, statsAgg, recentInvoices] = await Promise.all([
+        BillingInvoice.countDocuments(filter),
+        BillingInvoice.aggregate([
+          { $match: filter },
+          {
+            $group: {
+              _id: null,
+              totalInvoiced: { $sum: { $ifNull: ['$grandTotal', 0] } },
+              totalPaid: { $sum: { $ifNull: ['$paidAmount', 0] } },
+              totalBalanceDue: { $sum: { $ifNull: ['$balanceDue', 0] } },
+              paidCount: {
+                $sum: { $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, 1, 0] }
+              },
+              unpaidCount: {
+                $sum: { $cond: [{ $ne: ['$paymentStatus', 'PAID'] }, 1, 0] }
+              },
+              partiallyPaidCount: {
+                $sum: { $cond: [{ $eq: ['$paymentStatus', 'PARTIALLY_PAID'] }, 1, 0] }
+              },
+              overdueCount: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $ne: ['$paymentStatus', 'PAID'] },
+                        { $ne: ['$dueDate', null] },
+                        { $lt: ['$dueDate', now] }
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
               }
             }
           }
-        }
-      ]),
-      BillingInvoice.find(filter)
-        .sort({ invoiceDate: -1, createdAt: -1 })
-        .limit(10)
-        .populate('customer', 'name businessName phone gstNo')
-        .lean()
-    ]);
+        ]),
+        BillingInvoice.find(filter)
+          .sort({ invoiceDate: -1, created_at: -1 })
+          .limit(10)
+          .populate('customer', 'name businessName phone gstNo')
+          .lean()
+      ]);
 
-    const s = (statsAgg && statsAgg[0]) ? statsAgg[0] : {};
-    const totalInvoiced = parseFloat((s.totalInvoiced || 0).toFixed(2));
-    const totalPaid = parseFloat((s.totalPaid || 0).toFixed(2));
-    const totalBalanceDue = parseFloat((s.totalBalanceDue || 0).toFixed(2));
+      const s = (statsAgg && statsAgg[0]) ? statsAgg[0] : {};
+      const totalInvoiced = parseFloat((s.totalInvoiced || 0).toFixed(2));
+      const totalPaid = parseFloat((s.totalPaid || 0).toFixed(2));
+      const totalBalanceDue = parseFloat((s.totalBalanceDue || 0).toFixed(2));
 
-    res.json({
-      success: true,
-      data: {
+      return {
         totalInvoices,
         invoiceCount: totalInvoices,
         totalRevenue: totalInvoiced,
@@ -456,7 +524,12 @@ const getBillingDashboardStats = async (req, res) => {
         partiallyPaidCount: s.partiallyPaidCount || 0,
         overdueCount: s.overdueCount || 0,
         recentInvoices: recentInvoices || []
-      }
+      };
+    });
+
+    res.json({
+      success: true,
+      data
     });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
@@ -609,7 +682,7 @@ const getInvoices = async (req, res) => {
       });
     }
 
-    const filter = buildCompanyFilter(activeCompany);
+    const filter = buildInvoiceCompanyFilter(activeCompany);
 
     if (paymentStatus && paymentStatus !== 'ALL') {
       filter.paymentStatus = paymentStatus;

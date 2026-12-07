@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { api, getBaseUrl } from '../services/api';
+import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from '../services/erpDB';
 import {
   PlusCircle, Search, RefreshCw, Edit2, Trash2, FileText,
   Printer, ChevronLeft, ChevronRight, Clock, CheckCircle,
@@ -4236,10 +4237,26 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
     const controller = new AbortController();
     abortRef.current = controller;
 
-    if (!isSilent) setLoading(true);
+    const isAll = targetPageSize === 'all' || targetPageSize >= 1000;
+    const isDefaultCardQuery = !String(debouncedSearch || '').trim() && (!statusFilter || statusFilter === 'All') && !dateStart && !dateEnd && targetPage === 1 && !isAll;
+    const jcCacheKey = `jobcards:${getActiveCacheUserId() || 'anon'}:${department || 'default'}`;
+    let hadWarmCards = false;
+    if (!isSilent && isDefaultCardQuery && cards.length === 0) {
+      const cachedJC = await loadModuleCache(jcCacheKey);
+      if (controller.signal.aborted) return;
+      if (cachedJC && Array.isArray(cachedJC.cards) && cachedJC.cards.length > 0) {
+        setCards(cachedJC.cards);
+        setTotal(cachedJC.total || cachedJC.cards.length);
+        setTotalMtr(cachedJC.totalMtr || 0);
+        if (cachedJC.statusCounts) setStatusCounts(cachedJC.statusCounts);
+        setPages(cachedJC.pages || 1);
+        hadWarmCards = true;
+      }
+    }
+
+    if (!isSilent && !hadWarmCards) setLoading(true);
     setError('');
     try {
-      const isAll = targetPageSize === 'all' || targetPageSize >= 1000;
       const numLimit = isAll ? 2000 : Number(targetPageSize || 25);
       const effectiveLimit = isAll ? 2000 : (isSilent && targetPage > 1 ? targetPage * numLimit : numLimit);
       const effectivePage = isAll || (isSilent && targetPage > 1) ? 1 : targetPage;
@@ -4255,25 +4272,35 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
         dateEnd
       });
       if (!controller.signal.aborted) {
+        const nextCards = Array.isArray(res?.data) ? res.data : [];
         if (!isSilent) {
-          setCards(Array.isArray(res?.data) ? res.data : []);
+          setCards(nextCards);
         } else if (res && res.data) {
           setCards(prev => {
             const prevArr = Array.isArray(prev) ? prev : [];
-            const nextArr = Array.isArray(res.data) ? res.data : [];
-            if (prevArr.length !== nextArr.length) return nextArr;
+            if (prevArr.length !== nextCards.length) return nextCards;
             const prevIds = prevArr.map(c => c._id || c.id).join(',');
-            const nextIds = nextArr.map(c => c._id || c.id).join(',');
-            return prevIds === nextIds ? prevArr : nextArr;
+            const nextIds = nextCards.map(c => c._id || c.id).join(',');
+            return prevIds === nextIds ? prevArr : nextCards;
           });
         }
         setTotal(res.total || 0);
         setTotalMtr(res.totalMtr || 0);
         if (res.statusCounts) setStatusCounts(res.statusCounts);
-        setPages(isAll ? 1 : (res.pages || 1));
+        const nextPages = isAll ? 1 : (res.pages || 1);
+        setPages(nextPages);
         if (!isSilent) {
           setPage(isAll ? 1 : targetPage);
           pageRef.current = isAll ? 1 : targetPage;
+        }
+        if (isDefaultCardQuery && res && Array.isArray(res.data)) {
+          saveModuleCache(jcCacheKey, {
+            cards: nextCards,
+            total: res.total || 0,
+            totalMtr: res.totalMtr || 0,
+            statusCounts: res.statusCounts || null,
+            pages: nextPages
+          });
         }
       }
     } catch (err) {

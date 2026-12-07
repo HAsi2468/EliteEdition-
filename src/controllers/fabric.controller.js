@@ -3,6 +3,33 @@ const FabricStockAdjustment = require('../db/models/fabricStockAdjustment.model'
 const PDFDocument = require('pdfkit');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
 
+const _fabricReadCache = new Map();
+const _fabricReadInFlight = new Map();
+const FABRIC_READ_CACHE_TTL_MS = 3000;
+
+async function withFabricReadCache(cacheKey, loader) {
+  const hit = _fabricReadCache.get(cacheKey);
+  if (hit && Date.now() - hit.ts < FABRIC_READ_CACHE_TTL_MS) {
+    return hit.data;
+  }
+  if (_fabricReadInFlight.has(cacheKey)) {
+    return _fabricReadInFlight.get(cacheKey);
+  }
+  const p = loader()
+    .then((data) => {
+      _fabricReadCache.set(cacheKey, { ts: Date.now(), data });
+      if (_fabricReadCache.size > 100) {
+        _fabricReadCache.delete(_fabricReadCache.keys().next().value);
+      }
+      return data;
+    })
+    .finally(() => {
+      _fabricReadInFlight.delete(cacheKey);
+    });
+  _fabricReadInFlight.set(cacheKey, p);
+  return p;
+}
+
 // Normalize functions to merge matching fabric and panna widths (e.g. 58" and 58)
 const normalizeFabric = (val, pannaVal = '') => {
   if (!val) return '';
@@ -379,15 +406,20 @@ const createOutward = async (req, res) => {
 // Get all transactions
 const getTransactions = async (req, res) => {
   try {
-    const filter = getDepartmentFilter(req.query.department);
-    if (req.query.type) {
-      filter.type = req.query.type;
-    }
-    let query = FabricTransaction.find(filter).sort({ date: -1, createdAt: -1 }).lean();
-    if (req.query.limit) {
-      query = query.limit(parseInt(req.query.limit, 10));
-    }
-    const transactions = await query;
+    const deptKey = req.query.department || 'digital_print';
+    const typeKey = req.query.type || 'all';
+    const limitKey = req.query.limit || 'all';
+    const transactions = await withFabricReadCache(`tx:${deptKey}:${typeKey}:${limitKey}`, () => {
+      const filter = getDepartmentFilter(req.query.department);
+      if (req.query.type) {
+        filter.type = req.query.type;
+      }
+      let query = FabricTransaction.find(filter).sort({ date: -1, createdAt: -1 }).lean();
+      if (req.query.limit) {
+        query = query.limit(parseInt(req.query.limit, 10));
+      }
+      return query;
+    });
     res.status(200).json({ success: true, data: transactions });
   } catch (error) {
     console.error('Error fetching fabric transactions:', error);
@@ -398,88 +430,91 @@ const getTransactions = async (req, res) => {
 // Get current stock overview grouped by fabric quality
 const getStockOverview = async (req, res) => {
   try {
-    const deptFilter = getDepartmentFilter(req.query.department);
-    const pipeline = [
-      { $match: deptFilter },
-      {
-        $group: {
-          _id: '$fabricQuality',
-          totalInward: {
-            $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] }
-          },
-          totalOutward: {
-            $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] }
-          },
-          totalShortage: {
-            $sum: {
-              $cond: [
-                { $eq: ['$type', 'OUTWARD'] },
-                {
-                  $cond: [
-                    { $and: [{ $ne: ['$shortageMtr', null] }, { $gt: ['$shortageMtr', 0] }] },
-                    '$shortageMtr',
-                    {
-                      $cond: [
-                        { $and: [{ $ne: ['$shortagePct', null] }, { $gt: ['$shortagePct', 0] }] },
-                        { $subtract: ['$qty', { $divide: ['$qty', { $add: [1, { $divide: ['$shortagePct', 100] }] }] }] },
-                        0
-                      ]
-                    }
-                  ]
-                },
-                0
-              ]
+    const deptKey = req.query.department || 'digital_print';
+    const finalStock = await withFabricReadCache(`stock:${deptKey}`, async () => {
+      const deptFilter = getDepartmentFilter(req.query.department);
+      const pipeline = [
+        { $match: deptFilter },
+        {
+          $group: {
+            _id: '$fabricQuality',
+            totalInward: {
+              $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] }
+            },
+            totalOutward: {
+              $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] }
+            },
+            totalShortage: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$type', 'OUTWARD'] },
+                  {
+                    $cond: [
+                      { $and: [{ $ne: ['$shortageMtr', null] }, { $gt: ['$shortageMtr', 0] }] },
+                      '$shortageMtr',
+                      {
+                        $cond: [
+                          { $and: [{ $ne: ['$shortagePct', null] }, { $gt: ['$shortagePct', 0] }] },
+                          { $subtract: ['$qty', { $divide: ['$qty', { $add: [1, { $divide: ['$shortagePct', 100] }] }] }] },
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  0
+                ]
+              }
             }
           }
+        },
+        {
+          $project: {
+            fabricQuality: '$_id',
+            totalInward: 1,
+            totalOutward: 1,
+            totalShortage: 1,
+            freshOutward: { $subtract: ['$totalOutward', '$totalShortage'] },
+            currentStock: { $subtract: ['$totalInward', '$totalOutward'] },
+            _id: 0
+          }
+        },
+        {
+          $sort: { fabricQuality: 1 }
         }
-      },
-      {
-        $project: {
-          fabricQuality: '$_id',
-          totalInward: 1,
-          totalOutward: 1,
-          totalShortage: 1,
-          freshOutward: { $subtract: ['$totalOutward', '$totalShortage'] },
-          currentStock: { $subtract: ['$totalInward', '$totalOutward'] },
-          _id: 0
-        }
-      },
-      {
-        $sort: { fabricQuality: 1 }
-      }
-    ];
+      ];
 
-    const stock = await FabricTransaction.aggregate(pipeline);
-    const normalizedStockMap = new Map();
-    for (const item of stock) {
-      const normName = normalizeFabric(item.fabricQuality);
-      if (!normalizedStockMap.has(normName)) {
-        normalizedStockMap.set(normName, {
-          fabricQuality: normName,
-          totalInward: 0,
-          freshOutward: 0,
-          totalShortage: 0,
-          totalOutward: 0,
-          currentStock: 0
-        });
+      const stock = await FabricTransaction.aggregate(pipeline);
+      const normalizedStockMap = new Map();
+      for (const item of stock) {
+        const normName = normalizeFabric(item.fabricQuality);
+        if (!normalizedStockMap.has(normName)) {
+          normalizedStockMap.set(normName, {
+            fabricQuality: normName,
+            totalInward: 0,
+            freshOutward: 0,
+            totalShortage: 0,
+            totalOutward: 0,
+            currentStock: 0
+          });
+        }
+        const existing = normalizedStockMap.get(normName);
+        existing.totalInward += item.totalInward || 0;
+        existing.freshOutward += item.freshOutward || 0;
+        existing.totalShortage += item.totalShortage || 0;
+        existing.totalOutward += item.totalOutward || 0;
+        existing.currentStock += item.currentStock || 0;
       }
-      const existing = normalizedStockMap.get(normName);
-      existing.totalInward += item.totalInward || 0;
-      existing.freshOutward += item.freshOutward || 0;
-      existing.totalShortage += item.totalShortage || 0;
-      existing.totalOutward += item.totalOutward || 0;
-      existing.currentStock += item.currentStock || 0;
-    }
-    const finalStock = Array.from(normalizedStockMap.values())
-      .map(item => ({
-        ...item,
-        currentStock: Math.max(0, parseFloat((item.currentStock || 0).toFixed(2))),
-        totalInward: parseFloat((item.totalInward || 0).toFixed(2)),
-        totalOutward: parseFloat((item.totalOutward || 0).toFixed(2)),
-        freshOutward: parseFloat((item.freshOutward || 0).toFixed(2)),
-        totalShortage: parseFloat((item.totalShortage || 0).toFixed(2)),
-      }))
-      .sort((a, b) => a.fabricQuality.localeCompare(b.fabricQuality));
+      return Array.from(normalizedStockMap.values())
+        .map(item => ({
+          ...item,
+          currentStock: Math.max(0, parseFloat((item.currentStock || 0).toFixed(2))),
+          totalInward: parseFloat((item.totalInward || 0).toFixed(2)),
+          totalOutward: parseFloat((item.totalOutward || 0).toFixed(2)),
+          freshOutward: parseFloat((item.freshOutward || 0).toFixed(2)),
+          totalShortage: parseFloat((item.totalShortage || 0).toFixed(2)),
+        }))
+        .sort((a, b) => a.fabricQuality.localeCompare(b.fabricQuality));
+    });
     res.status(200).json({ success: true, data: finalStock });
   } catch (error) {
     console.error('Error calculating fabric stock:', error);
@@ -799,144 +834,148 @@ const getFabricRequirement = async (req, res) => {
   try {
     const JobCard = require('../db/models/jobCard.model');
     const dept = req.query.department || 'digital_print';
-    const deptFilter = getDepartmentFilter(dept);
+    const payload = await withFabricReadCache(`req:${dept}`, async () => {
+      const deptFilter = getDepartmentFilter(dept);
 
-    // Fetch active job cards that have fabric requirements and are not finished
-    const jobFilter = {
-      status: { $in: ['Pending', 'In Progress'] },
-      printStatus: { $nin: ['Printing Done', 'Done', 'Completed'] },
-      fabric: { $exists: true, $nin: ['', null] }
-    };
-
-    // If a specific department is passed, apply it to jobs
-    if (dept) {
-      jobFilter.department = { $in: [dept, new RegExp(`^${dept}$`, 'i')] };
-    }
-
-    const jobs = await JobCard.find(jobFilter)
-      .select('jobNo fabric panna totalMtr consumption pcs printMtr party priority dispatchDate deliveryDate department status printStatus')
-      .sort({ jobNo: 1 })
-      .lean();
-
-    // Group requirement by fabric + panna
-    const requirementMap = {};
-    for (const job of jobs) {
-      const panna = normalizePanna(job.panna, job.fabric);
-      const fabric = normalizeFabric(job.fabric, panna);
-      if (!fabric) continue;
-
-      // Calculate target meters for this job card
-      let targetMtr = 0;
-      if (job.totalMtr) {
-        const targetMatch = String(job.totalMtr).match(/[\d.]+/);
-        if (targetMatch) targetMtr = parseFloat(targetMatch[0]) || 0;
-      }
-      if (targetMtr <= 0 && job.consumption) {
-        const consMatch = String(job.consumption).match(/[\d.]+/);
-        const consMtr = consMatch ? parseFloat(consMatch[0]) || 0 : 0;
-        const pcsNum = parseFloat(String(job.pcs || '1').replace(/[^\d.]/g, '')) || 1;
-        targetMtr = consMtr * pcsNum;
-      }
-      if (targetMtr <= 0) continue;
-
-      // Already printed meters
-      let printedMtr = 0;
-      if (job.printMtr) {
-        const printedMatch = String(job.printMtr).match(/[\d.]+/);
-        if (printedMatch) printedMtr = parseFloat(printedMatch[0]) || 0;
-      }
-
-      // Net remaining meters required for this active job
-      const mtrNeeded = Math.max(0, targetMtr - printedMtr);
-      if (mtrNeeded <= 0) continue; // Skip jobs where printing is already complete
-
-      const key = `${fabric}|||${panna}`;
-      if (!requirementMap[key]) {
-        requirementMap[key] = {
-          fabricQuality: fabric,
-          panna,
-          totalMtrRequired: 0,
-          jobs: []
-        };
-      }
-      requirementMap[key].totalMtrRequired = Math.round((requirementMap[key].totalMtrRequired + mtrNeeded) * 100) / 100;
-      requirementMap[key].jobs.push({
-        jobNo: job.jobNo,
-        party: job.party || '—',
-        pcs: job.pcs || '—',
-        designNo: job.designNo || job.designName || '',
-        totalMtr: Math.round(targetMtr * 100) / 100,
-        printedMtr: Math.round(printedMtr * 100) / 100,
-        remainingMtr: Math.round(mtrNeeded * 100) / 100,
-        date: job.date || ''
-      });
-    }
-
-    // Now get current stock grouped by fabric+panna for comparison
-    const stockPipeline = [
-      ...(deptFilter && Object.keys(deptFilter).length > 0 ? [{ $match: deptFilter }] : []),
-      {
-        $group: {
-          _id: { fabricQuality: '$fabricQuality', panna: { $ifNull: ['$panna', 'Unknown'] } },
-          totalInward: { $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] } },
-          totalOutward: { $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] } }
-        }
-      },
-      {
-        $project: {
-          fabricQuality: '$_id.fabricQuality',
-          panna: '$_id.panna',
-          currentStock: { $subtract: ['$totalInward', '$totalOutward'] },
-          _id: 0
-        }
-      },
-      { $sort: { fabricQuality: 1, panna: 1 } }
-    ];
-    const stockData = await FabricTransaction.aggregate(stockPipeline);
-
-    // Build stock lookup map (strictly accumulating so multiple records for same normalized fabric sum together)
-    const stockMap = {};
-    const stockMapByFabricOnly = {};
-    for (const s of stockData) {
-      const panna = normalizePanna(s.panna, s.fabricQuality);
-      const fabric = normalizeFabric(s.fabricQuality, panna);
-      const key = `${fabric}|||${panna}`;
-      const stockVal = Number(s.currentStock) || 0;
-      stockMap[key] = Math.round(((stockMap[key] || 0) + stockVal) * 100) / 100;
-      stockMapByFabricOnly[fabric] = Math.round(((stockMapByFabricOnly[fabric] || 0) + stockVal) * 100) / 100;
-    }
-
-    // Enrich requirement with stock info
-    const result = Object.values(requirementMap).map(req => {
-      const key = `${req.fabricQuality}|||${req.panna}`;
-      // Match exact fabric + panna, or fallback to fabric match if panna unknown
-      let currentStock = stockMap[key];
-      if (currentStock === undefined || currentStock === null) {
-        currentStock = stockMapByFabricOnly[req.fabricQuality] || 0;
-      }
-      currentStock = Math.max(0, currentStock);
-
-      const shortfall = Math.round(Math.max(0, req.totalMtrRequired - currentStock) * 100) / 100;
-      const status = currentStock >= req.totalMtrRequired ? 'Sufficient' :
-                     currentStock > 0 ? 'Short' : 'No Stock';
-
-      // Deterministic sort of jobs inside this requirement
-      req.jobs.sort((a, b) => (b.remainingMtr - a.remainingMtr) || String(a.jobNo).localeCompare(String(b.jobNo)));
-
-      return {
-        ...req,
-        totalMtrRequired: Math.round(req.totalMtrRequired * 100) / 100,
-        currentStock: Math.round(currentStock * 100) / 100,
-        shortfall,
-        status
+      // Fetch active job cards that have fabric requirements and are not finished
+      const jobFilter = {
+        status: { $in: ['Pending', 'In Progress'] },
+        printStatus: { $nin: ['Printing Done', 'Done', 'Completed'] },
+        fabric: { $exists: true, $nin: ['', null] }
       };
-    }).sort((a, b) => {
-      const cmp = a.fabricQuality.localeCompare(b.fabricQuality);
-      if (cmp !== 0) return cmp;
-      return String(a.panna).localeCompare(String(b.panna));
+
+      // If a specific department is passed, apply it to jobs
+      if (dept) {
+        jobFilter.department = { $in: [dept, new RegExp(`^${dept}$`, 'i')] };
+      }
+
+      const jobs = await JobCard.find(jobFilter)
+        .select('jobNo fabric panna totalMtr consumption pcs printMtr party priority dispatchDate deliveryDate department status printStatus')
+        .sort({ jobNo: 1 })
+        .lean();
+
+      // Group requirement by fabric + panna
+      const requirementMap = {};
+      for (const job of jobs) {
+        const panna = normalizePanna(job.panna, job.fabric);
+        const fabric = normalizeFabric(job.fabric, panna);
+        if (!fabric) continue;
+
+        // Calculate target meters for this job card
+        let targetMtr = 0;
+        if (job.totalMtr) {
+          const targetMatch = String(job.totalMtr).match(/[\d.]+/);
+          if (targetMatch) targetMtr = parseFloat(targetMatch[0]) || 0;
+        }
+        if (targetMtr <= 0 && job.consumption) {
+          const consMatch = String(job.consumption).match(/[\d.]+/);
+          const consMtr = consMatch ? parseFloat(consMatch[0]) || 0 : 0;
+          const pcsNum = parseFloat(String(job.pcs || '1').replace(/[^\d.]/g, '')) || 1;
+          targetMtr = consMtr * pcsNum;
+        }
+        if (targetMtr <= 0) continue;
+
+        // Already printed meters
+        let printedMtr = 0;
+        if (job.printMtr) {
+          const printedMatch = String(job.printMtr).match(/[\d.]+/);
+          if (printedMatch) printedMtr = parseFloat(printedMatch[0]) || 0;
+        }
+
+        // Net remaining meters required for this active job
+        const mtrNeeded = Math.max(0, targetMtr - printedMtr);
+        if (mtrNeeded <= 0) continue; // Skip jobs where printing is already complete
+
+        const key = `${fabric}|||${panna}`;
+        if (!requirementMap[key]) {
+          requirementMap[key] = {
+            fabricQuality: fabric,
+            panna,
+            totalMtrRequired: 0,
+            jobs: []
+          };
+        }
+        requirementMap[key].totalMtrRequired = Math.round((requirementMap[key].totalMtrRequired + mtrNeeded) * 100) / 100;
+        requirementMap[key].jobs.push({
+          jobNo: job.jobNo,
+          party: job.party || '—',
+          pcs: job.pcs || '—',
+          designNo: job.designNo || job.designName || '',
+          totalMtr: Math.round(targetMtr * 100) / 100,
+          printedMtr: Math.round(printedMtr * 100) / 100,
+          remainingMtr: Math.round(mtrNeeded * 100) / 100,
+          date: job.date || ''
+        });
+      }
+
+      // Now get current stock grouped by fabric+panna for comparison
+      const stockPipeline = [
+        ...(deptFilter && Object.keys(deptFilter).length > 0 ? [{ $match: deptFilter }] : []),
+        {
+          $group: {
+            _id: { fabricQuality: '$fabricQuality', panna: { $ifNull: ['$panna', 'Unknown'] } },
+            totalInward: { $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] } },
+            totalOutward: { $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] } }
+          }
+        },
+        {
+          $project: {
+            fabricQuality: '$_id.fabricQuality',
+            panna: '$_id.panna',
+            currentStock: { $subtract: ['$totalInward', '$totalOutward'] },
+            _id: 0
+          }
+        },
+        { $sort: { fabricQuality: 1, panna: 1 } }
+      ];
+      const stockData = await FabricTransaction.aggregate(stockPipeline);
+
+      // Build stock lookup map (strictly accumulating so multiple records for same normalized fabric sum together)
+      const stockMap = {};
+      const stockMapByFabricOnly = {};
+      for (const s of stockData) {
+        const panna = normalizePanna(s.panna, s.fabricQuality);
+        const fabric = normalizeFabric(s.fabricQuality, panna);
+        const key = `${fabric}|||${panna}`;
+        const stockVal = Number(s.currentStock) || 0;
+        stockMap[key] = Math.round(((stockMap[key] || 0) + stockVal) * 100) / 100;
+        stockMapByFabricOnly[fabric] = Math.round(((stockMapByFabricOnly[fabric] || 0) + stockVal) * 100) / 100;
+      }
+
+      // Enrich requirement with stock info
+      const result = Object.values(requirementMap).map(reqItem => {
+        const key = `${reqItem.fabricQuality}|||${reqItem.panna}`;
+        // Match exact fabric + panna, or fallback to fabric match if panna unknown
+        let currentStock = stockMap[key];
+        if (currentStock === undefined || currentStock === null) {
+          currentStock = stockMapByFabricOnly[reqItem.fabricQuality] || 0;
+        }
+        currentStock = Math.max(0, currentStock);
+
+        const shortfall = Math.round(Math.max(0, reqItem.totalMtrRequired - currentStock) * 100) / 100;
+        const status = currentStock >= reqItem.totalMtrRequired ? 'Sufficient' :
+                       currentStock > 0 ? 'Short' : 'No Stock';
+
+        // Deterministic sort of jobs inside this requirement
+        reqItem.jobs.sort((a, b) => (b.remainingMtr - a.remainingMtr) || String(a.jobNo).localeCompare(String(b.jobNo)));
+
+        return {
+          ...reqItem,
+          totalMtrRequired: Math.round(reqItem.totalMtrRequired * 100) / 100,
+          currentStock: Math.round(currentStock * 100) / 100,
+          shortfall,
+          status
+        };
+      }).sort((a, b) => {
+        const cmp = a.fabricQuality.localeCompare(b.fabricQuality);
+        if (cmp !== 0) return cmp;
+        return String(a.panna).localeCompare(String(b.panna));
+      });
+
+      return { success: true, data: result, totalJobs: jobs.length };
     });
 
-    res.status(200).json({ success: true, data: result, totalJobs: jobs.length });
+    res.status(200).json(payload);
   } catch (error) {
     console.error('Error calculating fabric requirement:', error);
     res.status(500).json({ success: false, error: error.message });
@@ -4311,90 +4350,96 @@ const getLotTransfers = async (req, res) => {
   try {
     const { dateStart, dateEnd, search } = req.query;
 
-    // Base: any transaction that is a lot transfer/rebalance
-    // — primary: match by [Ref: LT-] tag in notes
-    // — fallback: catch first-batch auto-rebalance entries that lacked a Ref tag
-    const conditions = [
-      {
-        $or: [
-          { notes: { $regex: /\[Ref:\s*LT-/i } },
-          { notes: { $regex: /Auto Lot Rebalance/i } },
-          { notes: { $regex: /Lot Transfer to Lot/i } },
-          { notes: { $regex: /Lot Transfer from Lot/i } }
-        ]
-      }
-    ];
+    const loadTransfers = async () => {
+      // Base: any transaction that is a lot transfer/rebalance
+      // — primary: match by [Ref: LT-] tag in notes
+      // — fallback: catch first-batch auto-rebalance entries that lacked a Ref tag
+      const conditions = [
+        {
+          $or: [
+            { notes: { $regex: /\[Ref:\s*LT-/i } },
+            { notes: { $regex: /Auto Lot Rebalance/i } },
+            { notes: { $regex: /Lot Transfer to Lot/i } },
+            { notes: { $regex: /Lot Transfer from Lot/i } }
+          ]
+        }
+      ];
 
-    if (dateStart || dateEnd) {
-      const dateRange = {};
-      if (dateStart) dateRange.$gte = new Date(dateStart);
-      if (dateEnd) {
-        const end = new Date(dateEnd);
-        end.setHours(23, 59, 59, 999);
-        dateRange.$lte = end;
-      }
-      conditions.push({ date: dateRange });
-    }
-
-    if (search) {
-      const re = new RegExp(search, 'i');
-      conditions.push({
-        $or: [
-          { fabricQuality: re },
-          { notes: re }
-        ]
-      });
-    }
-
-    const filter = conditions.length === 1 ? conditions[0] : { $and: conditions };
-
-    const txs = await FabricTransaction.find(filter).sort({ date: -1, createdAt: -1 }).lean();
-
-    // Group pairs by unique Ref ID — each paired OUTWARD + INWARD shares the same [Ref: LT-xxx]
-    const transferMap = new Map();
-    txs.forEach(t => {
-      const matchRef = (t.notes || '').match(/\[Ref:\s*(LT-[A-Za-z0-9_-]+)\]/i);
-
-      // Build ref key: use [Ref: LT-xxx] if present, else build from notes/lot/qty
-      let refKey;
-      if (matchRef) {
-        refKey = matchRef[1];
-      } else {
-        // Fallback for old entries without a Ref tag — group by same note text (trimmed)
-        refKey = `LT-LEGACY-${(t.notes || '').replace(/\s+/g, '-').substring(0, 60)}`;
+      if (dateStart || dateEnd) {
+        const dateRange = {};
+        if (dateStart) dateRange.$gte = new Date(dateStart);
+        if (dateEnd) {
+          const end = new Date(dateEnd);
+          end.setHours(23, 59, 59, 999);
+          dateRange.$lte = end;
+        }
+        conditions.push({ date: dateRange });
       }
 
-      if (!transferMap.has(refKey)) {
-        transferMap.set(refKey, {
-          transferRefId: refKey,
-          date: t.date,
-          fabricQuality: t.fabricQuality,
-          panna: t.panna,
-          partyName: t.partyName || t.vendorName || '',
-          vendorName: t.vendorName || '',
-          qty: t.qty,
-          sourceLotNo: null,
-          destLotNo: null,
-          sourceTxId: null,
-          destTxId: null,
-          notes: t.notes
+      if (search) {
+        const re = new RegExp(search, 'i');
+        conditions.push({
+          $or: [
+            { fabricQuality: re },
+            { notes: re }
+          ]
         });
       }
 
-      const item = transferMap.get(refKey);
-      if (t.partyName && !item.partyName) item.partyName = t.partyName;
-      if (t.vendorName && !item.vendorName) item.vendorName = t.vendorName;
-      if (t.type === 'OUTWARD') {
-        item.sourceLotNo = t.lotNo;
-        item.sourceTxId = t._id;
-      } else if (t.type === 'INWARD') {
-        item.destLotNo = t.lotNo;
-        item.destTxId = t._id;
-      }
-    });
+      const filter = conditions.length === 1 ? conditions[0] : { $and: conditions };
 
-    // Sort by date descending
-    const result = Array.from(transferMap.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
+      const txs = await FabricTransaction.find(filter).sort({ date: -1, createdAt: -1 }).lean();
+
+      // Group pairs by unique Ref ID — each paired OUTWARD + INWARD shares the same [Ref: LT-xxx]
+      const transferMap = new Map();
+      txs.forEach(t => {
+        const matchRef = (t.notes || '').match(/\[Ref:\s*(LT-[A-Za-z0-9_-]+)\]/i);
+
+        // Build ref key: use [Ref: LT-xxx] if present, else build from notes/lot/qty
+        let refKey;
+        if (matchRef) {
+          refKey = matchRef[1];
+        } else {
+          // Fallback for old entries without a Ref tag — group by same note text (trimmed)
+          refKey = `LT-LEGACY-${(t.notes || '').replace(/\s+/g, '-').substring(0, 60)}`;
+        }
+
+        if (!transferMap.has(refKey)) {
+          transferMap.set(refKey, {
+            transferRefId: refKey,
+            date: t.date,
+            fabricQuality: t.fabricQuality,
+            panna: t.panna,
+            partyName: t.partyName || t.vendorName || '',
+            vendorName: t.vendorName || '',
+            qty: t.qty,
+            sourceLotNo: null,
+            destLotNo: null,
+            sourceTxId: null,
+            destTxId: null,
+            notes: t.notes
+          });
+        }
+
+        const item = transferMap.get(refKey);
+        if (t.partyName && !item.partyName) item.partyName = t.partyName;
+        if (t.vendorName && !item.vendorName) item.vendorName = t.vendorName;
+        if (t.type === 'OUTWARD') {
+          item.sourceLotNo = t.lotNo;
+          item.sourceTxId = t._id;
+        } else if (t.type === 'INWARD') {
+          item.destLotNo = t.lotNo;
+          item.destTxId = t._id;
+        }
+      });
+
+      // Sort by date descending
+      return Array.from(transferMap.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
+    };
+
+    const result = (!dateStart && !dateEnd && !search)
+      ? await withFabricReadCache('lotTransfers:all', loadTransfers)
+      : await loadTransfers();
 
     res.json({ success: true, data: result });
   } catch (error) {

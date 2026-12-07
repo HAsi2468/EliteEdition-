@@ -208,6 +208,8 @@ fabricTransactionSchema.pre('save', async function () {
 // ── Indexes for query optimization ──
 // Department-scoped stock overview, transactions & grouping
 fabricTransactionSchema.index({ department: 1, type: 1, date: -1 });
+fabricTransactionSchema.index({ department: 1, date: -1, createdAt: -1 });
+fabricTransactionSchema.index({ date: -1, createdAt: -1 });
 fabricTransactionSchema.index({ department: 1, fabricQuality: 1 });
 fabricTransactionSchema.index({ type: 1, department: 1 });
 // Lot stock lookup (getLotStock, fabricChallan lot queries)

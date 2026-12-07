@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { api, getBaseUrl } from '../services/api';
+import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from '../services/erpDB';
 import {
   PlusCircle, Plus, Search, RefreshCw, Edit2, Trash2, X, Save, Image,
   Eye, FileText, ChevronLeft, ChevronRight, CheckCircle, AlertCircle,
@@ -988,18 +989,41 @@ export default function DesignCatalogue({ department: rawDepartment, companyEnti
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
-    if (!isSilent && designs.length === 0) setLoading(true);
+    const loadedPages = Math.max(1, pageRef.current || 1);
+    const effectiveLimit = opts.loadAll
+      ? 2000
+      : opts.preserveLoadedPages
+        ? Math.min(2000, loadedPages * PAGE_SIZE)
+        : PAGE_SIZE;
+    const effectivePage = opts.preserveLoadedPages || opts.loadAll ? 1 : targetPage;
+    const queryParams = buildQueryParams(effectivePage, effectiveLimit);
+    const isDefaultDesignQuery = !String(queryParams.search || '').trim() &&
+      queryParams.category === 'All' &&
+      queryParams.colors === 'All' &&
+      queryParams.party === 'All' &&
+      queryParams.status === 'Active' &&
+      targetPage === 1 &&
+      !opts.loadAll &&
+      !opts.preserveLoadedPages;
+    const desCacheKey = `designs:${getActiveCacheUserId() || 'anon'}:${department || 'default'}`;
+
+    let hadWarmDesigns = designs.length > 0;
+    if (!isSilent && isDefaultDesignQuery && !hadWarmDesigns) {
+      const cachedDes = await loadModuleCache(desCacheKey);
+      if (seq !== fetchSeqRef.current) return;
+      if (cachedDes && Array.isArray(cachedDes.designs) && cachedDes.designs.length > 0) {
+        setDesigns(cachedDes.designs);
+        setTotal(cachedDes.total || cachedDes.designs.length);
+        setPages(cachedDes.pages || 1);
+        pagesRef.current = cachedDes.pages || 1;
+        hadWarmDesigns = true;
+      }
+    }
+
+    if (!isSilent && !hadWarmDesigns) setLoading(true);
     setError('');
     try {
-      const loadedPages = Math.max(1, pageRef.current || 1);
-      const effectiveLimit = opts.loadAll
-        ? 2000
-        : opts.preserveLoadedPages
-          ? Math.min(2000, loadedPages * PAGE_SIZE)
-          : PAGE_SIZE;
-      const effectivePage = opts.preserveLoadedPages || opts.loadAll ? 1 : targetPage;
-
-      const res = await api.getDesigns(buildQueryParams(effectivePage, effectiveLimit));
+      const res = await api.getDesigns(queryParams);
       // Ignore stale out-of-order response
       if (seq !== fetchSeqRef.current) return;
 
@@ -1008,11 +1032,21 @@ export default function DesignCatalogue({ department: rawDepartment, companyEnti
         const deduped = Array.from(new Map(cleanData.map(d => [String(d._id || d.id), d])).values());
         const serverTotal = Number(res.total) || deduped.length;
         const computedPages = Math.max(1, Math.ceil(serverTotal / PAGE_SIZE));
+        const nextTotal = department === 'ethno_wear' ? deduped.length : serverTotal;
+        const nextPages = opts.loadAll ? 1 : computedPages;
 
         setDesigns(deduped);
-        setTotal(department === 'ethno_wear' ? deduped.length : serverTotal);
-        setPages(opts.loadAll ? 1 : computedPages);
-        pagesRef.current = opts.loadAll ? 1 : computedPages;
+        setTotal(nextTotal);
+        setPages(nextPages);
+        pagesRef.current = nextPages;
+
+        if (isDefaultDesignQuery) {
+          saveModuleCache(desCacheKey, {
+            designs: deduped,
+            total: nextTotal,
+            pages: nextPages
+          });
+        }
 
         const nextLoadedPage = opts.loadAll
           ? 1
