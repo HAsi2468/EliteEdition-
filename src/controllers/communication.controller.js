@@ -150,56 +150,89 @@ const getGroups = async (req, res) => {
         ? (typeof targetUserId === 'object' ? targetUserId : new mongoose.Types.ObjectId(targetUserId))
         : null;
 
-      // Execute ultra-fast single-doc primary index queries for each room in parallel (< 5ms total)
-      await Promise.all(rooms.map(async (r) => {
-        try {
-          // 1. Fetch latest message using indexed compound sort
-          const lastMsg = await ChatMessage.findOne({ roomId: r._id })
+      // Batch point lookups for latest message (parallel single-doc indexed finds, no per-room populate) + 1 batched sender lookup + 1 batched unread aggregation
+      const lastMsgsRaw = await Promise.all(
+        rooms.map((r) =>
+          ChatMessage.findOne({ roomId: r._id })
             .sort({ _id: -1 })
             .select('_id roomId content type senderId senderName msgType priority createdAt isDeleted attachment readBy')
-            .populate({ path: 'senderId', select: 'name username email avatarUrl', options: { strictPopulate: false } })
             .maxTimeMS(1200)
-            .lean();
+            .lean()
+            .catch(() => null)
+        )
+      );
 
-          if (lastMsg) {
-            if (lastMsg.isDeleted) {
-              lastMsg.content = 'This message was deleted';
-              lastMsg.attachment = null;
-            }
-            if (lastMsg.senderId && typeof lastMsg.senderId === 'object') {
-              let senderAvatar = lastMsg.senderId.avatarUrl;
-              if (senderAvatar && typeof senderAvatar === 'string' && (senderAvatar.length > 2048 || senderAvatar.startsWith('data:'))) {
-                lastMsg.senderId.avatarUrl = '';
-              }
-            }
-            lastMsgMap[String(r._id)] = lastMsg;
+      const senderIdsToResolve = [];
+      const unreadNeededRoomIds = [];
+      const targetIdStr = String(targetUserObjId || '');
 
-            // Smart Unread Calculation: If last message was sent by user or already read, unread count is 0!
-            const senderIdStr = String(lastMsg.senderId?._id || lastMsg.senderId || '');
-            const targetIdStr = String(targetUserObjId || '');
-            const hasReadLastMsg = senderIdStr === targetIdStr || (Array.isArray(lastMsg.readBy) && lastMsg.readBy.some(id => String(id) === targetIdStr));
-
-            if (hasReadLastMsg) {
-              unreadMap[String(r._id)] = 0;
-            } else if (targetUserObjId) {
-              const count = await ChatMessage.countDocuments({
-                roomId: r._id,
-                senderId: { $ne: targetUserObjId },
-                readBy: { $ne: targetUserObjId },
-                isDeleted: { $ne: true }
-              }).maxTimeMS(600);
-              unreadMap[String(r._id)] = count || 0;
-            }
-          } else {
-            unreadMap[String(r._id)] = 0;
-          }
-        } catch (_) {
-          if (r.lastMessage) {
-            lastMsgMap[String(r._id)] = r.lastMessage;
-          }
-          unreadMap[String(r._id)] = 0;
+      rooms.forEach((r, idx) => {
+        const lastMsg = lastMsgsRaw[idx];
+        const rIdStr = String(r._id);
+        if (!lastMsg) {
+          if (r.lastMessage) lastMsgMap[rIdStr] = r.lastMessage;
+          unreadMap[rIdStr] = 0;
+          return;
         }
-      }));
+        if (lastMsg.isDeleted) {
+          lastMsg.content = 'This message was deleted';
+          lastMsg.attachment = null;
+        }
+        if (lastMsg.senderId && typeof lastMsg.senderId !== 'object') {
+          senderIdsToResolve.push(lastMsg.senderId);
+        }
+        lastMsgMap[rIdStr] = lastMsg;
+
+        const senderIdStr = String(lastMsg.senderId?._id || lastMsg.senderId || '');
+        const hasReadLastMsg = !targetUserObjId || senderIdStr === targetIdStr || (Array.isArray(lastMsg.readBy) && lastMsg.readBy.some((id) => String(id) === targetIdStr));
+        if (hasReadLastMsg) {
+          unreadMap[rIdStr] = 0;
+        } else {
+          unreadNeededRoomIds.push(r._id);
+        }
+      });
+
+      const [resolvedSenders, unreadAgg] = await Promise.all([
+        senderIdsToResolve.length > 0
+          ? User.find({ _id: { $in: senderIdsToResolve } }).select('_id name username email avatarUrl').maxTimeMS(1200).lean().catch(() => [])
+          : Promise.resolve([]),
+        unreadNeededRoomIds.length > 0 && targetUserObjId
+          ? ChatMessage.aggregate([
+              {
+                $match: {
+                  roomId: { $in: unreadNeededRoomIds },
+                  senderId: { $ne: targetUserObjId },
+                  readBy: { $ne: targetUserObjId },
+                  isDeleted: { $ne: true }
+                }
+              },
+              { $group: { _id: '$roomId', count: { $sum: 1 } } }
+            ]).option({ maxTimeMS: 1500 }).catch(() => [])
+          : Promise.resolve([])
+      ]);
+
+      const senderMap = new Map();
+      resolvedSenders.forEach((u) => {
+        let senderAvatar = u.avatarUrl;
+        if (senderAvatar && typeof senderAvatar === 'string' && (senderAvatar.length > 2048 || senderAvatar.startsWith('data:'))) {
+          senderAvatar = '';
+        }
+        senderMap.set(String(u._id), { ...u, avatarUrl: senderAvatar });
+      });
+
+      Object.values(lastMsgMap).forEach((m) => {
+        if (m && m.senderId && typeof m.senderId !== 'object') {
+          const resolved = senderMap.get(String(m.senderId));
+          if (resolved) m.senderId = resolved;
+        }
+      });
+
+      unreadNeededRoomIds.forEach((id) => {
+        unreadMap[String(id)] = 0;
+      });
+      unreadAgg.forEach((row) => {
+        unreadMap[String(row._id)] = row.count || 0;
+      });
     }
 
     const roomsWithMeta = rooms.map((room) => {

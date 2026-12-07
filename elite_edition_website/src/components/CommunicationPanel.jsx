@@ -15,6 +15,12 @@ import { triggerEliteAlert, showToast } from '../services/dialogService';
 import soundEffects from '../services/soundEffects';
 import webPushClient from '../services/webPushClient';
 import { clearRoomNotifications } from './NotificationToast';
+import {
+  saveMessages as idbSaveMessages,
+  loadMessages as idbLoadMessages,
+  appendMessage as idbAppendMessage,
+  removeMessage as idbRemoveMessage,
+} from '../services/chatDB';
 import { ChatStreamSkeleton } from './common/Skeletons';
 import '../styles/communication.css';
 import {
@@ -2354,8 +2360,19 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     try {
       const res = await api.deleteCommunicationMessage(messageId, scope);
       if (res && res.success) {
-        if (scope !== 'me' && socket) {
-          socket.emit('delete-message', { messageId, roomId: activeGroup?._id });
+        const myIdForDb = currentUser?._id || currentUser?.id;
+        if (scope === 'me') {
+          idbRemoveMessage(messageId).catch(() => { });
+        } else {
+          if (myIdForDb && activeGroup?._id) {
+            const existing = (messagesCacheRef.current[activeGroup._id] || []).find((m) => String(m._id) === String(messageId));
+            if (existing) {
+              idbAppendMessage({ ...existing, content: 'This message was deleted', isDeleted: true, attachment: null }, `${myIdForDb}_${activeGroup._id}`).catch(() => { });
+            }
+          }
+          if (socket) {
+            socket.emit('delete-message', { messageId, roomId: activeGroup?._id });
+          }
         }
       } else {
         setMessages(prevMessagesSnapshot);
@@ -2434,6 +2451,14 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
     const handleReceiveMessage = (msg) => {
       const currentActiveId = activeGroupIdRef.current;
+      if (uId && msg?.roomId && msg?._id) {
+        idbAppendMessage({ ...msg, isOptimistic: false }, `${uId}_${msg.roomId}`).catch(() => { });
+        const existingRoomMsgs = messagesCacheRef.current[msg.roomId];
+        if (Array.isArray(existingRoomMsgs)) {
+          const cleaned = existingRoomMsgs.filter((m) => !(m.isOptimistic && ((m.clientMsgId && msg.clientMsgId && m.clientMsgId === msg.clientMsgId) || String(m._id) === String(msg._id))));
+          messagesCacheRef.current[msg.roomId] = mergeMessages(cleaned, [{ ...msg, isOptimistic: false }]);
+        }
+      }
       if (currentActiveId && String(msg.roomId) === String(currentActiveId)) {
         if (!isNearBottomRef.current) {
           setShowScrollBottom(true);
@@ -2453,9 +2478,11 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         socket.emit('sync-delivered', { roomId: msg.roomId, userId: uId });
       }
 
+      let roomKnownLocally = false;
       setGroups((prevGroups) => {
         return prevGroups.map((g) => {
           if (String(g._id) === String(msg.roomId)) {
+            roomKnownLocally = true;
             const isCurrentActive = currentActiveId && String(g._id) === String(currentActiveId) && canMarkChatAsRead();
             const newUnread = isCurrentActive ? 0 : (g.unreadCount || 0) + 1;
             return {
@@ -2505,7 +2532,9 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         }
       }
 
-      fetchGroups(false);
+      if (!roomKnownLocally) {
+        fetchGroups(false);
+      }
     };
 
     const handleAck = (data) => {
@@ -2521,7 +2550,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     };
 
     const handleActivity = () => {
-      fetchGroups(false);
+      // Room lists stay synced via receive-message and socket events without redundant HTTP /groups polls
     };
 
     const handleReaction = (data) => {
@@ -3144,7 +3173,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     hasMoreMessagesRef.current = true;
     setLoadingMoreMessages(false);
 
-    // Instantly show cached messages if available
+    // Instantly show cached messages from RAM or zero-latency IndexedDB (EtroByte WhatsApp cache)
     const cached = messagesCacheRef.current[targetGroup._id];
     if (cached && cached.length > 0) {
       setMessages(cached);
@@ -3152,6 +3181,16 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     } else {
       setMessages([]);
       setLoadingMessages(true);
+      if (myId) {
+        idbLoadMessages(`${myId}_${targetGroup._id}`, 50).then((idbList) => {
+          if (String(activeGroupIdRef.current) !== String(targetGroup._id)) return;
+          if (Array.isArray(idbList) && idbList.length > 0) {
+            setMessages((prev) => (prev.length === 0 ? idbList : prev));
+            messagesCacheRef.current[targetGroup._id] = idbList;
+            setLoadingMessages(false);
+          }
+        }).catch(() => { });
+      }
     }
 
     if (targetGroup?._id) {
@@ -3380,7 +3419,19 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
   const fetchGroupMessages = async (groupId, filter, showLoader = false) => {
     if (!groupId) return;
-    if (showLoader) {
+    const myIdForCache = currentUser?._id || currentUser?.id;
+    let hasCachedLocal = Boolean(messagesCacheRef.current[groupId]?.length);
+    if (!hasCachedLocal && myIdForCache && (!filter || filter === 'all')) {
+      try {
+        const idbCached = await idbLoadMessages(`${myIdForCache}_${groupId}`, 50);
+        if (Array.isArray(idbCached) && idbCached.length > 0 && (!activeGroupIdRef.current || String(activeGroupIdRef.current) === String(groupId))) {
+          messagesCacheRef.current[groupId] = idbCached;
+          setMessages((prev) => (prev.length === 0 ? idbCached : prev));
+          hasCachedLocal = true;
+        }
+      } catch (_) { }
+    }
+    if (showLoader && !hasCachedLocal) {
       setLoadingMessages(true);
       setStreamHistoryError(null);
     }
@@ -3429,6 +3480,10 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
         if (!filter || filter === 'all') {
           messagesCacheRef.current[groupId] = list;
+          const myIdSave = currentUser?._id || currentUser?.id;
+          if (myIdSave && list.length > 0) {
+            idbSaveMessages(`${myIdSave}_${groupId}`, list).catch(() => { });
+          }
         }
 
         const myId = currentUser?._id || currentUser?.id;
@@ -5352,79 +5407,40 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         saveRoomDraft(activeGroup._id, '');
       }
 
-      try {
-        const res = activeGroup?.type === 'broadcast'
-          ? await api.sendBroadcastMessage(activeGroup._id, messagePayload)
-          : await api.sendCommunicationMessage(activeGroup._id, messagePayload);
-        if (res && res.success && res.data) {
-          const realMsg = { ...res.data, isOptimistic: false };
-          setMessages((prev) => {
-            const filtered = prev.filter((m) => m._id !== tempId && m.clientMsgId !== clientMsgId && String(m._id) !== String(realMsg._id));
-            return mergeMessages(filtered, [realMsg]);
-          });
-          setGroups((prevGroups) => {
-            return prevGroups.map((g) => {
-              if (String(g._id) === String(activeGroup._id)) {
-                return {
-                  ...g,
-                  lastMessage: realMsg,
-                  updatedAt: realMsg.createdAt || new Date().toISOString()
-                };
-              }
-              return g;
-            });
-          });
-        } else {
-          throw new Error(res?.message || 'Server did not acknowledge message saving');
+      const applyConfirmedMsg = (confirmedMsg) => {
+        const realMsg = { ...confirmedMsg, isOptimistic: false };
+        setMessages((prev) => {
+          const filtered = prev.filter((m) => m._id !== tempId && m.clientMsgId !== clientMsgId && String(m._id) !== String(realMsg._id));
+          return mergeMessages(filtered, [realMsg]);
+        });
+        if (senderId && activeGroup?._id) {
+          idbAppendMessage(realMsg, `${senderId}_${activeGroup._id}`).catch(() => { });
         }
-      } catch (err) {
-        console.warn('HTTP post message failed, falling back to socket emit or error flag:', err.message);
-        if (socket && socket.connected) {
-          let ackResolved = false;
-          const fallbackTimer = setTimeout(() => {
-            if (!ackResolved) {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m._id === tempId || m.clientMsgId === clientMsgId
-                    ? { ...m, isOptimistic: false, sendFailed: true, sendError: 'Send timed out' }
-                    : m
-                )
-              );
+        setGroups((prevGroups) =>
+          prevGroups.map((g) => {
+            if (String(g._id) === String(activeGroup._id)) {
+              return {
+                ...g,
+                lastMessage: realMsg,
+                updatedAt: realMsg.createdAt || new Date().toISOString()
+              };
             }
-          }, 5000);
+            return g;
+          })
+        );
+      };
 
-          socket.emit('send-message', messagePayload, (ack) => {
-            ackResolved = true;
-            clearTimeout(fallbackTimer);
-            const ackMsg = ack?.message || ack?.data;
-            if (ack?.success && ackMsg) {
-              setMessages((prev) => {
-                const filtered = prev.filter((m) => m._id !== tempId && m.clientMsgId !== clientMsgId && String(m._id) !== String(ackMsg._id));
-                return mergeMessages(filtered, [{ ...ackMsg, isOptimistic: false }]);
-              });
-              setGroups((prevGroups) => {
-                return prevGroups.map((g) => {
-                  if (String(g._id) === String(activeGroup._id)) {
-                    return {
-                      ...g,
-                      lastMessage: ackMsg,
-                      updatedAt: ackMsg.createdAt || new Date().toISOString()
-                    };
-                  }
-                  return g;
-                });
-              });
-            } else {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m._id === tempId || m.clientMsgId === clientMsgId
-                    ? { ...m, isOptimistic: false, sendFailed: true, sendError: ack?.error || 'Send failed' }
-                    : m
-                )
-              );
-            }
-          });
-        } else {
+      const sendViaHttpFallback = async () => {
+        try {
+          const res = activeGroup?.type === 'broadcast'
+            ? await api.sendBroadcastMessage(activeGroup._id, messagePayload)
+            : await api.sendCommunicationMessage(activeGroup._id, messagePayload);
+          if (res && res.success && res.data) {
+            applyConfirmedMsg(res.data);
+          } else {
+            throw new Error(res?.message || 'Server did not acknowledge message saving');
+          }
+        } catch (err) {
           setMessages((prev) =>
             prev.map((m) =>
               m._id === tempId || m.clientMsgId === clientMsgId
@@ -5433,6 +5449,31 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
             )
           );
         }
+      };
+
+      // EtroByte WhatsApp pipeline: emit over persistent WebSocket first (<10ms), fall back to HTTP if disconnected/timed out
+      if (socket && socket.connected && activeGroup?.type !== 'broadcast') {
+        let ackResolved = false;
+        const wsTimeout = setTimeout(() => {
+          if (!ackResolved) {
+            ackResolved = true;
+            sendViaHttpFallback();
+          }
+        }, 3500);
+
+        socket.emit('send-message', messagePayload, (ack) => {
+          if (ackResolved) return;
+          ackResolved = true;
+          clearTimeout(wsTimeout);
+          const ackMsg = ack?.message || ack?.data;
+          if (ack?.success && ackMsg) {
+            applyConfirmedMsg(ackMsg);
+          } else {
+            sendViaHttpFallback();
+          }
+        });
+      } else {
+        await sendViaHttpFallback();
       }
     } finally {
       isSendingRef.current = false;

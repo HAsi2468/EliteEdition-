@@ -745,8 +745,8 @@ class SocketManager {
       );
     }
 
-    // 2. HTTP Fallback resync if socket is reconnecting or offline
-    if (token) {
+    // 2. HTTP Fallback resync ONLY when WebSocket is disconnected/offline
+    if (token && (!this.socket || !this.socket.connected)) {
       try {
         const baseUrl = getBaseUrl();
         const url = `${baseUrl}/events/sync?companyId=${encodeURIComponent(

@@ -19,6 +19,43 @@ const getMemberIdString = (m) => {
 const activeUsers = new Map(); // socket.id -> userId
 const documentRoomsMap = new Map(); // roomKey -> Map(socket.id -> { user, action, joinedAt })
 
+// WhatsApp-grade low-latency in-memory caches for instant <10ms socket messaging
+const roomMetaCache = new Map(); // roomId -> { room, time }
+const ROOM_META_CACHE_TTL = 20 * 1000;
+let mentionUsersCache = null;
+let mentionUsersCacheTime = 0;
+const MENTION_USERS_TTL = 60 * 1000;
+const recentClientMsgCache = new Map(); // `${roomId}::${clientMsgId}` -> { message, time }
+
+async function getMentionUsersFast() {
+  const now = Date.now();
+  if (mentionUsersCache && (now - mentionUsersCacheTime < MENTION_USERS_TTL)) {
+    return mentionUsersCache;
+  }
+  const users = await User.find({}).select('_id name username email').maxTimeMS(2000).lean();
+  mentionUsersCache = Array.isArray(users) ? users : [];
+  mentionUsersCacheTime = Date.now();
+  return mentionUsersCache;
+}
+
+async function getRoomMetaFast(roomId) {
+  const key = String(roomId);
+  const now = Date.now();
+  const cached = roomMetaCache.get(key);
+  if (cached && (now - cached.time < ROOM_META_CACHE_TTL)) {
+    return cached.room;
+  }
+  const room = await ChatRoom.findById(roomId).lean();
+  if (room) {
+    roomMetaCache.set(key, { room, time: now });
+    if (roomMetaCache.size > 300) {
+      const oldest = roomMetaCache.keys().next().value;
+      if (oldest) roomMetaCache.delete(oldest);
+    }
+  }
+  return room;
+}
+
 function broadcastDocumentPresence(io, roomKey, docType, docId) {
   const roomUsers = documentRoomsMap.get(roomKey);
   const viewers = [];
@@ -474,11 +511,29 @@ const setupSockets = (io) => {
       }
     });
 
-    // Handle sending a standard text message (supports quoted replies, attachments, mentions, priority, voice notes, record cards)
+    // Handle sending a standard text message — EtroByte WhatsApp pipeline:
+    // 1. Validate & build populated message in RAM + broadcast/ack immediately (<10ms).
+    // 2. Persist to MongoDB, update room sequence, send Web Push & bot hooks asynchronously via setImmediate.
     socket.on('send-message', async (data, callback) => {
       try {
-        const { roomId, senderId, content, replyTo, attachment, priority, type, activityMeta, recordMentions: inRecordMentions, mentionedUserIds: inMentionedUserIds, clientMsgId } = data;
-        
+        const {
+          roomId,
+          senderId,
+          content,
+          replyTo,
+          attachment,
+          priority,
+          type,
+          activityMeta,
+          recordMentions: inRecordMentions,
+          mentionedUserIds: inMentionedUserIds,
+          clientMsgId,
+          isEncrypted,
+          encryptedPayload,
+          viewOnce
+        } = data || {};
+
+        const mongoose = require('mongoose');
         // Anti-Spoofing: Bind sender strictly to authenticated socket user when available
         const actualSenderId = socket.userId || (socket.user ? String(socket.user._id) : senderId);
         const strSender = String(actualSenderId || '');
@@ -488,27 +543,22 @@ const setupSockets = (io) => {
           return;
         }
 
-        // Idempotency check: If clientMsgId already saved (e.g. from HTTP attempt), return existing message
-        if (clientMsgId) {
-          const existingMsg = await ChatMessage.findOne({ roomId, clientMsgId })
-            .populate('senderId', 'name username email')
-            .populate('readBy', 'name username email')
-            .populate({ path: 'reactions.user', select: 'name username email' })
-            .populate({ path: 'replyTo', populate: { path: 'senderId', select: 'name username email' } })
-            .populate('mentions', 'name username email');
-          if (existingMsg) {
-            if (typeof callback === 'function') {
-              callback({ success: true, message: existingMsg, duplicate: true });
-            }
-            return;
+        // Fast RAM + DB idempotency guard
+        const idempCacheKey = clientMsgId ? `${roomId}::${clientMsgId}` : null;
+        if (idempCacheKey && recentClientMsgCache.has(idempCacheKey)) {
+          const cachedMsg = recentClientMsgCache.get(idempCacheKey).message;
+          if (typeof callback === 'function') {
+            callback({ success: true, message: cachedMsg, duplicate: true });
           }
+          return;
         }
 
-        // Socket Flood Rate Limiting (max 10 messages per 3 seconds per socket)
+        // Socket Flood Rate Limiting (max 15 messages per 3 seconds per socket)
         const now = Date.now();
         socket._msgTimestamps = (socket._msgTimestamps || []).filter((t) => now - t < 3000);
-        if (socket._msgTimestamps.length >= 10) {
+        if (socket._msgTimestamps.length >= 15) {
           socket.emit('error-notice', { message: 'Too many messages sent. Please slow down.' });
+          if (typeof callback === 'function') callback({ success: false, error: 'Too many messages sent. Please slow down.' });
           return;
         }
         socket._msgTimestamps.push(now);
@@ -517,6 +567,7 @@ const setupSockets = (io) => {
         const trimmedContent = rawContent.trim();
         if (!trimmedContent && !attachment && type !== 'poll') {
           socket.emit('error-notice', { message: 'Message content cannot be empty' });
+          if (typeof callback === 'function') callback({ success: false, error: 'Message content cannot be empty' });
           return;
         }
 
@@ -525,21 +576,22 @@ const setupSockets = (io) => {
           const attachCheck = validateAttachment(attachment);
           if (!attachCheck.valid) {
             socket.emit('error-notice', { message: attachCheck.error });
+            if (typeof callback === 'function') callback({ success: false, error: attachCheck.error });
             return;
           }
         }
 
-        // Membership Check: Ensure sender belongs to room
-        const targetRoom = await ChatRoom.findById(roomId);
+        // Membership check using cached room metadata
+        const targetRoom = await getRoomMetaFast(roomId);
         if (!targetRoom) {
           console.warn(`send-message failed: Room ${roomId} not found`);
+          if (typeof callback === 'function') callback({ success: false, error: 'Room not found' });
           return;
         }
 
         const isMember = targetRoom.members && targetRoom.members.some((m) => {
           if (!m) return false;
-          const memberIdStr = getMemberIdString(m);
-          return memberIdStr === String(actualSenderId);
+          return getMemberIdString(m) === strSender;
         });
 
         const isSuperOrAdmin = socket.user && (
@@ -548,29 +600,31 @@ const setupSockets = (io) => {
           socket.user.isMainAdmin === true
         );
 
+        let autoJoinAdded = false;
         if (!isMember) {
           if (targetRoom.type === 'direct') {
             socket.emit('error-notice', { message: 'Access denied: You are not a participant in this direct message conversation' });
+            if (typeof callback === 'function') callback({ success: false, error: 'Access denied' });
             return;
           }
           if (targetRoom.isPrivate && !isSuperOrAdmin) {
             socket.emit('error-notice', { message: 'Access denied: You are not a member of this private channel' });
+            if (typeof callback === 'function') callback({ success: false, error: 'Access denied' });
             return;
           }
-          const mongoose = require('mongoose');
           targetRoom.members = targetRoom.members || [];
           if (mongoose.Types.ObjectId.isValid(actualSenderId)) {
             targetRoom.members.push(new mongoose.Types.ObjectId(actualSenderId));
-            await targetRoom.save();
+            autoJoinAdded = true;
           }
         }
 
         // Sanitize content against stored XSS (trimmed)
         const sanitizedContent = sanitizeChatMessage(trimmedContent || '').trim();
-        
-        // Parse user mentions (supports explicit mentionedUserIds, full names e.g. @QA Automation Bot, @usernames, and @all / @everyone)
+
+        // Parse user mentions ONLY when @ is present or explicit IDs were supplied (uses 60s cached user directory)
         let mentions = Array.isArray(inMentionedUserIds) ? [...inMentionedUserIds] : [];
-        const isMentionAll = /\b@(all|everyone)\b/i.test(sanitizedContent) || mentions.includes('ALL_MEMBERS');
+        const isMentionAll = (sanitizedContent.includes('@') && /\b@(all|everyone)\b/i.test(sanitizedContent)) || mentions.includes('ALL_MEMBERS');
         if (isMentionAll && targetRoom && Array.isArray(targetRoom.members)) {
           targetRoom.members.forEach((m) => {
             const mIdStr = String(typeof m === 'object' ? (m._id || m.id) : m);
@@ -581,26 +635,28 @@ const setupSockets = (io) => {
           mentions = mentions.filter((id) => id !== 'ALL_MEMBERS');
         }
 
-        if (sanitizedContent) {
+        let cachedUsersDir = null;
+        if (sanitizedContent.includes('@')) {
           try {
-            const usersInDb = await User.find({}).select('_id name username').lean();
-            usersInDb.forEach((u) => {
+            cachedUsersDir = await getMentionUsersFast();
+            const lowerContent = sanitizedContent.toLowerCase();
+            cachedUsersDir.forEach((u) => {
               const uIdStr = String(u._id);
-              if (u.name && sanitizedContent.toLowerCase().includes(`@${u.name.toLowerCase()}`)) {
+              if (u.name && lowerContent.includes(`@${u.name.toLowerCase()}`)) {
                 if (!mentions.includes(uIdStr)) mentions.push(uIdStr);
-              } else if (u.username && sanitizedContent.toLowerCase().includes(`@${u.username.toLowerCase()}`)) {
+              } else if (u.username && lowerContent.includes(`@${u.username.toLowerCase()}`)) {
                 if (!mentions.includes(uIdStr)) mentions.push(uIdStr);
               }
             });
           } catch (err) {
             console.warn('[socket send-message mention resolution error]:', err.message);
           }
-          mentions = Array.from(new Set(mentions)).filter((id) => id !== 'ALL_MEMBERS' && id !== strSender);
         }
+        mentions = Array.from(new Set(mentions)).filter((id) => id !== 'ALL_MEMBERS' && id !== strSender && mongoose.Types.ObjectId.isValid(id));
 
         // Parse record mentions e.g. @JC-1004, @DES-55, @INV-201
         const recordMentions = inRecordMentions || [];
-        if (!inRecordMentions && sanitizedContent) {
+        if (!inRecordMentions && sanitizedContent && sanitizedContent.includes('@')) {
           const recordRegex = /@(JC|DES|INV)-([a-zA-Z0-9_-]+)/gi;
           const recordMatches = [...sanitizedContent.matchAll(recordRegex)];
           recordMatches.forEach((m) => {
@@ -612,55 +668,76 @@ const setupSockets = (io) => {
         }
 
         const msgType = type || (attachment && attachment.fileType === 'audio' ? 'audio-voice' : 'text');
-
-        // Monotonic room sequence increment
-        const updatedRoom = await ChatRoom.findByIdAndUpdate(
-          roomId,
-          { $inc: { lastSeq: 1 }, updatedAt: new Date() },
-          { new: true }
-        );
-        const roomSeq = updatedRoom?.lastSeq || 1;
-
         const cleanReplyTo = (replyTo && mongoose.Types.ObjectId.isValid(replyTo)) ? new mongoose.Types.ObjectId(replyTo) : null;
         const messageContent = (sanitizedContent || '').trim() || (attachment?.fileName ? attachment.fileName : 'Message');
+        const preId = new mongoose.Types.ObjectId();
+        const createdAt = new Date();
 
-        // Save message to MongoDB strictly setting server-enforced createdAt and monotonic roomSeq
-        const newMessage = await ChatMessage.create({
-          roomId,
-          senderId: actualSenderId,
+        // Advance optimistic room sequence in memory immediately for deterministic UI ordering
+        targetRoom.lastSeq = Number(targetRoom.lastSeq || 0) + 1;
+        const optimisticSeq = targetRoom.lastSeq;
+
+        // Fetch lightweight reply preview ONLY if replying to a message
+        let populatedReply = null;
+        if (cleanReplyTo) {
+          try {
+            populatedReply = await ChatMessage.findById(cleanReplyTo)
+              .select('_id content type createdAt senderId attachment isDeleted')
+              .populate({ path: 'senderId', select: 'name username email' })
+              .maxTimeMS(1000)
+              .lean();
+          } catch (_) { }
+        }
+
+        const senderObj = socket.user ? {
+          _id: socket.user._id || actualSenderId,
+          name: socket.user.name || socket.user.username || 'Staff',
+          username: socket.user.username || '',
+          email: socket.user.email || '',
+          avatarUrl: socket.user.avatarUrl || '',
+        } : { _id: actualSenderId, name: 'Staff' };
+
+        const populatedMentions = mentions.length > 0 && Array.isArray(cachedUsersDir)
+          ? cachedUsersDir.filter((u) => mentions.includes(String(u._id)))
+          : mentions;
+
+        const instantPopulated = {
+          _id: preId,
+          roomId: targetRoom._id,
+          senderId: senderObj,
+          senderName: senderObj.name,
           clientMsgId: clientMsgId || undefined,
           content: messageContent,
-          replyTo: cleanReplyTo,
+          replyTo: populatedReply || undefined,
           type: msgType,
           msgType: 'human',
           priority: priority === 'urgent' ? 'urgent' : 'normal',
           attachment: attachment || undefined,
+          viewOnce: Boolean(viewOnce),
+          isEncrypted: Boolean(isEncrypted),
+          encryptedPayload: encryptedPayload || undefined,
           activityMeta: activityMeta || undefined,
           recordMentions: recordMentions.length > 0 ? recordMentions : undefined,
-          mentions: mentions.length > 0 ? mentions : undefined,
-          readBy: [actualSenderId],
-          createdAt: new Date(),
-          roomSeq
-        });
+          mentions: populatedMentions.length > 0 ? populatedMentions : undefined,
+          reactions: [],
+          readBy: [senderObj],
+          createdAt,
+          roomSeq: optimisticSeq,
+        };
 
-        const populatedMessage = await ChatMessage.findById(newMessage._id)
-          .populate('senderId', 'name username email')
-          .populate('readBy', 'name username email')
-          .populate({
-            path: 'reactions.user',
-            select: 'name username email'
-          })
-          .populate({
-            path: 'replyTo',
-            populate: { path: 'senderId', select: 'name username email' }
-          })
-          .populate('mentions', 'name username email');
+        if (idempCacheKey) {
+          recentClientMsgCache.set(idempCacheKey, { message: instantPopulated, time: Date.now() });
+          if (recentClientMsgCache.size > 500) {
+            const oldestKey = recentClientMsgCache.keys().next().value;
+            if (oldestKey) recentClientMsgCache.delete(oldestKey);
+          }
+        }
 
-        // Intelligent Dispatch: Real-time WebSocket + Background Web Push only if recipient not active in room
+        // STEP 1 (<10ms): Zero-latency WebSocket broadcast & sender ack BEFORE MongoDB write!
         await dispatchChatMessage({
           io,
           roomId,
-          populatedMessage,
+          populatedMessage: instantPopulated,
           targetRoom,
           senderId: actualSenderId,
           rawContent: content,
@@ -668,48 +745,109 @@ const setupSockets = (io) => {
         });
 
         if (typeof callback === 'function') {
-          callback({ success: true, message: populatedMessage });
+          callback({ success: true, message: instantPopulated });
         }
 
-        // Emit direct notification to each mentioned user
-        if (mentions.length > 0) {
-          const recipientMentionIds = mentions
-            .map(String)
-            .filter(uId => uId !== String(senderId));
+        // STEP 2: Asynchronous MongoDB persistence, mention notifications & bot triggers
+        setImmediate(async () => {
+          try {
+            // Check DB idempotency in case clientMsgId came from a previous HTTP retry on another PM2 worker
+            if (clientMsgId) {
+              const existingDbMsg = await ChatMessage.findOne({ roomId, clientMsgId }).select('_id').lean();
+              if (existingDbMsg) return;
+            }
 
-          recipientMentionIds.forEach(uId => {
-            io.to(`user_${uId}`).emit('mention-notification', {
-              roomId,
-              senderName: populatedMessage.senderId.name || populatedMessage.senderId.username,
-              content: content,
-              messageId: newMessage._id
-            });
-            io.to(`user_${uId}`).emit('notification:mention', {
-              messageId: newMessage._id,
-              roomId,
-              roomName: targetRoom?.name || 'Group Chat',
-              sender: populatedMessage.senderId,
-              content: sanitizedContent,
-              timestamp: newMessage.createdAt
-            });
-          });
+            const roomUpdate = { $inc: { lastSeq: 1 }, $set: { updatedAt: createdAt } };
+            if (autoJoinAdded && mongoose.Types.ObjectId.isValid(actualSenderId)) {
+              roomUpdate.$addToSet = { members: new mongoose.Types.ObjectId(actualSenderId) };
+            }
+            const updatedRoom = await ChatRoom.findByIdAndUpdate(roomId, roomUpdate, { new: true }).lean();
+            const roomSeq = updatedRoom?.lastSeq || optimisticSeq;
 
-          if (recipientMentionIds.length > 0 && webPushService && typeof webPushService.sendPushToUsers === 'function') {
-            const senderName = populatedMessage.senderId?.name || populatedMessage.senderId?.username || 'Team Member';
-            webPushService.sendPushToUsers(recipientMentionIds, {
-              title: `💬 @mentioned by ${senderName} in ${targetRoom?.name || 'Chat'}`,
-              body: sanitizedContent ? (sanitizedContent.length > 80 ? sanitizedContent.slice(0, 80) + '...' : sanitizedContent) : 'You were mentioned in a message',
-              icon: '/Logo.png',
-              badge: '/Logo.png',
-              tag: `mention-${newMessage._id}`,
-              data: {
-                url: '/communication',
-                roomId: String(roomId),
-                type: 'mention'
+            const savedDoc = await ChatMessage.create({
+              _id: preId,
+              roomId,
+              senderId: actualSenderId,
+              clientMsgId: clientMsgId || undefined,
+              content: messageContent,
+              replyTo: cleanReplyTo,
+              type: msgType,
+              msgType: 'human',
+              priority: priority === 'urgent' ? 'urgent' : 'normal',
+              attachment: attachment || undefined,
+              viewOnce: Boolean(viewOnce),
+              isEncrypted: Boolean(isEncrypted),
+              encryptedPayload: encryptedPayload || undefined,
+              activityMeta: activityMeta || undefined,
+              recordMentions: recordMentions.length > 0 ? recordMentions : undefined,
+              mentions: mentions.length > 0 ? mentions : undefined,
+              readBy: [actualSenderId],
+              createdAt,
+              roomSeq
+            });
+
+            if (mentions.length > 0) {
+              const recipientMentionIds = mentions.map(String).filter((uId) => uId !== strSender);
+              recipientMentionIds.forEach((uId) => {
+                io.to(`user_${uId}`).emit('mention-notification', {
+                  roomId,
+                  senderName: senderObj.name || senderObj.username,
+                  content: content,
+                  messageId: preId
+                });
+                io.to(`user_${uId}`).emit('notification:mention', {
+                  messageId: preId,
+                  roomId,
+                  roomName: targetRoom?.name || 'Group Chat',
+                  sender: senderObj,
+                  content: sanitizedContent,
+                  timestamp: createdAt
+                });
+              });
+
+              if (recipientMentionIds.length > 0 && webPushService && typeof webPushService.sendPushToUsers === 'function') {
+                const senderName = senderObj.name || senderObj.username || 'Team Member';
+                webPushService.sendPushToUsers(recipientMentionIds, {
+                  title: `💬 @mentioned by ${senderName} in ${targetRoom?.name || 'Chat'}`,
+                  body: sanitizedContent ? (sanitizedContent.length > 80 ? sanitizedContent.slice(0, 80) + '...' : sanitizedContent) : 'You were mentioned in a message',
+                  icon: '/Logo.png',
+                  badge: '/Logo.png',
+                  tag: `mention-${preId}`,
+                  data: {
+                    url: '/communication',
+                    roomId: String(roomId),
+                    type: 'mention'
+                  }
+                }, { urgency: 'high' }).catch(() => {});
               }
-            }, { urgency: 'high' }).catch(err => console.warn('[Socket send-message mention push] warning:', err.message));
+            }
+
+            // Trigger Orchestrator & Signatured Copy / Purchase Bill Copy Bots asynchronously
+            try {
+              const orchestratorController = require('../controllers/orchestrator.controller');
+              orchestratorController.processChatMessage({
+                room: updatedRoom || targetRoom,
+                message: savedDoc,
+                user: socket.user || senderObj,
+                io
+              }).catch(() => {});
+            } catch (_) {}
+
+            try {
+              const signedCopyBotService = require('../services/signedCopyBot.service');
+              signedCopyBotService.processGroupImageMessage({
+                room: updatedRoom || targetRoom,
+                message: savedDoc,
+                user: socket.user || senderObj,
+                io
+              }).catch(() => {});
+            } catch (_) {}
+          } catch (saveErr) {
+            if (saveErr?.code !== 11000) {
+              console.error('[Socket send-message async DB save error]:', saveErr.message);
+            }
           }
-        }
+        });
 
         // ── @EliteAI Bot Handler ──
         if (content && (content.includes('@EliteAI') || content.includes('@bot'))) {
@@ -738,7 +876,6 @@ const setupSockets = (io) => {
                   .sort({ createdAt: -1 })
                   .limit(10)
                   .populate('senderId', 'name username');
-                
                 const texts = recentMsgs.map(m => `• **${m.senderId?.name || 'User'}**: ${m.content}`).reverse();
                 botReply = `🤖 **EliteAI Room Summary (Last 10 messages):**\n\n${texts.join('\n')}`;
               } else if (query.toLowerCase().includes('help')) {
@@ -750,16 +887,15 @@ const setupSockets = (io) => {
 
               const botMsg = await ChatMessage.create({
                 roomId,
-                senderId,
+                senderId: actualSenderId,
                 content: botReply,
                 type: 'text',
                 msgType: 'human',
-                readBy: [senderId]
+                readBy: [actualSenderId]
               });
 
               const populatedBotMsg = await ChatMessage.findById(botMsg._id)
                 .populate('senderId', 'name username email');
-              
               io.to(roomId).emit('receive-message', populatedBotMsg);
             } catch (err) {
               console.error('Error handling @EliteAI bot response:', err);

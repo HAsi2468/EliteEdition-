@@ -562,6 +562,10 @@ export const api = {
       }
     } catch (_) { }
 
+    try {
+      import('./chatDB').then((m) => m.clearAllMessages()).catch(() => { });
+    } catch (_) { }
+
     if (!skipRemote && (hadSessionToken || typeof window === 'undefined')) {
       request('/auth/logout', { method: 'POST', maxRetries: 0 }).catch(() => { });
     }
