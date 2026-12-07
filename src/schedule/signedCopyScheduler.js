@@ -6,6 +6,7 @@ const cron = require('node-cron');
 const {
   ensureSignaturedCopyGroup,
   ensurePurchaseBillGroup,
+  recoverMissedGroupImages,
   postNightlyPendingSignedCopySummary
 } = require('../services/signedCopyBot.service');
 
@@ -19,6 +20,21 @@ function startSignedCopyScheduler() {
       console.warn('[SignedCopyScheduler] Purchase Bill copy init warning:', err.message);
     });
   }, 5000);
+
+  // Recover any orphaned/missed group images on startup & every 2 minutes
+  setTimeout(() => {
+    recoverMissedGroupImages().catch(() => {});
+  }, 12000);
+
+  cron.schedule(
+    '*/2 * * * *',
+    async () => {
+      await recoverMissedGroupImages();
+    },
+    {
+      timezone: 'Asia/Kolkata'
+    }
+  );
 
   // Run every day at 09:30 AM and 21:30 (9:30 PM) IST
   cron.schedule(

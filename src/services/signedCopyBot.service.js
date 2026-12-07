@@ -11,7 +11,14 @@ const BillingPurchase = require('../db/models/billingPurchase.model');
 const PrintConfig = require('../db/models/printConfig.model');
 const { ChatRoom, ChatMessage, user: User } = require('../db/models');
 const { dispatchChatMessage } = require('../controllers/chatController');
+const { getRedisClient } = require('../db/redisClient');
 const logger = require('../config/logger');
+
+// Prevent libvips / sharp from retaining hundreds of MB across batched uploads on 4 GB instances
+try {
+  sharp.cache(false);
+  sharp.concurrency(1);
+} catch (_) {}
 
 const execFileAsync = promisify(execFile);
 
@@ -21,6 +28,54 @@ const DEFAULT_OWNER_EMAIL = 'harshitsidapara2468@gmail.com';
 const DEFAULT_OWNER_ID = '6a3117fd0c36d0a94603e8fe';
 
 const BOT_NAMES = new Set(['Signatured Copy Bot', 'Purchase Bill Bot']);
+const OCR_QUEUE_CONCURRENCY = 1;
+const OCR_MSG_LOCK_TTL_SEC = 180;
+const _ocrTaskQueue = [];
+const _inFlightMessageIds = new Set();
+let _activeOcrWorkers = 0;
+
+function drainOcrQueue() {
+  while (_activeOcrWorkers < OCR_QUEUE_CONCURRENCY && _ocrTaskQueue.length > 0) {
+    const task = _ocrTaskQueue.shift();
+    _activeOcrWorkers++;
+    Promise.resolve()
+      .then(() => task())
+      .catch((err) => {
+        logger.error('[SignedCopyBot] Queue task error:', err);
+      })
+      .finally(() => {
+        _activeOcrWorkers = Math.max(0, _activeOcrWorkers - 1);
+        setImmediate(drainOcrQueue);
+      });
+  }
+}
+
+async function acquireMessageOcrLock(messageId) {
+  const msgKey = String(messageId || '').trim();
+  if (!msgKey) return true;
+  try {
+    const redis = typeof getRedisClient === 'function' ? getRedisClient() : null;
+    if (redis && (redis.status === 'ready' || typeof redis.set === 'function')) {
+      const res = await redis.set(`signedcopy:msg:${msgKey}`, String(process.pid), 'EX', OCR_MSG_LOCK_TTL_SEC, 'NX');
+      return res === 'OK';
+    }
+  } catch (_) {}
+  return true;
+}
+
+async function hasExistingBotReply(roomId, messageId) {
+  if (!roomId || !messageId) return false;
+  try {
+    const existing = await ChatMessage.exists({
+      roomId,
+      replyTo: messageId,
+      senderName: { $in: Array.from(BOT_NAMES) }
+    });
+    return Boolean(existing);
+  } catch (_) {
+    return false;
+  }
+}
 
 /**
  * Resolve the primary owner (Harshit) ObjectId for group creation & bot messages.
@@ -1123,6 +1178,7 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
 
 /**
  * Dispatcher for incoming chat messages in "Signatured Copy" or "Purchase Bill copy".
+ * Serializes OCR work via bounded in-worker FIFO queue so large multi-image batches never exhaust RAM or trigger PM2 restarts.
  */
 async function processGroupImageMessage({ room, message, user, io }) {
   try {
@@ -1143,13 +1199,119 @@ async function processGroupImageMessage({ room, message, user, io }) {
     const isImage = fileType === 'image' || mimeType.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(attachmentUrl);
     if (!isImage && !isPdf) return;
 
-    if (isPurchaseGroup) {
-      await handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, isImage, attachment, user, io });
-    } else {
-      await handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf, isImage, attachment, user, io });
+    const msgIdStr = message._id ? String(message._id) : '';
+    if (msgIdStr && _inFlightMessageIds.has(msgIdStr)) return;
+
+    if (msgIdStr) {
+      const alreadyReplied = await hasExistingBotReply(room._id, message._id);
+      if (alreadyReplied) return;
+
+      const gotLock = await acquireMessageOcrLock(msgIdStr);
+      if (!gotLock) return;
+
+      _inFlightMessageIds.add(msgIdStr);
     }
+
+    return await new Promise((resolve) => {
+      _ocrTaskQueue.push(async () => {
+        try {
+          if (msgIdStr && (await hasExistingBotReply(room._id, message._id))) {
+            return;
+          }
+          if (isPurchaseGroup) {
+            await handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, isImage, attachment, user, io });
+          } else {
+            await handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf, isImage, attachment, user, io });
+          }
+        } catch (err) {
+          logger.error('[SignedCopyBot] Queued OCR task failed:', err);
+          if (msgIdStr && !(await hasExistingBotReply(room._id, message._id))) {
+            const postFn = isPurchaseGroup ? postToPurchaseBillGroup : postToSignaturedCopyGroup;
+            await postFn({
+              content: `⚠️ Could not process **${attachment.fileName || 'file'}** automatically (${err.message || 'OCR error'}). Please try re-uploading this image.`,
+              replyTo: message._id,
+              io
+            }).catch(() => {});
+          }
+        } finally {
+          if (msgIdStr) _inFlightMessageIds.delete(msgIdStr);
+          resolve();
+        }
+      });
+      drainOcrQueue();
+    });
   } catch (err) {
     logger.error('[SignedCopyBot] processGroupImageMessage error:', err);
+  }
+}
+
+/**
+ * Recover recent image/PDF messages in Signed Copy / Purchase Bill groups that never received a bot reply
+ * (e.g., after a PM2 restart/deploy mid-batch). Idempotent across workers via Redis lock + DB replyTo check.
+ */
+async function recoverMissedGroupImages({ lookbackHours = 24, minAgeMs = 150000, maxPerRun = 30, io = null } = {}) {
+  try {
+    const rooms = await ChatRoom.find({
+      name: { $in: [SIGNATURED_COPY_GROUP_NAME, PURCHASE_BILL_GROUP_NAME] },
+      type: 'group',
+      isArchived: { $ne: true }
+    }).lean();
+
+    if (!rooms || rooms.length === 0) return { scanned: 0, queued: 0 };
+
+    const since = new Date(Date.now() - lookbackHours * 60 * 60 * 1000);
+    const before = new Date(Date.now() - minAgeMs);
+    const botNamesArr = Array.from(BOT_NAMES);
+    let totalScanned = 0;
+    let totalQueued = 0;
+
+    for (const room of rooms) {
+      const candidates = await ChatMessage.find({
+        roomId: room._id,
+        createdAt: { $gte: since, $lte: before },
+        senderName: { $nin: botNamesArr },
+        $or: [
+          { 'attachment.fileUrl': { $exists: true, $ne: '' } },
+          { 'attachment.url': { $exists: true, $ne: '' } }
+        ]
+      })
+        .sort({ createdAt: 1 })
+        .limit(maxPerRun * 2)
+        .lean();
+
+      if (!candidates.length) continue;
+      totalScanned += candidates.length;
+
+      const candidateIds = candidates.map((m) => m._id);
+      const replies = await ChatMessage.find({
+        roomId: room._id,
+        replyTo: { $in: candidateIds },
+        senderName: { $in: botNamesArr }
+      })
+        .select('replyTo')
+        .lean();
+
+      const repliedSet = new Set(replies.map((r) => String(r.replyTo)));
+      const missed = candidates.filter((m) => !repliedSet.has(String(m._id))).slice(0, maxPerRun - totalQueued);
+
+      for (const msg of missed) {
+        totalQueued++;
+        logger.info(`[SignedCopyBot] Recovering missed group image msg=${msg._id} (seq=${msg.roomSeq}, room=${room.name})`);
+        // Enqueue without awaiting completion of the whole queue so recovery fills worker queue smoothly
+        processGroupImageMessage({
+          room,
+          message: msg,
+          user: { _id: msg.senderId, id: msg.senderId, name: msg.senderName },
+          io: io || global.io
+        }).catch(() => {});
+      }
+      if (totalQueued >= maxPerRun) break;
+    }
+
+    return { scanned: totalScanned, queued: totalQueued };
+  } catch (err) {
+    logger.warn('[SignedCopyBot] recoverMissedGroupImages warning:', err.message);
+    return { scanned: 0, queued: 0, error: err.message };
   }
 }
 
@@ -1304,6 +1466,7 @@ module.exports = {
   findMatchingDocument,
   findMatchingPurchase,
   processGroupImageMessage,
+  recoverMissedGroupImages,
   notifySignedCopyRejection,
   postNightlyPendingSignedCopySummary
 };
