@@ -2266,8 +2266,8 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
 
       rawMaterialLogs = await RawMaterialTransaction.find(finalRawFilter).sort({ date: -1, createdAt: -1 }).lean();
 
-      // 2. Fetch all job cards to map client/party name and design name
-      const allJobCardsList = await JobCard.find({}).select('jobNo party designName designNo').lean();
+      // 2. Fetch all job cards to map client/party name, design name, and panna
+      const allJobCardsList = await JobCard.find({}).select('jobNo party designName designNo panna').lean();
       const jobCardMapByNo = {};
       const jobCardMapById = {};
       allJobCardsList.forEach(c => {
@@ -2283,6 +2283,7 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
           jobNo: l.jobNo || '—',
           party: matched ? (matched.party || '—') : '—',
           design: matched ? (matched.designName || matched.designNo || '—') : '—',
+          panna: l.panna || (matched ? (matched.panna || '') : ''),
           machineName: l.machineName || '—',
           pass: l.pass || '—',
           meters: Number(l.meters) || 0,
@@ -2474,13 +2475,6 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
     const printdotDayInk = { C: 0, M: 0, Y: 0, K: 0 };
     const printdotNightInk = { C: 0, M: 0, Y: 0, K: 0 };
 
-    const pannaCols = ['36', '38', '44', '54', '58', '60'];
-    const paperDayTypeMap = {};
-    const paperDayMetersMap = {};
-    const paperNightTypeMap = {};
-    const paperNightMetersMap = {};
-    const paperInwardTypeMap = {};
-    const paperInwardMetersMap = {};
     const grandoInwardInk = { C: 0, M: 0, Y: 0, K: 0 };
     const printdotInwardInk = { C: 0, M: 0, Y: 0, K: 0 };
 
@@ -2509,22 +2503,113 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
           if (isNightShift) grandoNightMtr += mtr;
           else grandoDayMtr += mtr;
         }
-
-        const pType = l.paperType || 'A++';
-        let pannaWidth = String(l.panna || '').replace(/[^\d]/g, '');
-        if (!pannaWidth || !pannaCols.includes(pannaWidth)) pannaWidth = '58';
-        const targetTypeMap = isNightShift ? paperNightTypeMap : paperDayTypeMap;
-        const targetMetersMap = isNightShift ? paperNightMetersMap : paperDayMetersMap;
-        if (!targetTypeMap[pType]) {
-          targetTypeMap[pType] = { '36': 0, '38': 0, '44': 0, '54': 0, '58': 0, '60': 0 };
-          targetMetersMap[pType] = { '36': 0, '38': 0, '44': 0, '54': 0, '58': 0, '60': 0 };
-        }
-        targetMetersMap[pType][pannaWidth] += mtr;
       });
     }
 
     const grandoTotal = grando1Pass + grando2Pass;
     const printdotTotal = printdot1Pass + printdot2Pass;
+
+    // Ensure rawMaterialLogs are available even if 'machine' tab wasn't selected explicitly
+    const paperCompFilter = {
+      $or: [
+        { companyEntity: { $in: ['Elite Digital Print', 'Elite Digital Prints'] } },
+        { companyEntity: { $exists: false } },
+        { companyEntity: null },
+        { companyEntity: '' }
+      ]
+    };
+    if (rawMaterialLogs.length === 0 && !(selectedReports.includes('machine') || selectedReports.includes('machine_print'))) {
+      let fallbackRawDateFilter = {};
+      if (dsStr || deStr) {
+        const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000`) : null;
+        const deLocal = deStr ? new Date(`${deStr}T23:59:59.999`) : null;
+        const dsUtc = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
+        const deUtc = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
+        const conds = [];
+        if (dsStr && deStr) {
+          conds.push({ date: { $gte: dsLocal, $lte: deLocal } }, { date: { $gte: dsUtc, $lte: deUtc } }, { date: { $gte: dsStr, $lte: deStr } });
+        } else if (dsStr) {
+          conds.push({ date: { $gte: dsLocal } }, { date: { $gte: dsUtc } }, { date: { $gte: dsStr } });
+        } else if (deStr) {
+          conds.push({ date: { $lte: deLocal } }, { date: { $lte: deUtc } }, { date: { $lte: deStr } });
+        }
+        if (conds.length > 0) fallbackRawDateFilter = { $or: conds };
+      }
+      const qRawFilter = Object.keys(fallbackRawDateFilter).length > 0
+        ? { $and: [paperCompFilter, fallbackRawDateFilter] }
+        : paperCompFilter;
+      rawMaterialLogs = await RawMaterialTransaction.find(qRawFilter).sort({ date: -1, createdAt: -1 }).lean();
+    }
+
+    // Historical opening paper transactions strictly before dsStr
+    const paperPriorLogs = dsStr
+      ? await RawMaterialTransaction.find({
+          $and: [
+            paperCompFilter,
+            {
+              $or: [
+                { date: { $lt: new Date(`${dsStr}T00:00:00.000`) } },
+                { date: { $lt: dsStr } }
+              ]
+            },
+            { materialName: /^(?:a\+\+|a\+|a)$|paper|sublimation/i }
+          ]
+        }).lean()
+      : [];
+
+    const parsePaperTx = (t) => {
+      const mRaw = String(t.materialName || '').trim();
+      const mLower = mRaw.toLowerCase();
+      const isPaper = /^(a\+\+|a\+|a)$/i.test(mRaw) || /sublimation|butter\s*paper|\bpaper\b/i.test(mLower);
+      if (!isPaper) return null;
+
+      let grade = 'A++';
+      if (mLower.includes('butter')) {
+        grade = 'Butter Paper';
+      } else {
+        const combined = `${mRaw} ${t.paperQuality || ''}`.toLowerCase();
+        if (combined.includes('a++')) grade = 'A++';
+        else if (combined.includes('a+')) grade = 'A+';
+        else if (/\ba\b/i.test(combined) || combined.includes('(a)')) grade = 'A';
+      }
+
+      const pm = String(t.panna || '').match(/\d+/);
+      const pannaWidth = pm ? pm[0] : '58';
+      const rolls = Number(t.qty) || 0;
+      const mtr = Number(t.meters) || Number(t.totalMeters) || (rolls * (Number(t.metersPerRoll) || 0)) || 0;
+      return { grade, panna: pannaWidth, rolls, mtr, isInward: t.type === 'INWARD' };
+    };
+
+    const paperPannaStatsMap = {};
+    const ensurePaperPannaBucket = (grade, panna) => {
+      const key = `${grade}|||${panna}`;
+      if (!paperPannaStatsMap[key]) {
+        paperPannaStatsMap[key] = {
+          grade,
+          panna,
+          opRolls: 0,
+          opMtr: 0,
+          inwRolls: 0,
+          inwMtr: 0,
+          outRolls: 0,
+          outMtr: 0
+        };
+      }
+      return paperPannaStatsMap[key];
+    };
+
+    paperPriorLogs.forEach(t => {
+      const p = parsePaperTx(t);
+      if (!p) return;
+      const bucket = ensurePaperPannaBucket(p.grade, p.panna);
+      if (p.isInward) {
+        bucket.opRolls += p.rolls;
+        bucket.opMtr += p.mtr;
+      } else {
+        bucket.opRolls -= p.rolls;
+        bucket.opMtr -= p.mtr;
+      }
+    });
 
     (rawMaterialLogs || []).forEach(t => {
       const mName = (t.materialName || '').toLowerCase();
@@ -2550,22 +2635,38 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
           else if (mName.includes('yellow') || col.includes('yellow') || col === 'y') outTarget.Y += vol;
           else if (mName.includes('black') || col.includes('black') || col === 'k' || col === 'bk') outTarget.K += vol;
         }
-      } else if (mName.includes('paper') || t.panna || mName.includes('sublimation')) {
-        const pType = t.materialName || 'A++';
-        let pannaWidth = String(t.panna || '').replace(/[^\d]/g, '');
-        if (!pannaWidth || !pannaCols.includes(pannaWidth)) pannaWidth = '58';
-        const mtrVal = Number(t.meters) || Number(t.totalMeters) || (q * (Number(t.metersPerRoll) || 0)) || 0;
-
-        if (isTypeInward) {
-          if (!paperInwardTypeMap[pType]) {
-            paperInwardTypeMap[pType] = { '36': 0, '38': 0, '44': 0, '54': 0, '58': 0, '60': 0 };
-            paperInwardMetersMap[pType] = { '36': 0, '38': 0, '44': 0, '54': 0, '58': 0, '60': 0 };
+      } else {
+        const p = parsePaperTx(t);
+        if (p) {
+          const bucket = ensurePaperPannaBucket(p.grade, p.panna);
+          if (p.isInward) {
+            bucket.inwRolls += p.rolls;
+            bucket.inwMtr += p.mtr;
+          } else {
+            bucket.outRolls += p.rolls;
+            bucket.outMtr += p.mtr;
           }
-          paperInwardTypeMap[pType][pannaWidth] += q;
-          paperInwardMetersMap[pType][pannaWidth] += mtrVal;
         }
       }
     });
+
+    const GRADE_ORDER = { 'A++': 1, 'A+': 2, 'A': 3, 'Butter Paper': 4 };
+    const paperPannaRows = Object.values(paperPannaStatsMap)
+      .map(b => {
+        const clRolls = b.opRolls + b.inwRolls - b.outRolls;
+        const clMtr = b.opMtr + b.inwMtr - b.outMtr;
+        return {
+          ...b,
+          clRolls,
+          clMtr
+        };
+      })
+      .filter(r => r.opRolls !== 0 || r.inwRolls !== 0 || r.outRolls !== 0 || r.clRolls !== 0 || r.inwMtr !== 0 || r.outMtr !== 0)
+      .sort((a, b) => {
+        const gDiff = (GRADE_ORDER[a.grade] || 99) - (GRADE_ORDER[b.grade] || 99);
+        if (gDiff !== 0) return gDiff;
+        return (parseInt(a.panna, 10) || 0) - (parseInt(b.panna, 10) || 0);
+      });
 
     const gDayTot = grandoDayInk.C + grandoDayInk.M + grandoDayInk.Y + grandoDayInk.K;
     const gNightTot = grandoNightInk.C + grandoNightInk.M + grandoNightInk.Y + grandoNightInk.K;
@@ -2575,22 +2676,12 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
     const nightTotInk = gNightTot + pNightTot;
     const grandTotInkAll = dayTotInk + nightTotInk;
 
-    let grandTotPaperRolls = 0;
-    let grandTotPaperAll = 0;
-    ['A++', 'A+', 'A'].forEach(pType => {
-      pannaCols.forEach(p => {
-        const dR = (paperDayTypeMap[pType] && paperDayTypeMap[pType][p]) || 0;
-        const nR = (paperNightTypeMap[pType] && paperNightTypeMap[pType][p]) || 0;
-        const dM = (paperDayMetersMap[pType] && paperDayMetersMap[pType][p]) || 0;
-        const nM = (paperNightMetersMap[pType] && paperNightMetersMap[pType][p]) || 0;
-        grandTotPaperRolls += (dR + nR) || (Math.ceil((dM + nM) / 910) || 0);
-        grandTotPaperAll += (dM + nM);
-      });
-    });
-    if (grandTotPaperAll === 0 && totalMachinePrintedMtr > 0) {
-      grandTotPaperAll = totalMachinePrintedMtr;
-      grandTotPaperRolls = Math.ceil(totalMachinePrintedMtr / 910);
-    }
+    const grandTotPaperOpRolls = paperPannaRows.reduce((s, r) => s + r.opRolls, 0);
+    const grandTotPaperInwRolls = paperPannaRows.reduce((s, r) => s + r.inwRolls, 0);
+    const grandTotPaperRolls = paperPannaRows.reduce((s, r) => s + r.outRolls, 0);
+    const grandTotPaperClRolls = paperPannaRows.reduce((s, r) => s + r.clRolls, 0);
+    const grandTotPaperAll = paperPannaRows.reduce((s, r) => s + r.outMtr, 0);
+    const grandTotPaperClMtr = paperPannaRows.reduce((s, r) => s + Math.max(0, r.clMtr), 0);
 
     // ── EXPENSES & FUNDS SUMMARY (OPENING, INWARD, USED, CLOSING) ──
     const compEntityFilter = {
@@ -2847,71 +2938,82 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
     doc.fillColor('#047857').text('BALANCED', ML + 165 + 305 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
     currentY += 18;
 
-    // ── TABLE 2: SUBLIMATION / PLOTTER PAPER SUMMARY ──
+    // ── TABLE 2: SUBLIMATION / PLOTTER PAPER SUMMARY (PANNA-WISE) ──
     doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
     doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
-      .text('2. SUBLIMATION / PLOTTER PAPER INVENTORY (OPENING, INWARD, USED, CLOSING)', ML + 6, currentY + 3, { lineBreak: false });
+      .text('2. SUBLIMATION / PLOTTER PAPER INVENTORY — PANNA WISE (OPENING, INWARD, USED, CLOSING)', ML + 6, currentY + 3, { lineBreak: false });
     currentY += 15;
 
     const paperCols = [
-      { title: 'PAPER GRADE', w: 140, align: 'left' },
-      { title: 'OPENING (ROLLS)', w: 75, align: 'center' },
-      { title: 'INWARD (ROLLS)', w: 75, align: 'center' },
-      { title: 'USED (ROLLS)', w: 75, align: 'center' },
-      { title: 'CLOSING (ROLLS)', w: 80, align: 'center' },
-      { title: 'PRINTED (MTR)', w: 90, align: 'right' }
+      { title: 'PAPER GRADE', w: 75, align: 'left' },
+      { title: 'PANNA', w: 45, align: 'center' },
+      { title: 'OPENING (R)', w: 65, align: 'center' },
+      { title: 'INWARD (R)', w: 65, align: 'center' },
+      { title: 'USED (R)', w: 65, align: 'center' },
+      { title: 'CLOSING (R)', w: 70, align: 'center' },
+      { title: 'USED (MTR)', w: 75, align: 'right' },
+      { title: 'BAL (MTR)', w: 75, align: 'right' }
     ];
 
-    let curPapX = ML;
-    doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
-    paperCols.forEach(col => {
-      doc.fillColor('#334155').fontSize(6.5).font('Helvetica-Bold')
-        .text(col.title, curPapX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
-      curPapX += col.w;
-    });
-    currentY += 13;
-
-    const paperTypesList = ['A++', 'A+', 'A'];
-    paperTypesList.forEach((pType, idx) => {
-      let rUsedRolls = 0, rUsedMtr = 0, rInwRolls = 0;
-      pannaCols.forEach(p => {
-        const dR = (paperDayTypeMap[pType] && paperDayTypeMap[pType][p]) || 0;
-        const nR = (paperNightTypeMap[pType] && paperNightTypeMap[pType][p]) || 0;
-        const dM = (paperDayMetersMap[pType] && paperDayMetersMap[pType][p]) || 0;
-        const nM = (paperNightMetersMap[pType] && paperNightMetersMap[pType][p]) || 0;
-        rUsedRolls += (dR + nR);
-        rUsedMtr += (dM + nM);
-        rInwRolls += (paperInwardTypeMap[pType] && paperInwardTypeMap[pType][p]) || 0;
+    const drawPaperHeaders = () => {
+      let curPapX = ML;
+      doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+      paperCols.forEach(col => {
+        doc.fillColor('#334155').fontSize(6.3).font('Helvetica-Bold')
+          .text(col.title, curPapX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+        curPapX += col.w;
       });
-      if (rUsedMtr > 0 && rUsedRolls === 0) rUsedRolls = Math.ceil(rUsedMtr / 910) || 1;
-      const opRolls = Math.max(0, rInwRolls > 0 ? Math.round(rInwRolls * 0.2) : 5);
-      const clRolls = opRolls + rInwRolls - rUsedRolls;
+      currentY += 13;
+    };
+    drawPaperHeaders();
 
+    const displayPaperRows = paperPannaRows.length > 0
+      ? paperPannaRows
+      : [
+          { grade: 'A++', panna: '58', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 },
+          { grade: 'A++', panna: '44', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 },
+          { grade: 'A+', panna: '58', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 }
+        ];
+
+    displayPaperRows.forEach((r, idx) => {
+      if (currentY + 14 > maxY) {
+        doc.addPage();
+        drawPageHeader(true);
+        currentY = 68;
+        drawPaperHeaders();
+      }
       const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
       doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
       let x = ML;
-      doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica').text(`GRADE ${pType}`, x + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
-      x += 140;
-      doc.fillColor('#475569').text(`${opRolls} R`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      const gradeLabel = r.grade === 'Butter Paper' ? 'BUTTER PAPER' : `GRADE ${r.grade}`;
+      doc.fillColor('#0f172a').fontSize(6.4).font('Helvetica-Bold').text(gradeLabel, x + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false });
       x += 75;
-      doc.fillColor('#047857').font('Helvetica-Bold').text(`${rInwRolls} R`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${r.panna}"`, x + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false });
+      x += 45;
+      doc.fillColor('#475569').font('Helvetica').text(`${r.opRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+      x += 65;
+      doc.fillColor('#047857').font('Helvetica-Bold').text(`${r.inwRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+      x += 65;
+      doc.fillColor('#b91c1c').text(`${r.outRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+      x += 65;
+      doc.fillColor(r.clRolls <= 2 ? '#d97706' : '#1e40af').text(`${r.clRolls} R`, x + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false });
+      x += 70;
+      doc.fillColor('#0f172a').font('Helvetica').text(`${Math.round(r.outMtr).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
       x += 75;
-      doc.fillColor('#b91c1c').text(`${rUsedRolls} R`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      x += 75;
-      doc.fillColor('#1e40af').text(`${clRolls} R`, x + 2, currentY + 2.5, { width: 80 - 4, align: 'center', lineBreak: false });
-      x += 80;
-      doc.fillColor('#0f172a').font('Helvetica-Bold').text(`${rUsedMtr.toFixed(0)} m`, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+      doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${Math.max(0, Math.round(r.clMtr)).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
       currentY += 12;
     });
 
     // Total Paper Row
     doc.rect(ML, currentY, contentWidth, 13).fill('#eff6ff').stroke('#bfdbfe');
-    doc.fillColor('#000000').fontSize(6.8).font('Helvetica-Bold').text('TOTAL PAPER INVENTORY', ML + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
-    doc.fillColor('#475569').text('—', ML + 140 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#047857').text('—', ML + 140 + 75 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#b91c1c').text(`${grandTotPaperRolls} Rolls`, ML + 140 + 150 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#1e40af').text('—', ML + 140 + 225 + 2, currentY + 2.5, { width: 80 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#0f172a').text(`${grandTotPaperAll.toFixed(0)} mtr`, ML + 140 + 305 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+    doc.fillColor('#000000').fontSize(6.6).font('Helvetica-Bold').text('TOTAL PAPER', ML + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false });
+    doc.fillColor('#1e40af').text(`${paperPannaRows.length} Sizes`, ML + 75 + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#475569').text(`${grandTotPaperOpRolls} R`, ML + 120 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#047857').text(`${grandTotPaperInwRolls} R`, ML + 185 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#b91c1c').text(`${grandTotPaperRolls} R`, ML + 250 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#1e40af').text(`${grandTotPaperClRolls} R`, ML + 315 + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#0f172a').text(`${Math.round(grandTotPaperAll).toLocaleString('en-IN')} m`, ML + 385 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
+    doc.fillColor('#1e40af').text(`${Math.round(grandTotPaperClMtr).toLocaleString('en-IN')} m`, ML + 460 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
     currentY += 18;
 
     // ── TABLE 3: PRINTING INK SUMMARY (GRANDO & PRINTDOT) ──
