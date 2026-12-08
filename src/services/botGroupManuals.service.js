@@ -45,7 +45,7 @@ const BOT_GROUP_MANUALS = [
       '• `my` / `my pending` → view only your own pending samples',
       '• `info SM-27` (or reply `info`) → view uploader, stage timestamps, fabric, party & proofs',
       '• `pending` / `followup` → full team digest *(Urgent items pinned at top)*',
-      '• `scorecard` / `weekly` → 7-day scorecard per Designer & CM *(auto-posted Sat 9 PM IST)*',
+      '• `scorecard week` / `scorecard month` / `scorecard current week` / `scorecard current month` → Designer & CM performance scorecards *(7-day auto-posted Sat 9 PM IST)*',
       '• Auto follow-ups: Mon–Sat every 3 hours (9 AM to 9 PM IST) · `help` / `manual` for this guide',
     ].join('\n'),
   },

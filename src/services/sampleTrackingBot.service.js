@@ -1338,10 +1338,117 @@ async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler
 }
 
 /**
- * Weekly Scorecard posted Saturday 9:00 PM IST (or via manual "scorecard" / "weekly" command).
- * Reports New Samples Assigned, Approved This Week, Avg Turnaround Time, and Overdue Count per Designer & CM.
+ * Resolve IST (+05:30) calendar window & display label for Scorecard reports.
+ * Supports: 'last_week', 'last_month', 'current_week', 'current_month', 'last_7_days'.
  */
-async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler', replyTo = null } = {}) {
+function getScorecardWindow(period = 'current_week', nowInput = new Date()) {
+  const IST_OFFSET_MS = 330 * 60 * 1000;
+  const now = new Date(nowInput);
+  const istNow = new Date(now.getTime() + IST_OFFSET_MS);
+  const y = istNow.getUTCFullYear();
+  const m = istNow.getUTCMonth();
+  const d = istNow.getUTCDate();
+  const day = istNow.getUTCDay(); // 0=Sun, 1=Mon...
+
+  const istToUtc = (yr, mo, dy, hr = 0, mn = 0, sc = 0, ms = 0) =>
+    new Date(Date.UTC(yr, mo, dy, hr, mn, sc, ms) - IST_OFFSET_MS);
+
+  const fmtDay = (dt) =>
+    dt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
+  const fmtMonthYear = (dt) =>
+    dt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', year: 'numeric' });
+
+  const mondayOffset = day === 0 ? -6 : 1 - day;
+
+  if (period === 'last_week') {
+    const start = istToUtc(y, m, d + mondayOffset - 7, 0, 0, 0, 0);
+    const end = istToUtc(y, m, d + mondayOffset - 1, 23, 59, 59, 999);
+    return {
+      period,
+      start,
+      end,
+      title: `Last Completed Week (${fmtDay(start)} – ${fmtDay(end)})`,
+      emptyText: 'last completed week',
+    };
+  }
+
+  if (period === 'last_month') {
+    const start = istToUtc(y, m - 1, 1, 0, 0, 0, 0);
+    const end = istToUtc(y, m, 0, 23, 59, 59, 999);
+    return {
+      period,
+      start,
+      end,
+      title: `Last Completed Month (${fmtMonthYear(start)}: ${fmtDay(start)} – ${fmtDay(end)})`,
+      emptyText: 'last completed month',
+    };
+  }
+
+  if (period === 'current_month') {
+    const start = istToUtc(y, m, 1, 0, 0, 0, 0);
+    const end = now;
+    return {
+      period,
+      start,
+      end,
+      title: `Current Month (${fmtMonthYear(start)}: ${fmtDay(start)} – ${fmtDay(end)})`,
+      emptyText: 'current month',
+    };
+  }
+
+  if (period === 'last_7_days') {
+    const start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const end = now;
+    return {
+      period,
+      start,
+      end,
+      title: `Last 7 Days (${fmtDay(start)} – ${fmtDay(end)})`,
+      emptyText: 'the last 7 days',
+    };
+  }
+
+  // Default: current_week (Monday 00:00 IST -> now)
+  const start = istToUtc(y, m, d + mondayOffset, 0, 0, 0, 0);
+  const end = now;
+  return {
+    period: 'current_week',
+    start,
+    end,
+    title: `Current Week (${fmtDay(start)} – ${fmtDay(end)})`,
+    emptyText: 'current week',
+  };
+}
+
+/**
+ * Parse manual scorecard command into one of the 4 calendar periods (or null if not a scorecard command).
+ */
+function parseScorecardCommand(rawText) {
+  const clean = String(rawText || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!clean) return null;
+
+  if (/^(?:scorecard\s+(?:current|this)\s+week|(?:current|this)\s+week\s+scorecard)$/i.test(clean)) {
+    return 'current_week';
+  }
+  if (/^(?:scorecard\s+(?:current|this)\s+month|(?:current|this)\s+month\s+scorecard)$/i.test(clean)) {
+    return 'current_month';
+  }
+  if (/^(?:scorecard\s+(?:last\s+)?week|(?:last\s+)?week\s+scorecard|weekly(?:\s*report)?)$/i.test(clean)) {
+    return 'last_week';
+  }
+  if (/^(?:scorecard\s+(?:last\s+)?month|(?:last\s+)?month(?:ly)?\s+scorecard|monthly\s+report)$/i.test(clean)) {
+    return 'last_month';
+  }
+  if (clean === 'scorecard') {
+    return 'current_week';
+  }
+  return null;
+}
+
+/**
+ * Scorecard posted Saturday 9:00 PM IST (or via manual scorecard commands).
+ */
+async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler', replyTo = null, period = null } = {}) {
   try {
     if (triggeredBy === 'scheduler') {
       const redis = typeof getRedisClient === 'function' ? getRedisClient() : null;
@@ -1352,10 +1459,25 @@ async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler',
       }
     }
 
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [recentTasks, openTasks, refData] = await Promise.all([
-      DesignerTask.find({ updatedAt: { $gte: sevenDaysAgo } }).lean(),
+    const effectivePeriod = period || (triggeredBy === 'scheduler' ? 'last_7_days' : 'current_week');
+    const win = getScorecardWindow(effectivePeriod);
+    const { start, end } = win;
+    const inRange = (dt) => {
+      if (!dt) return false;
+      const ms = new Date(dt).getTime();
+      return !isNaN(ms) && ms >= start.getTime() && ms <= end.getTime();
+    };
+
+    const [scopedTasks, openTasks, refData] = await Promise.all([
       DesignerTask.find({
+        $or: [
+          { createdAt: { $gte: start, $lte: end } },
+          { updatedAt: { $gte: start, $lte: end } },
+          { 'stageHistory.updatedAt': { $gte: start, $lte: end } },
+        ],
+      }).lean(),
+      DesignerTask.find({
+        createdAt: { $lte: end },
         status: { $nin: ['Approved', 'Cancelled'] },
         finalDesignStatus: { $nin: ['Approved', 'APPROVED SAMPLE', 'Reject', 'REJECT SAMPLE DROWNING', 'REJECT SAMPLE FOR C.M.'] },
       }).lean(),
@@ -1372,8 +1494,8 @@ async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler',
           name: label,
           role: roleLabel,
           userId: resolved.userDoc?._id ? String(resolved.userDoc._id) : null,
-          assigned7d: 0,
-          approved7d: 0,
+          assignedCount: 0,
+          approvedCount: 0,
           turnaroundHours: [],
           overdueOpen: 0,
         });
@@ -1381,34 +1503,42 @@ async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler',
       return statsByPerson.get(key);
     };
 
-    for (const t of recentTasks) {
+    let totalNew = 0;
+    let totalApproved = 0;
+
+    for (const t of scopedTasks) {
       const desList = Array.from(new Set([...(t.designers || []), ...(t.designerName ? t.designerName.split(',') : [])].map((s) => String(s || '').trim()).filter(Boolean)));
       const cmList = Array.from(new Set([...(t.colourMatches || []), ...(t.colourMatching ? t.colourMatching.split(',') : [])].map((s) => String(s || '').trim()).filter(Boolean)));
 
-      const isCreatedThisWeek = t.createdAt && new Date(t.createdAt) >= sevenDaysAgo;
+      const isCreatedInPeriod = inRange(t.createdAt);
       const approved = isTaskApproved(t);
       const approvalEntry = approved && Array.isArray(t.stageHistory)
         ? [...t.stageHistory].reverse().find((h) => String(h.stage || '').toLowerCase().includes('approv'))
         : null;
       const approvedAt = approvalEntry?.updatedAt ? new Date(approvalEntry.updatedAt) : (t.updatedAt ? new Date(t.updatedAt) : null);
-      const approvedThisWeek = approved && approvedAt && approvedAt >= sevenDaysAgo;
-      const tatHours = approvedThisWeek && t.createdAt
+      const approvedInPeriod = approved && inRange(approvedAt);
+      const tatHours = approvedInPeriod && t.createdAt
         ? Math.max(0.5, (approvedAt.getTime() - new Date(t.createdAt).getTime()) / (1000 * 60 * 60))
         : null;
 
+      if (isCreatedInPeriod) totalNew++;
+      if (approvedInPeriod) totalApproved++;
+
+      if (!isCreatedInPeriod && !approvedInPeriod) continue;
+
       for (const d of desList) {
         const row = touchPerson(d, 'Designer');
-        if (isCreatedThisWeek) row.assigned7d++;
-        if (approvedThisWeek) {
-          row.approved7d++;
+        if (isCreatedInPeriod) row.assignedCount++;
+        if (approvedInPeriod) {
+          row.approvedCount++;
           if (tatHours !== null) row.turnaroundHours.push(tatHours);
         }
       }
       for (const c of cmList) {
         const row = touchPerson(c, 'Colour Match');
-        if (isCreatedThisWeek) row.assigned7d++;
-        if (approvedThisWeek) {
-          row.approved7d++;
+        if (isCreatedInPeriod) row.assignedCount++;
+        if (approvedInPeriod) {
+          row.approvedCount++;
           if (tatHours !== null) row.turnaroundHours.push(tatHours);
         }
       }
@@ -1430,17 +1560,15 @@ async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler',
       }
     }
 
-    const entries = Array.from(statsByPerson.values()).sort((a, b) => (b.approved7d - a.approved7d) || (b.assigned7d - a.assigned7d));
-    const totalNew = recentTasks.filter((t) => t.createdAt && new Date(t.createdAt) >= sevenDaysAgo).length;
-    const totalApproved = recentTasks.filter((t) => isTaskApproved(t)).length;
+    const entries = Array.from(statsByPerson.values()).sort((a, b) => (b.approvedCount - a.approvedCount) || (b.assignedCount - a.assignedCount));
 
     const lines = [
-      `📊 **Weekly Sample Tracking Scorecard (Last 7 Days)**`,
+      `📊 **Sample Tracking Scorecard — ${win.title}**`,
       `• **New Samples:** ${totalNew} | **Approved to Catalogue:** ${totalApproved}`,
     ];
 
     if (entries.length === 0) {
-      lines.push(`\nNo designer or colour matcher activity recorded in the last 7 days.`);
+      lines.push(`\nNo designer or colour matcher activity recorded in ${win.emptyText}.`);
     } else {
       lines.push('');
       for (const e of entries) {
@@ -1450,10 +1578,12 @@ async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler',
         const tatLabel = avgHrs === null
           ? '—'
           : (avgHrs >= 24 ? `${(avgHrs / 24).toFixed(1)}d` : `${avgHrs.toFixed(1)}h`);
-        const overdueBadge = e.overdueOpen > 0 ? ` | 🔴 Overdue: ${e.overdueOpen}` : ' | ✅ 0 Overdue';
-        lines.push(`• **${e.name}** *(${e.role})* — Assigned: **${e.assigned7d}** | Approved: **${e.approved7d}** | Avg TAT: **${tatLabel}**${overdueBadge}`);
+        const overdueBadge = e.overdueOpen > 0 ? ` | 🔴 Overdue Now: ${e.overdueOpen}` : ' | ✅ 0 Overdue';
+        lines.push(`• **${e.name}** *(${e.role})* — Assigned: **${e.assignedCount}** | Approved: **${e.approvedCount}** | Avg TAT: **${tatLabel}**${overdueBadge}`);
       }
     }
+
+    lines.push(`\n_Commands: \`scorecard week\` · \`scorecard month\` · \`scorecard current week\` · \`scorecard current month\`_`);
 
     const mentionIds = entries.map((e) => e.userId).filter(Boolean);
     await postToSampleTrackingGroup({
@@ -1463,7 +1593,7 @@ async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler',
       io,
     });
 
-    return { sent: true, peopleCount: entries.length };
+    return { sent: true, period: win.period, peopleCount: entries.length, totalNew, totalApproved };
   } catch (err) {
     logger.error('[SampleTrackingBot] postWeeklySampleScorecard error:', err);
     return { sent: false, error: err.message };
@@ -1501,8 +1631,9 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
       await postSampleTrackingFollowups({ io, triggeredBy: 'personal_command', filterUser: user, replyTo: message._id });
       return;
     }
-    if (/^(?:scorecard|weekly(?:\s*report)?)$/i.test(usableText)) {
-      await postWeeklySampleScorecard({ io, triggeredBy: 'manual_command', replyTo: message._id });
+    const scorecardPeriod = parseScorecardCommand(usableText);
+    if (scorecardPeriod) {
+      await postWeeklySampleScorecard({ io, triggeredBy: 'manual_command', replyTo: message._id, period: scorecardPeriod });
       return;
     }
     if (/^(?:follow\s*-?\s*up|pending|status|summary|digest)$/i.test(usableText)) {
@@ -1798,6 +1929,8 @@ module.exports = {
   parseSampleDesignDetails,
   parseTargetDueDate,
   parseStageIntent,
+  getScorecardWindow,
+  parseScorecardCommand,
   processSampleTrackingMessage,
   recoverMissedSampleMessages,
   postSampleTrackingFollowups,
