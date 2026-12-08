@@ -157,11 +157,11 @@ const fabricChallanSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
-    // Signed physical copy upload & verification (max 2 images in R2)
+    // Signed physical copy upload & verification (up to 6 images in R2)
     signedCopy: {
       images: {
         type: [{ type: String }],
-        validate: [arr => !arr || arr.length <= 2, 'Maximum 2 images allowed for signed copy'],
+        validate: [arr => !arr || arr.length <= 6, 'Maximum 6 images allowed for signed copy'],
         default: []
       },
       status: {

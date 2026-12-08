@@ -9,6 +9,7 @@ const {
   ensureSampleTrackingGroup,
   recoverMissedSampleMessages,
   postSampleTrackingFollowups,
+  postWeeklySampleScorecard,
 } = require('../services/sampleTrackingBot.service');
 
 function startSampleTrackingScheduler() {
@@ -44,7 +45,18 @@ function startSampleTrackingScheduler() {
     }
   );
 
-  console.log('[Scheduler] Sample Tracking Bot follow-ups registered (Mon-Sat 09:00-21:00 every 3h, Asia/Kolkata).');
+  // Saturday 9:05 PM IST Weekly Scorecard per Designer & Colour Matcher
+  cron.schedule(
+    '5 21 * * 6',
+    async () => {
+      await postWeeklySampleScorecard({ triggeredBy: 'scheduler' });
+    },
+    {
+      timezone: 'Asia/Kolkata',
+    }
+  );
+
+  console.log('[Scheduler] Sample Tracking Bot follow-ups (Mon-Sat 09:00-21:00 every 3h) & Sat 21:05 Weekly Scorecard registered (Asia/Kolkata).');
 }
 
 module.exports = {

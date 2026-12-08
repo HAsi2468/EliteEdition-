@@ -123,11 +123,11 @@ const billingPurchaseSchema = new mongoose.Schema(
     notes: { type: String, default: '' },
     terms: { type: String, default: '' },
 
-    // Soft copy (photo or PDF) upload & Admin approval (max 2 files in R2)
+    // Soft copy (photo or PDF) upload & Admin approval (up to 6 files in R2)
     signedCopy: {
       images: {
         type: [{ type: String }],
-        validate: [arr => !arr || arr.length <= 2, 'Maximum 2 files allowed for soft copy'],
+        validate: [arr => !arr || arr.length <= 6, 'Maximum 6 files allowed for soft copy'],
         default: []
       },
       status: {

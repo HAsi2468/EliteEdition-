@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const db = require('../db/models');
 const { ChatRoom, ChatMessage, PrintConfig, DesignerTask, user: User } = db;
+const Design = require('../db/models/design.model');
 const { dispatchChatMessage } = require('../controllers/chatController');
 const { getRedisClient } = require('../db/redisClient');
 const { isTaskApproved, syncApprovedTaskToCatalog } = require('./designerCatalogSync.service');
@@ -68,7 +69,7 @@ async function resolveOwnerUser() {
 }
 
 /**
- * Ensure the "Sample Tracking" group exists (with only the owner initially until owner adds testers/team).
+ * Ensure the "Sample Tracking" group exists.
  */
 async function ensureSampleTrackingGroup() {
   let room = await ChatRoom.findOne({
@@ -86,7 +87,7 @@ async function ensureSampleTrackingGroup() {
       members: [owner._id],
       admins: [owner._id],
       createdBy: owner._id,
-      description: 'Upload sample designs (Designer, CM, Fabric, Party), track stages, & automatic Mon-Sat 3h follow-ups.',
+      description: '📌 Sample Tracking Bot: Drop sample photo(s) with Designer, CM & Fabric. Commands: my, pending, info SM-XX, scorecard, urgent, due: friday.',
       lastSeq: 0,
       unreadBy: [],
     });
@@ -96,7 +97,7 @@ async function ensureSampleTrackingGroup() {
 }
 
 /**
- * Load PrintConfig master lists and active users (30s short memory cache).
+ * Load PrintConfig master lists, users, and customers (30s short memory cache).
  */
 async function getReferenceMetadata() {
   if (_cachedConfigUsers && Date.now() - _cachedConfigUsersAt < 30000) {
@@ -104,8 +105,8 @@ async function getReferenceMetadata() {
   }
   const [cfg, users, customers] = await Promise.all([
     PrintConfig.findOne().lean().catch(() => null),
-    User.find({ status: { $ne: 'Inactive' } }).select('_id name username designerName role').lean().catch(() => []),
-    db.BillingCustomer ? db.BillingCustomer.find().select('businessName name').limit(200).lean().catch(() => []) : [],
+    User.find({ status: { $ne: 'Inactive' } }).select('_id name username designerName role department email').lean().catch(() => []),
+    db.BillingCustomer ? db.BillingCustomer.find().select('businessName name phone email companyEntity').limit(250).lean().catch(() => []) : [],
   ]);
 
   const designers = Array.isArray(cfg?.designers) && cfg.designers.length > 0
@@ -117,7 +118,7 @@ async function getReferenceMetadata() {
   const customerParties = (customers || []).map((c) => c.businessName || c.name).filter(Boolean);
   const parties = Array.from(new Set([...cfgParties, ...customerParties].map((p) => String(p).trim()).filter(Boolean)));
 
-  _cachedConfigUsers = { designers, fabrics, categories, parties, users };
+  _cachedConfigUsers = { designers, fabrics, categories, parties, users, customers };
   _cachedConfigUsersAt = Date.now();
   return _cachedConfigUsers;
 }
@@ -280,7 +281,76 @@ function findLongestMatch(haystack, candidates = []) {
 }
 
 /**
- * Parse Design Name, Designer, Colour Matching, Fabric, Party, Category & Notes from chat text.
+ * Parse natural due dates such as "due: friday", "due: 2 days", "due: tomorrow", "due: today", "due: 15-12-2026".
+ */
+function parseTargetDueDate(text) {
+  const raw = String(text || '');
+  const dueMatch = raw.match(/(?:due(?:\s*(?:date|on|by))?|deadline)\s*[:=-]?\s*([A-Za-z0-9\-\/\s]{2,25}?)(?=[,\n|;/]|$|\s+(?:urgent|priority|fabric|party|designer|cm)\b)/i)
+    || raw.match(/\bby\s+(today|tomorrow|tmrw|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i);
+  if (!dueMatch) return null;
+
+  const token = dueMatch[1].trim().toLowerCase();
+  const now = new Date();
+  const makeEod = (d) => {
+    const res = new Date(d);
+    res.setHours(20, 0, 0, 0);
+    return res;
+  };
+
+  if (token === 'today') return makeEod(now);
+  if (token === 'tomorrow' || token === 'tmrw') {
+    const d = new Date(now);
+    d.setDate(d.getDate() + 1);
+    return makeEod(d);
+  }
+
+  const daysMatch = token.match(/^(?:in\s+)?(\d+)\s*(?:d|day|days)$/i);
+  if (daysMatch) {
+    const n = parseInt(daysMatch[1], 10);
+    if (!isNaN(n) && n >= 0 && n <= 90) {
+      const d = new Date(now);
+      d.setDate(d.getDate() + n);
+      return makeEod(d);
+    }
+  }
+
+  const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const wdIdx = weekdays.findIndex((w) => token === w || token.slice(0, 3) === w.slice(0, 3));
+  if (wdIdx !== -1 && token.length >= 3) {
+    const d = new Date(now);
+    let offset = (wdIdx - d.getDay() + 7) % 7;
+    if (offset === 0) offset = 7;
+    d.setDate(d.getDate() + offset);
+    return makeEod(d);
+  }
+
+  const dmyMatch = token.match(/^(\d{1,2})[-\/](\d{1,2})(?:[-\/](\d{2,4}))?$/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    let year = dmyMatch[3] ? Number(dmyMatch[3]) : now.getFullYear();
+    if (year < 100) year += 2000;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return makeEod(new Date(year, month - 1, day));
+    }
+  }
+
+  return null;
+}
+
+function formatDueTag(dueDate) {
+  if (!dueDate) return '';
+  const dt = new Date(dueDate);
+  if (isNaN(dt.getTime())) return '';
+  const label = dt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', weekday: 'short' });
+  const diffMs = dt.getTime() - Date.now();
+  if (diffMs < 0) return `🔴 Overdue (Due ${label})`;
+  if (diffMs <= 24 * 60 * 60 * 1000) return `🟠 Due Soon (${label})`;
+  return `📅 Due ${label}`;
+}
+
+/**
+ * Parse Design Name, Designer, Colour Matching, Fabric, Party, Category, Priority, Due Date & Notes from chat text.
  */
 function parseSampleDesignDetails(rawText, refData) {
   const text = String(rawText || '').trim();
@@ -292,18 +362,22 @@ function parseSampleDesignDetails(rawText, refData) {
     party: '',
     category: '',
     priority: 'Medium',
+    targetDueDate: null,
+    forceCreate: false,
     notes: '',
   };
   if (!text) return res;
 
-  // 1. Design Number (explicit label or SM-XX / ED-XXX pattern)
+  if (/\b(?:force|reupload|duplicate\s*ok|overwrite)\b/i.test(text)) {
+    res.forceCreate = true;
+  }
+
   const explicitDesign = text.match(/(?:design(?:\s*(?:no|name))?|d\.?\s*no\.?)\s*[:=-]\s*([A-Za-z0-9_-]{2,30})/i);
   const codeDesign = text.match(/\b((?:SM|ED|EW|EF|YJ|PKD)-?\d{1,5})\b/i);
   if (explicitDesign) res.designName = explicitDesign[1].trim().toUpperCase();
   else if (codeDesign) res.designName = codeDesign[1].trim().toUpperCase();
 
-  // 2. Explicit key-value fields (stop before next delimiter OR next key label like Fabric:/CM:/Party:)
-  const NEXT_KEY_STOP = '(?=\\s+(?:design(?:\\s*(?:no|name))?|d\\.?\\s*no\\.?|designer|drow(?:ing)?|des|colour\\s*match(?:ing)?|color\\s*match(?:ing)?|cm|fabric|fab|cloth|party|client|customer|category|cat|note|notes|remark|remarks)\\s*[:=-]|[\n|,;/]|$)';
+  const NEXT_KEY_STOP = '(?=\\s+(?:design(?:\\s*(?:no|name))?|d\\.?\\s*no\\.?|designer|drow(?:ing)?|des|colour\\s*match(?:ing)?|color\\s*match(?:ing)?|cm|fabric|fab|cloth|party|client|customer|category|cat|due(?:\\s*(?:date|on|by))?|deadline|note|notes|remark|remarks)\\s*[:=-]|[\n|,;/]|$)';
   const desMatch = text.match(new RegExp(`(?:designer|drow(?:ing)?|des)\\s*[:=-]\\s*(.+?)${NEXT_KEY_STOP}`, 'i'));
   const cmMatch = text.match(new RegExp(`(?:colour\\s*match(?:ing)?|color\\s*match(?:ing)?|cm)\\s*[:=-]\\s*(.+?)${NEXT_KEY_STOP}`, 'i'));
   const fabMatch = text.match(new RegExp(`(?:fabric|fab|cloth)\\s*[:=-]\\s*(.+?)${NEXT_KEY_STOP}`, 'i'));
@@ -327,10 +401,11 @@ function parseSampleDesignDetails(rawText, refData) {
   }
   if (notesMatch) res.notes = notesMatch[1].trim();
 
-  if (/\b(?:urgent|priority\s*high|emergency)\b/i.test(text)) res.priority = 'Urgent';
+  if (/\b(?:urgent|priority\s*high|emergency|asap)\b/i.test(text)) res.priority = 'Urgent';
   else if (/\bhigh\b/i.test(text)) res.priority = 'High';
 
-  // 3. Fallback positional / fuzzy extraction if structured keys weren't all used
+  res.targetDueDate = parseTargetDueDate(text);
+
   if (!res.fabricName) {
     res.fabricName = findLongestMatch(text, refData.fabrics);
   }
@@ -341,10 +416,9 @@ function parseSampleDesignDetails(rawText, refData) {
     res.party = findLongestMatch(text, refData.parties);
   }
 
-  // Extract designer / CM tokens when not explicitly labeled
   if (!res.designerName || !res.colourMatching) {
     let working = text
-      .replace(/(?:design(?:\s*(?:no|name))?|d\.?\s*no\.?|fabric|fab|cloth|party|client|customer|category|cat|note|notes|remark|remarks)\s*[:=-]\s*[^\n|,;/]+/gi, ' ');
+      .replace(/(?:design(?:\s*(?:no|name))?|d\.?\s*no\.?|fabric|fab|cloth|party|client|customer|category|cat|due(?:\s*(?:date|on|by))?|deadline|note|notes|remark|remarks)\s*[:=-]\s*[^\n|,;/]+/gi, ' ');
     if (res.designName) working = working.replace(new RegExp(res.designName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ');
     if (res.fabricName) working = working.replace(new RegExp(res.fabricName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ');
     if (res.party) working = working.replace(new RegExp(res.party.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ');
@@ -353,6 +427,7 @@ function parseSampleDesignDetails(rawText, refData) {
     const candidateChunks = working.split(/[\s,|/\n]+/).map((s) => s.replace(/^@/, '').trim()).filter((s) => s.length >= 2);
     const knownPeople = [];
     for (const tok of candidateChunks) {
+      if (/^(?:urgent|high|today|tomorrow|tmrw|due|monday|tuesday|wednesday|thursday|friday|saturday|sunday|force)$/i.test(tok)) continue;
       const resolved = resolveDesignerAndUsers(tok, refData);
       const isKnown =
         refData.designers.some((d) => d.toLowerCase() === tok.toLowerCase()) ||
@@ -402,7 +477,51 @@ async function generateNextTaskAndDesignNo() {
 }
 
 /**
- * Notify assigned users' personal socket rooms (replicates controller designer-task-assigned event).
+ * Check for existing duplicate Design code OR identical image URL in DesignerTask / Design Catalogue.
+ */
+async function findDuplicateSampleOrCatalog({ designName, attachmentUrl }) {
+  if (designName) {
+    const esc = String(designName).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`^${esc}$`, 'i');
+    const [existingTask, existingCatalog] = await Promise.all([
+      DesignerTask.findOne({ designName: re }).sort({ createdAt: -1 }).select('taskNo designName status designerName colourMatching').lean(),
+      Design.findOne({ designName: re }).select('designName status').lean().catch(() => null),
+    ]);
+    if (existingTask) {
+      return { reason: `Design code **${existingTask.designName}** already exists as \`${existingTask.taskNo}\` (Status: **${existingTask.status}**)`, task: existingTask };
+    }
+    if (existingCatalog) {
+      return { reason: `Design **${existingCatalog.designName}** is already active in **Design Catalogue**`, task: null };
+    }
+  }
+
+  if (attachmentUrl) {
+    const cleanUrl = String(attachmentUrl).trim();
+    const [imgTask, imgCatalog] = await Promise.all([
+      DesignerTask.findOne({
+        $or: [
+          { sampleImage: cleanUrl },
+          { drowDesignImages: cleanUrl },
+          { colourMatchingImages: cleanUrl },
+          { finalDesignImages: cleanUrl },
+          { outputImages: cleanUrl },
+        ],
+      }).sort({ createdAt: -1 }).select('taskNo designName status').lean(),
+      Design.findOne({ $or: [{ imageUrl: cleanUrl }, { imageUrl2: cleanUrl }] }).select('designName status').lean().catch(() => null),
+    ]);
+    if (imgTask) {
+      return { reason: `Identical sample image already exists on **${imgTask.designName}** (\`${imgTask.taskNo}\`, Status: **${imgTask.status}**)`, task: imgTask };
+    }
+    if (imgCatalog) {
+      return { reason: `Identical artwork already exists in **Design Catalogue** as **${imgCatalog.designName}**`, task: null };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Notify assigned users' personal socket rooms.
  */
 async function emitAssignmentSocketAlert(task, refData, io = null) {
   const activeIo = io || global.io;
@@ -458,9 +577,65 @@ function resolveMentionUserIds(namesList, refData) {
 }
 
 /**
+ * Resolve party coordinators / salespeople to tag when a buyer sample is Approved into Design Catalogue.
+ */
+function resolvePartyCoordinatorMentions(task, refData) {
+  const partyNames = Array.from(new Set([task.party, ...(task.parties || [])].map((s) => String(s || '').trim()).filter(Boolean)));
+  if (partyNames.length === 0) return { mentionIds: [], labels: [] };
+
+  const mentionIds = [];
+  const labels = [];
+
+  for (const u of refData.users || []) {
+    const roleLow = String(u.role || '').toLowerCase();
+    const deptLow = String(u.department || '').toLowerCase();
+    const uNameLow = String(u.name || '').toLowerCase();
+    const isSalesOrCoord = /sales|coord|crm|dispatch|account|admin/.test(roleLow) || /sales|crm|party/.test(deptLow);
+    const matchesPartyName = partyNames.some((p) => {
+      const pLow = p.toLowerCase();
+      return pLow.length >= 3 && (uNameLow.includes(pLow) || pLow.includes(uNameLow));
+    });
+
+    if (matchesPartyName || (/sales|coord/.test(roleLow))) {
+      const uid = String(u._id);
+      if (!mentionIds.includes(uid)) {
+        mentionIds.push(uid);
+        labels.push(`@${u.name || u.username}`);
+      }
+    }
+  }
+
+  return { mentionIds: mentionIds.slice(0, 5), labels: labels.slice(0, 5) };
+}
+
+/**
  * Create a new DesignerTask from a Sample Tracking group message/image and post confirmation card.
  */
 async function createSampleTaskFromMessage({ details, attachmentUrl, senderUser, replyToMessageId, refData, io }) {
+  if (!details.forceCreate) {
+    const dup = await findDuplicateSampleOrCatalog({
+      designName: details.designName,
+      attachmentUrl,
+    });
+    if (dup) {
+      await postToSampleTrackingGroup({
+        content: `⚠️ **Duplicate Design Detected!**\n${dup.reason}.\nReply directly to that existing card to update it, or include \`force\` in your caption to track a separate copy.`,
+        replyTo: replyToMessageId || null,
+        activityMeta: dup.task
+          ? {
+              action: 'SAMPLE_STAGE_UPDATED',
+              module: 'DesignerScreen',
+              recordRef: dup.task.taskNo,
+              recordId: String(dup.task._id),
+              recordData: { designName: dup.task.designName, taskNo: dup.task.taskNo },
+            }
+          : undefined,
+        io,
+      });
+      return null;
+    }
+  }
+
   const designers = details.designerName ? [details.designerName] : [];
   const colourMatches = details.colourMatching ? [details.colourMatching] : [];
   const fabrics = details.fabricName ? [details.fabricName] : [];
@@ -488,6 +663,7 @@ async function createSampleTaskFromMessage({ details, attachmentUrl, senderUser,
         parties,
         category: details.category || '',
         priority: details.priority || 'Medium',
+        targetDueDate: details.targetDueDate || null,
         notes: details.notes || '',
         sampleImage: attachmentUrl || '',
         status: 'New',
@@ -524,11 +700,14 @@ async function createSampleTaskFromMessage({ details, attachmentUrl, senderUser,
   await emitAssignmentSocketAlert(doc, refData, activeIo);
 
   const mentionIds = resolveMentionUserIds([...designers, ...colourMatches], refData);
+  const priorityBadge = doc.priority === 'Urgent' ? ' 🔥 **URGENT**' : (doc.priority === 'High' ? ' 🟠 High' : '');
+  const dueBadge = doc.targetDueDate ? ` | ${formatDueTag(doc.targetDueDate)}` : '';
+
   const summaryLines = [
-    `✅ **Sample Added:** **${doc.designName}** (\`${doc.taskNo}\`)`,
+    `✅ **Sample Added:** **${doc.designName}** (\`${doc.taskNo}\`)${priorityBadge}${dueBadge}`,
     `• **Designer:** ${doc.designerName || 'Unassigned'} | **Colour Match:** ${doc.colourMatching || 'Unassigned'}`,
     `• **Fabric:** ${doc.fabricName || 'Not specified'}${doc.party ? ` | **Party:** ${doc.party}` : ''}`,
-    `• **Stage:** 1. Drawing — *Reply here with proof image, \`drawing done\`, \`cm\`, \`hold\`, or \`approved\`*`,
+    `• **Stage:** 1. Drawing — *Reply here with proof image, \`drawing done\`, \`cm\`, \`hold\`, \`info\`, or \`approved\`*`,
   ];
 
   await postToSampleTrackingGroup({
@@ -550,13 +729,11 @@ async function createSampleTaskFromMessage({ details, attachmentUrl, senderUser,
 
 /**
  * Parse stage progression command from a reply/update message.
- * Note: "no Approval need to push design Catlog" -> any user replying Approved pushes straight to Design Catalogue!
  */
 function parseStageIntent(rawText, hasImages, currentTask) {
   const clean = String(rawText || '').trim();
   const low = clean.toLowerCase();
 
-  // Check Approval / Catalog push first (no admin gate required)
   if (/\b(?:approved|approve|approv|catalog|catalogue|push\s*catalog|add\s*catalog)\b/i.test(low)) {
     return { category: 'final_design', statusType: '4. FINAL APPROVAL STATUS', targetStage: 'Approved', note: clean };
   }
@@ -588,7 +765,6 @@ function parseStageIntent(rawText, hasImages, currentTask) {
     };
   }
 
-  // Bare progress image reply advances natural current stage
   if (hasImages && currentTask) {
     if (currentTask.colourMatchingStatus) {
       return {
@@ -613,14 +789,12 @@ function parseStageIntent(rawText, hasImages, currentTask) {
  * Find a DesignerTask referenced by a message or its replied-to message.
  */
 async function resolveLinkedTaskFromMessage({ messageText, repliedMsg }) {
-  // 1. Direct recordId from replied-to bot card activityMeta
   const metaRecordId = repliedMsg?.activityMeta?.recordId;
   if (metaRecordId && mongoose.Types.ObjectId.isValid(String(metaRecordId))) {
     const t = await DesignerTask.findById(metaRecordId);
     if (t) return t;
   }
 
-  // 2. Check DES-XXXX or SM-XX token in current text or replied-to content
   const searchPool = `${messageText || ''}\n${repliedMsg?.content || ''}`;
   const desMatch = searchPool.match(/\b(DES-\d+)\b/i);
   if (desMatch) {
@@ -638,7 +812,7 @@ async function resolveLinkedTaskFromMessage({ messageText, repliedMsg }) {
 }
 
 /**
- * Apply stage update + attachments + automatic Design Catalogue sync on Approval.
+ * Apply stage update + attachments + automatic Design Catalogue sync on Approval + Party/Sales notification.
  */
 async function applyBotStageUpdate({ task, intent, incomingImages, actorUser, replyToMessageId, refData, io }) {
   const actorName = actorUser?.name || actorUser?.username || 'Team Member';
@@ -696,22 +870,31 @@ async function applyBotStageUpdate({ task, intent, incomingImages, actorUser, re
     }
   }
 
-  const mentionIds = resolveMentionUserIds(
+  const baseMentions = resolveMentionUserIds(
     [...(task.designers || []), ...(task.colourMatches || []), task.designerName, task.colourMatching],
     refData
   );
 
   let replyText = `🔄 **Updated ${task.designName}** (\`${task.taskNo}\`) → **${intent.statusType}: ${intent.targetStage}** (by ${actorName})`;
+  let finalMentions = baseMentions;
+
   if (isTaskApproved(task)) {
+    const partyCoord = resolvePartyCoordinatorMentions(task, refData);
+    finalMentions = Array.from(new Set([...baseMentions, ...partyCoord.mentionIds]));
+    const partyLabel = task.party || (task.parties && task.parties[0]) || '';
+    const readyLine = partyLabel
+      ? `\n📢 **Ready to Quote / Share for Party: ${partyLabel}**${partyCoord.labels.length > 0 ? ` (${partyCoord.labels.join(' ')})` : ''}`
+      : '';
+
     replyText = catalogSync?.synced
-      ? `✅ **Approved & Added to Design Catalogue!**\n**${task.designName}** (\`${task.taskNo}\`) is now **Active** in Design Catalogue (by ${actorName}).`
-      : `✅ **Approved:** **${task.designName}** (\`${task.taskNo}\`) marked Approved (by ${actorName}).`;
+      ? `✅ **Approved & Added to Design Catalogue!**\n**${task.designName}** (\`${task.taskNo}\`) is now **Active** in Design Catalogue (by ${actorName}).${readyLine}`
+      : `✅ **Approved:** **${task.designName}** (\`${task.taskNo}\`) marked Approved (by ${actorName}).${readyLine}`;
   }
 
   await postToSampleTrackingGroup({
     content: replyText,
     replyTo: replyToMessageId,
-    mentions: mentionIds,
+    mentions: finalMentions,
     activityMeta: {
       action: 'SAMPLE_STAGE_UPDATED',
       module: 'DesignerScreen',
@@ -736,11 +919,75 @@ function formatAgeText(fromDate) {
   return `${Math.max(1, mins)}m`;
 }
 
+function formatIstDateTime(dt) {
+  if (!dt) return '—';
+  const d = new Date(dt);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
 /**
- * Post consolidated per-user follow-up summary in "Sample Tracking" group.
- * Called every 3h Mon-Sat 9:00-21:00 IST, or on-demand when someone asks "pending" / "followup".
+ * Post detailed task audit card (`info SM-27` or replying `info`/`history` to any card).
  */
-async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler' } = {}) {
+async function postTaskInfoCard({ task, replyToMessageId, io }) {
+  const history = Array.isArray(task.stageHistory) ? task.stageHistory : [];
+  const drawDone = [...history].reverse().find((h) => h.category === 'drow_design');
+  const cmDone = [...history].reverse().find((h) => h.category === 'colour_matching');
+  const proofSet = new Set([
+    ...(task.sampleImage ? [task.sampleImage] : []),
+    ...(task.drowDesignImages || []),
+    ...(task.colourMatchingImages || []),
+    ...(task.stage3Images || []),
+    ...(task.finalDesignImages || []),
+    ...(task.outputImages || []),
+  ].filter(Boolean));
+
+  const priorityStr = task.priority === 'Urgent' ? '🔥 Urgent' : (task.priority || 'Medium');
+  const dueStr = task.targetDueDate ? ` | ${formatDueTag(task.targetDueDate)}` : '';
+
+  const lines = [
+    `🔎 **Sample Audit Info: ${task.designName}** (\`${task.taskNo}\`)`,
+    `• **Status:** **${task.status}** | **Priority:** ${priorityStr}${dueStr}`,
+    `• **Uploaded By:** ${task.createdByName || 'Staff'} on ${formatIstDateTime(task.createdAt)}`,
+    `• **Designer:** ${task.designerName || 'Unassigned'} (${task.drowDesignStatus || 'Not Started'})${drawDone ? ` · Updated by ${drawDone.updatedByName || 'Designer'} @ ${formatIstDateTime(drawDone.updatedAt)}` : ''}`,
+    `• **Colour Match:** ${task.colourMatching || 'Unassigned'} (${task.colourMatchingStatus || 'Not Started'})${cmDone ? ` · Updated by ${cmDone.updatedByName || 'CM'} @ ${formatIstDateTime(cmDone.updatedAt)}` : ''}`,
+    `• **Fabric:** ${task.fabricName || '—'}${task.party ? ` | **Party:** ${task.party}` : ''}${task.category ? ` | **Category:** ${task.category}` : ''}`,
+    `• **Total Proofs / Images:** ${proofSet.size} | **Design Catalogue:** ${task.isCatalogUploaded ? '✅ Synced' : 'Pending'}`,
+  ];
+
+  if (history.length > 0) {
+    lines.push(`\n📜 **Recent History (Last ${Math.min(5, history.length)}):**`);
+    history.slice(-5).forEach((h) => {
+      lines.push(`  • ${h.statusType || h.category}: **${h.stage}** by ${h.updatedByName || 'Team'} (${formatIstDateTime(h.updatedAt)})`);
+    });
+  }
+
+  await postToSampleTrackingGroup({
+    content: lines.join('\n'),
+    replyTo: replyToMessageId || null,
+    activityMeta: {
+      action: 'SAMPLE_STAGE_UPDATED',
+      module: 'DesignerScreen',
+      recordRef: task.taskNo,
+      recordId: String(task._id),
+      recordData: { designName: task.designName, taskNo: task.taskNo },
+    },
+    io,
+  });
+}
+
+/**
+ * Post consolidated per-user follow-up summary (or personal queue when `filterUser` is provided).
+ * Urgent / overdue / due-soon buyer samples always appear at the top with 🔥 URGENT alerts.
+ */
+async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler', filterUser = null, replyTo = null } = {}) {
   try {
     if (triggeredBy === 'scheduler') {
       const redis = typeof getRedisClient === 'function' ? getRedisClient() : null;
@@ -771,10 +1018,21 @@ async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler
       if (triggeredBy !== 'scheduler') {
         await postToSampleTrackingGroup({
           content: `📋 **Sample Tracking Follow-Up**\n✅ All allocated sample designs are completed! Zero pending tasks right now.`,
+          replyTo,
           io,
         });
       }
       return { sent: triggeredBy !== 'scheduler', pendingCount: 0 };
+    }
+
+    // Resolve requester identity when personal filter ("my" / "my pending") is requested
+    let filterCanonical = '';
+    let filterUserIdStr = '';
+    if (filterUser) {
+      const token = filterUser.designerName || filterUser.name || filterUser.username || '';
+      const resolved = resolveDesignerAndUsers(token, refData);
+      filterCanonical = (resolved.canonicalName || token).toLowerCase();
+      filterUserIdStr = String(resolved.userDoc?._id || filterUser._id || filterUser.id || '');
     }
 
     const byUser = new Map();
@@ -789,7 +1047,6 @@ async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler
             ? `Drawing (${t.drowDesignStatus})`
             : 'New (Not Started)';
 
-      // Route follow-up accountability to the person owning the current active stage
       const rawOwners = t.colourMatchingStatus
         ? [...(Array.isArray(t.colourMatches) ? t.colourMatches : []), ...(t.colourMatching ? t.colourMatching.split(',') : [])]
         : [...(Array.isArray(t.designers) ? t.designers : []), ...(t.designerName ? t.designerName.split(',') : [])];
@@ -799,30 +1056,61 @@ async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler
 
       const ageMs = Date.now() - new Date(t.updatedAt || t.createdAt || Date.now()).getTime();
       const ageStr = formatAgeText(t.updatedAt || t.createdAt);
-      const isOverdue = ageMs > 24 * 60 * 60 * 1000;
+      const isUrgent = t.priority === 'Urgent';
+      const dueMs = t.targetDueDate ? new Date(t.targetDueDate).getTime() : null;
+      const isPastDue = Boolean(dueMs && dueMs < Date.now());
+      const isOverdue = ageMs > 24 * 60 * 60 * 1000 || isPastDue;
+      const sortScore = (isUrgent ? 1000 : 0) + (isPastDue ? 500 : 0) + (dueMs ? 100 : 0) + Math.min(99, ageMs / (60 * 60 * 1000));
 
       for (const ownerName of cleanOwners) {
+        const resolved = resolveDesignerAndUsers(ownerName, refData);
+        const ownerUserId = resolved.userDoc?._id ? String(resolved.userDoc._id) : '';
+        const canonicalLow = (resolved.canonicalName || ownerName).toLowerCase();
+
+        if (filterUser) {
+          const matchesUser =
+            (filterUserIdStr && ownerUserId && filterUserIdStr === ownerUserId) ||
+            (filterCanonical && canonicalLow === filterCanonical) ||
+            (filterCanonical && ownerName.toLowerCase() === filterCanonical);
+          if (!matchesUser) continue;
+        }
+
         const key = ownerName.toUpperCase();
         if (!byUser.has(key)) {
-          const { canonicalName, userDoc } = resolveDesignerAndUsers(ownerName, refData);
-          if (userDoc?._id && !allMentionIds.includes(String(userDoc._id))) {
-            allMentionIds.push(String(userDoc._id));
+          if (ownerUserId && !allMentionIds.includes(ownerUserId)) {
+            allMentionIds.push(ownerUserId);
           }
           byUser.set(key, {
-            label: userDoc?.name || canonicalName || ownerName,
+            label: resolved.userDoc?.name || resolved.canonicalName || ownerName,
             code: ownerName,
+            maxScore: 0,
             items: [],
           });
         }
-        byUser.get(key).items.push({
+        const entry = byUser.get(key);
+        entry.maxScore = Math.max(entry.maxScore, sortScore);
+        entry.items.push({
           taskNo: t.taskNo,
           designName: t.designName,
           fabricName: t.fabricName || '—',
+          party: t.party || '',
           stageLabel,
           ageStr,
+          isUrgent,
+          dueTag: t.targetDueDate ? formatDueTag(t.targetDueDate) : '',
           isOverdue,
+          sortScore,
         });
       }
+    }
+
+    if (byUser.size === 0) {
+      await postToSampleTrackingGroup({
+        content: `👤 **Personal Queue (${filterUser?.name || 'You'}):**\n✅ You have zero pending samples assigned right now!`,
+        replyTo,
+        io,
+      });
+      return { sent: true, pendingCount: 0 };
     }
 
     const istTime = new Date().toLocaleTimeString('en-IN', {
@@ -832,38 +1120,187 @@ async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler
       hour12: true,
     });
 
+    const totalMatched = Array.from(byUser.values()).reduce((sum, g) => sum + g.items.length, 0);
+    const headerTitle = filterUser
+      ? `👤 **Personal Sample Queue — ${filterUser.name || filterUser.username} (${totalMatched} pending)**`
+      : `⏰ **Sample Tracking Follow-Up (${istTime} IST) — ${filteredOpen.length} Open Design(s)**`;
+
     const lines = [
-      `⏰ **Sample Tracking Follow-Up (${istTime} IST) — ${filteredOpen.length} Open Design(s)**`,
-      `Reply to any task (or mention \`SM-XX approved\` / \`draw done\` / \`cm done\` / \`hold\`) to update live:`,
+      headerTitle,
+      `Reply to any task (or mention \`SM-XX approved\` / \`draw done\` / \`cm done\` / \`info SM-XX\`) to update live:`,
     ];
 
-    const sortedUsers = Array.from(byUser.values()).sort((a, b) => b.items.length - a.items.length);
+    const sortedUsers = Array.from(byUser.values()).sort((a, b) => {
+      if (Math.floor(b.maxScore / 100) !== Math.floor(a.maxScore / 100)) return b.maxScore - a.maxScore;
+      return b.items.length - a.items.length;
+    });
+
     for (const grp of sortedUsers) {
-      lines.push(`\n👤 **${grp.label}** (${grp.items.length} pending):`);
-      grp.items.slice(0, 8).forEach((item) => {
-        const overdueTag = item.isOverdue ? ' ⚠️ Overdue' : '';
-        lines.push(`• **${item.designName}** (\`${item.taskNo}\`) · ${item.fabricName} · *${item.stageLabel}* · ${item.ageStr}${overdueTag}`);
+      grp.items.sort((a, b) => b.sortScore - a.sortScore);
+      const urgentCount = grp.items.filter((i) => i.isUrgent).length;
+      const urgentPrefix = urgentCount > 0 ? ` · 🔥 ${urgentCount} Urgent` : '';
+      lines.push(`\n👤 **${grp.label}** (${grp.items.length} pending${urgentPrefix}):`);
+      grp.items.slice(0, 10).forEach((item) => {
+        const urgentTag = item.isUrgent ? '🔥 **URGENT** · ' : '';
+        const overdueTag = item.isOverdue && !item.dueTag ? ' ⚠️ Overdue' : '';
+        const duePart = item.dueTag ? ` · ${item.dueTag}` : '';
+        const partyPart = item.party ? ` (${item.party})` : '';
+        lines.push(`• ${urgentTag}**${item.designName}** (\`${item.taskNo}\`) · ${item.fabricName}${partyPart} · *${item.stageLabel}* · ${item.ageStr}${duePart}${overdueTag}`);
       });
-      if (grp.items.length > 8) {
-        lines.push(`  _...and ${grp.items.length - 8} more allocated designs_`);
+      if (grp.items.length > 10) {
+        lines.push(`  _...and ${grp.items.length - 10} more allocated designs_`);
       }
     }
 
     await postToSampleTrackingGroup({
       content: lines.join('\n'),
+      replyTo,
       mentions: allMentionIds,
       activityMeta: {
         action: 'SAMPLE_FOLLOWUP',
         module: 'DesignerScreen',
-        recordRef: `${filteredOpen.length} Open Design(s)`,
-        recordData: { pendingCount: filteredOpen.length, userCount: sortedUsers.length },
+        recordRef: `${totalMatched} Open Design(s)`,
+        recordData: { pendingCount: totalMatched, userCount: sortedUsers.length },
       },
       io,
     });
 
-    return { sent: true, pendingCount: filteredOpen.length, userCount: sortedUsers.length };
+    return { sent: true, pendingCount: totalMatched, userCount: sortedUsers.length };
   } catch (err) {
     logger.error('[SampleTrackingBot] postSampleTrackingFollowups error:', err);
+    return { sent: false, error: err.message };
+  }
+}
+
+/**
+ * Weekly Scorecard posted Saturday 9:00 PM IST (or via manual "scorecard" / "weekly" command).
+ * Reports New Samples Assigned, Approved This Week, Avg Turnaround Time, and Overdue Count per Designer & CM.
+ */
+async function postWeeklySampleScorecard({ io = null, triggeredBy = 'scheduler', replyTo = null } = {}) {
+  try {
+    if (triggeredBy === 'scheduler') {
+      const redis = typeof getRedisClient === 'function' ? getRedisClient() : null;
+      if (redis && (redis.status === 'ready' || typeof redis.set === 'function')) {
+        const weekKey = `samplebot:scorecard:${new Date().toISOString().slice(0, 10)}`;
+        const got = await redis.set(weekKey, String(process.pid), 'EX', 3600, 'NX').catch(() => 'OK');
+        if (got !== 'OK') return { skipped: true, reason: 'duplicate_slot' };
+      }
+    }
+
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const [recentTasks, openTasks, refData] = await Promise.all([
+      DesignerTask.find({ updatedAt: { $gte: sevenDaysAgo } }).lean(),
+      DesignerTask.find({
+        status: { $nin: ['Approved', 'Cancelled'] },
+        finalDesignStatus: { $nin: ['Approved', 'APPROVED SAMPLE', 'Reject', 'REJECT SAMPLE DROWNING', 'REJECT SAMPLE FOR C.M.'] },
+      }).lean(),
+      getReferenceMetadata(),
+    ]);
+
+    const statsByPerson = new Map();
+    const touchPerson = (rawName, roleLabel) => {
+      const resolved = resolveDesignerAndUsers(rawName, refData);
+      const label = resolved.userDoc?.name || resolved.canonicalName || rawName || 'Unassigned';
+      const key = `${label.toUpperCase()}::${roleLabel}`;
+      if (!statsByPerson.has(key)) {
+        statsByPerson.set(key, {
+          name: label,
+          role: roleLabel,
+          userId: resolved.userDoc?._id ? String(resolved.userDoc._id) : null,
+          assigned7d: 0,
+          approved7d: 0,
+          turnaroundHours: [],
+          overdueOpen: 0,
+        });
+      }
+      return statsByPerson.get(key);
+    };
+
+    for (const t of recentTasks) {
+      const desList = Array.from(new Set([...(t.designers || []), ...(t.designerName ? t.designerName.split(',') : [])].map((s) => String(s || '').trim()).filter(Boolean)));
+      const cmList = Array.from(new Set([...(t.colourMatches || []), ...(t.colourMatching ? t.colourMatching.split(',') : [])].map((s) => String(s || '').trim()).filter(Boolean)));
+
+      const isCreatedThisWeek = t.createdAt && new Date(t.createdAt) >= sevenDaysAgo;
+      const approved = isTaskApproved(t);
+      const approvalEntry = approved && Array.isArray(t.stageHistory)
+        ? [...t.stageHistory].reverse().find((h) => String(h.stage || '').toLowerCase().includes('approv'))
+        : null;
+      const approvedAt = approvalEntry?.updatedAt ? new Date(approvalEntry.updatedAt) : (t.updatedAt ? new Date(t.updatedAt) : null);
+      const approvedThisWeek = approved && approvedAt && approvedAt >= sevenDaysAgo;
+      const tatHours = approvedThisWeek && t.createdAt
+        ? Math.max(0.5, (approvedAt.getTime() - new Date(t.createdAt).getTime()) / (1000 * 60 * 60))
+        : null;
+
+      for (const d of desList) {
+        const row = touchPerson(d, 'Designer');
+        if (isCreatedThisWeek) row.assigned7d++;
+        if (approvedThisWeek) {
+          row.approved7d++;
+          if (tatHours !== null) row.turnaroundHours.push(tatHours);
+        }
+      }
+      for (const c of cmList) {
+        const row = touchPerson(c, 'Colour Match');
+        if (isCreatedThisWeek) row.assigned7d++;
+        if (approvedThisWeek) {
+          row.approved7d++;
+          if (tatHours !== null) row.turnaroundHours.push(tatHours);
+        }
+      }
+    }
+
+    for (const t of openTasks) {
+      const fn = String(t.finalDesignStatus || '').toLowerCase();
+      if (fn.startsWith('reject') || fn === 'approved' || fn === 'approved sample') continue;
+      const ageMs = Date.now() - new Date(t.updatedAt || t.createdAt || Date.now()).getTime();
+      const pastDue = Boolean(t.targetDueDate && new Date(t.targetDueDate).getTime() < Date.now());
+      if (ageMs <= 24 * 60 * 60 * 1000 && !pastDue) continue;
+
+      if (t.colourMatchingStatus) {
+        const cmList = Array.from(new Set([...(t.colourMatches || []), ...(t.colourMatching ? t.colourMatching.split(',') : [])].map((s) => String(s || '').trim()).filter(Boolean)));
+        for (const c of cmList) touchPerson(c, 'Colour Match').overdueOpen++;
+      } else {
+        const desList = Array.from(new Set([...(t.designers || []), ...(t.designerName ? t.designerName.split(',') : [])].map((s) => String(s || '').trim()).filter(Boolean)));
+        for (const d of desList) touchPerson(d, 'Designer').overdueOpen++;
+      }
+    }
+
+    const entries = Array.from(statsByPerson.values()).sort((a, b) => (b.approved7d - a.approved7d) || (b.assigned7d - a.assigned7d));
+    const totalNew = recentTasks.filter((t) => t.createdAt && new Date(t.createdAt) >= sevenDaysAgo).length;
+    const totalApproved = recentTasks.filter((t) => isTaskApproved(t)).length;
+
+    const lines = [
+      `📊 **Weekly Sample Tracking Scorecard (Last 7 Days)**`,
+      `• **New Samples:** ${totalNew} | **Approved to Catalogue:** ${totalApproved}`,
+    ];
+
+    if (entries.length === 0) {
+      lines.push(`\nNo designer or colour matcher activity recorded in the last 7 days.`);
+    } else {
+      lines.push('');
+      for (const e of entries) {
+        const avgHrs = e.turnaroundHours.length > 0
+          ? e.turnaroundHours.reduce((a, b) => a + b, 0) / e.turnaroundHours.length
+          : null;
+        const tatLabel = avgHrs === null
+          ? '—'
+          : (avgHrs >= 24 ? `${(avgHrs / 24).toFixed(1)}d` : `${avgHrs.toFixed(1)}h`);
+        const overdueBadge = e.overdueOpen > 0 ? ` | 🔴 Overdue: ${e.overdueOpen}` : ' | ✅ 0 Overdue';
+        lines.push(`• **${e.name}** *(${e.role})* — Assigned: **${e.assigned7d}** | Approved: **${e.approved7d}** | Avg TAT: **${tatLabel}**${overdueBadge}`);
+      }
+    }
+
+    const mentionIds = entries.map((e) => e.userId).filter(Boolean);
+    await postToSampleTrackingGroup({
+      content: lines.join('\n'),
+      replyTo,
+      mentions: mentionIds,
+      io,
+    });
+
+    return { sent: true, peopleCount: entries.length };
+  } catch (err) {
+    logger.error('[SampleTrackingBot] postWeeklySampleScorecard error:', err);
     return { sent: false, error: err.message };
   }
 }
@@ -887,21 +1324,30 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
     return;
   }
 
-  // 1. Help / Manual command (replies with Quick Guide + User Manual PDF)
+  // 1. Help / Manual command
   if (!attachmentUrl && isHelpOrManualCommand(usableText)) {
     await handleManualOrHelpCommand({ room, message, io });
     return;
   }
 
-  // 2. Manual follow-up trigger command
-  if (!attachmentUrl && !message.replyTo && /^(?:follow\s*-?\s*up|pending|status|summary|digest)$/i.test(usableText)) {
-    await postSampleTrackingFollowups({ io, triggeredBy: 'manual_command' });
-    return;
+  // 2. Manual follow-up, Personal queue ("my" / "my pending"), Weekly scorecard
+  if (!attachmentUrl && !message.replyTo) {
+    if (/^(?:my(?:\s+(?:pending|tasks?|designs?|queue))?|mine)$/i.test(usableText)) {
+      await postSampleTrackingFollowups({ io, triggeredBy: 'personal_command', filterUser: user, replyTo: message._id });
+      return;
+    }
+    if (/^(?:scorecard|weekly(?:\s*report)?)$/i.test(usableText)) {
+      await postWeeklySampleScorecard({ io, triggeredBy: 'manual_command', replyTo: message._id });
+      return;
+    }
+    if (/^(?:follow\s*-?\s*up|pending|status|summary|digest)$/i.test(usableText)) {
+      await postSampleTrackingFollowups({ io, triggeredBy: 'manual_command', replyTo: message._id });
+      return;
+    }
   }
 
   const refData = await getReferenceMetadata();
 
-  // 3. Check if this message is a reply to a prior message
   let repliedMsg = null;
   if (message.replyTo && mongoose.Types.ObjectId.isValid(String(message.replyTo))) {
     repliedMsg = await ChatMessage.findById(message.replyTo).lean();
@@ -934,7 +1380,7 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
     return;
   }
 
-  // 3B. Replying directly to a user's bare photo with details (user forgot to wait for bot or replied to original photo)
+  // 3B. Replying directly to a user's bare photo with details
   if (repliedMsg && (repliedMsg.attachment?.fileUrl || repliedMsg.attachment?.url) && usableText) {
     const existingLinked = await resolveLinkedTaskFromMessage({ messageText: usableText, repliedMsg });
     if (!existingLinked) {
@@ -953,9 +1399,14 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
     }
   }
 
-  // 4. Updating an existing task (either via replyTo task card OR explicit DES-XXXX / SM-XX command)
+  // 4. Lookup linked task (for "info SM-27", stage update, or metadata patch)
   const linkedTask = await resolveLinkedTaskFromMessage({ messageText: usableText, repliedMsg });
   if (linkedTask) {
+    if (!attachmentUrl && /^(?:info|history|audit)(?:\s+.+)?$/i.test(usableText)) {
+      await postTaskInfoCard({ task: linkedTask, replyToMessageId: message._id, io });
+      return;
+    }
+
     const intent = parseStageIntent(usableText, Boolean(attachmentUrl), linkedTask);
     if (intent) {
       await applyBotStageUpdate({
@@ -970,7 +1421,6 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
       return;
     }
 
-    // Allow updating party/fabric/designer attributes cleanly if replied with metadata
     const patch = parseSampleDesignDetails(usableText, refData);
     const updates = [];
     if (patch.designerName) {
@@ -993,6 +1443,14 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
       linkedTask.parties = [patch.party];
       updates.push(`Party=${patch.party}`);
     }
+    if (patch.priority === 'Urgent') {
+      linkedTask.priority = 'Urgent';
+      updates.push('Priority=Urgent');
+    }
+    if (patch.targetDueDate) {
+      linkedTask.targetDueDate = patch.targetDueDate;
+      updates.push(formatDueTag(patch.targetDueDate));
+    }
     if (updates.length > 0) {
       await linkedTask.save();
       const activeIo = io || global.io;
@@ -1010,14 +1468,22 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
       });
       return;
     }
+  } else if (!attachmentUrl && /^(?:info|history|audit)\s+([A-Z0-9\-_]+)$/i.test(usableText)) {
+    const codeMatch = usableText.match(/^(?:info|history|audit)\s+([A-Z0-9\-_]+)$/i);
+    await postToSampleTrackingGroup({
+      content: `🔍 Could not find any sample task matching \`${codeMatch[1]}\`.`,
+      replyTo: message._id,
+      io,
+    });
+    return;
   }
 
-  // 5. New Sample Upload (with Image/PDF or explicit upload text containing Designer + Fabric)
+  // 5. New Sample Upload (with Image/PDF)
   if (attachmentUrl) {
     const details = parseSampleDesignDetails(usableText, refData);
     if (!details.designerName && !details.fabricName && !details.colourMatching) {
       await postToSampleTrackingGroup({
-        content: `📸 **Sample photo received!** Reply to this message with **Designer, Colour Match, Fabric** *(Party optional)*.\nExample: \`DEV, JAY, French Crepe, Yamunaji\``,
+        content: `📸 **Sample photo received!** Reply to this message with **Designer, Colour Match, Fabric** *(Party / urgent / due optional)*.\nExample: \`DEV, JAY, French Crepe, Yamunaji, urgent, due: friday\``,
         replyTo: message._id,
         activityMeta: {
           action: 'AWAITING_SAMPLE_DETAILS',
@@ -1040,7 +1506,7 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
     return;
   }
 
-  // 6. Text-only upload (when user types full details like "Des: DEV | CM: JAY | Fabric: French Crepe" without attaching image yet)
+  // 6. Text-only upload
   if (usableText && (/\b(?:designer|des|fabric|fab)\s*[:=-]/i.test(usableText) || /^upload\b/i.test(usableText))) {
     const details = parseSampleDesignDetails(usableText, refData);
     if (details.designerName || details.fabricName) {
@@ -1058,8 +1524,6 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
 
 /**
  * Dispatcher called asynchronously for every incoming chat message inside "Sample Tracking".
- * Uses Redis deduplication + bounded serialized FIFO queue (concurrency = 1) so batch multi-photo uploads
- * never collide on sequential taskNo / SM-XX generation or drop designs.
  */
 async function processSampleTrackingMessage({ room, message, user, io }) {
   try {
@@ -1102,8 +1566,7 @@ async function processSampleTrackingMessage({ room, message, user, io }) {
 }
 
 /**
- * Recover recent image/PDF messages in "Sample Tracking" that received no bot reply
- * (e.g., if a worker restarted mid-batch). Idempotent across workers via Redis lock + DB replyTo check.
+ * Recover recent image/PDF messages in "Sample Tracking" that received no bot reply.
  */
 async function recoverMissedSampleMessages({ lookbackHours = 24, minAgeMs = 90000, maxPerRun = 30, io = null } = {}) {
   try {
@@ -1168,8 +1631,10 @@ module.exports = {
   SAMPLE_TRACKING_BOT_NAME,
   ensureSampleTrackingGroup,
   parseSampleDesignDetails,
+  parseTargetDueDate,
   parseStageIntent,
   processSampleTrackingMessage,
   recoverMissedSampleMessages,
   postSampleTrackingFollowups,
+  postWeeklySampleScorecard,
 };

@@ -1,19 +1,32 @@
 const FabricChallan = require('../db/models/fabricChallan.model');
+const DeliveryChallan = require('../db/models/deliveryChallan.model');
+const JobChallan = require('../db/models/jobChallan.model');
 const BillingInvoice = require('../db/models/billingInvoice.model');
 const BillingPurchase = require('../db/models/billingPurchase.model');
 const logger = require('../config/logger');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
 
+const DOC_MODEL_MAP = {
+  challan: FabricChallan,
+  delivery_challan: DeliveryChallan,
+  job_challan: JobChallan,
+  invoice: BillingInvoice,
+  purchase: BillingPurchase,
+};
+
+const VALID_DOC_TYPES = Object.keys(DOC_MODEL_MAP);
+const MAX_SIGNED_FILES = 6;
+
 /**
- * 1. Upload signed copy / purchase soft copy (photo or PDF, up to 2 files)
+ * 1. Upload signed copy / purchase soft copy (photo or PDF, up to 6 files)
  * Automatically sets status to 'PENDING'
  */
 const uploadSignedCopy = async (req, res) => {
   try {
     const { docType, docId, images } = req.body;
 
-    if (!docType || !['challan', 'invoice', 'purchase'].includes(docType)) {
-      return res.status(400).json({ error: "Invalid docType. Must be 'challan', 'invoice', or 'purchase'" });
+    if (!docType || !DOC_MODEL_MAP[docType]) {
+      return res.status(400).json({ error: `Invalid docType. Must be one of: ${VALID_DOC_TYPES.join(', ')}` });
     }
 
     if (!docId) {
@@ -24,28 +37,22 @@ const uploadSignedCopy = async (req, res) => {
       return res.status(400).json({ error: 'Please provide at least 1 photo or PDF' });
     }
 
-    if (images.length > 2) {
-      return res.status(400).json({ error: 'Maximum 2 files allowed' });
+    if (images.length > MAX_SIGNED_FILES) {
+      return res.status(400).json({ error: `Maximum ${MAX_SIGNED_FILES} files allowed` });
     }
 
     const uploaderName = req.user?.name || req.headers['x-user-name'] || 'Staff User';
     const uploaderId = String(req.user?.id || req.user?._id || 'user');
 
-    let doc = null;
-    if (docType === 'challan') {
-      doc = await FabricChallan.findById(docId);
-    } else if (docType === 'purchase') {
-      doc = await BillingPurchase.findById(docId);
-    } else {
-      doc = await BillingInvoice.findById(docId);
-    }
+    const TargetModel = DOC_MODEL_MAP[docType];
+    const doc = await TargetModel.findById(docId);
 
     if (!doc) {
-      return res.status(404).json({ error: `${docType === 'challan' ? 'Challan' : docType === 'purchase' ? 'Purchase' : 'Invoice'} not found` });
+      return res.status(404).json({ error: `${docType} document not found` });
     }
 
     doc.signedCopy = {
-      images: images.slice(0, 2),
+      images: images.slice(0, MAX_SIGNED_FILES),
       status: 'PENDING',
       uploadedAt: new Date(),
       uploadedBy: uploaderId,
@@ -116,12 +123,36 @@ const getSignedDocuments = async (req, res) => {
     }
 
     let challans = [];
+    let deliveryChallans = [];
+    let jobChallans = [];
     let invoices = [];
     let purchases = [];
+
+    const searchRegex = search && search.trim() ? new RegExp(search.trim(), 'i') : null;
+    const dcFilter = { 'signedCopy.status': statusFilter };
+    const jcFilter = { 'signedCopy.status': statusFilter };
+    if (searchRegex) {
+      dcFilter.$or = [{ challanNo: searchRegex }, { 'customer.businessName': searchRegex }, { 'customer.name': searchRegex }, { 'signedCopy.uploadedByName': searchRegex }];
+      jcFilter.$or = [{ challanNo: searchRegex }, { 'party.name': searchRegex }, { refLotNo: searchRegex }, { 'signedCopy.uploadedByName': searchRegex }];
+    }
 
     if (docType === 'all' || docType === 'challan') {
       challans = await FabricChallan.find(challanFilter)
         .select('_id challanNo date partyName jobNo totalMtr signedCopy createdAt')
+        .sort({ 'signedCopy.uploadedAt': -1 })
+        .lean();
+    }
+
+    if (docType === 'all' || docType === 'delivery_challan') {
+      deliveryChallans = await DeliveryChallan.find(dcFilter)
+        .select('_id challanNo challanDate companyEntity customer grandTotal totalQty signedCopy createdAt')
+        .sort({ 'signedCopy.uploadedAt': -1 })
+        .lean();
+    }
+
+    if (docType === 'all' || docType === 'job_challan') {
+      jobChallans = await JobChallan.find(jcFilter)
+        .select('_id challanNo challanDate companyName companyEntity party totalQty totalValue refLotNo signedCopy createdAt')
         .sort({ 'signedCopy.uploadedAt': -1 })
         .lean();
     }
@@ -152,6 +183,28 @@ const getSignedDocuments = async (req, res) => {
         amountOrMtr: c.totalMtr ? `${c.totalMtr} mtr` : '—',
         signedCopy: c.signedCopy,
         createdAt: c.createdAt
+      })),
+      ...deliveryChallans.map(d => ({
+        _id: d._id,
+        docType: 'delivery_challan',
+        docNumber: d.challanNo,
+        partyName: d.customer?.businessName || d.customer?.name || '—',
+        jobNo: d.companyEntity || '',
+        date: d.challanDate || d.createdAt,
+        amountOrMtr: d.grandTotal ? `₹${Number(d.grandTotal).toLocaleString('en-IN')}` : `${d.totalQty || 0} Pcs`,
+        signedCopy: d.signedCopy,
+        createdAt: d.createdAt
+      })),
+      ...jobChallans.map(j => ({
+        _id: j._id,
+        docType: 'job_challan',
+        docNumber: j.challanNo,
+        partyName: j.party?.name || '—',
+        jobNo: j.refLotNo || j.companyName || '',
+        date: j.challanDate || j.createdAt,
+        amountOrMtr: j.totalValue ? `₹${Number(j.totalValue).toLocaleString('en-IN')}` : `${j.totalQty || 0} Pcs`,
+        signedCopy: j.signedCopy,
+        createdAt: j.createdAt
       })),
       ...invoices.map(i => ({
         _id: i._id,
@@ -185,27 +238,21 @@ const getSignedDocuments = async (req, res) => {
     });
 
     // Counts for tabs/badges
-    const [
-      pendingChallans, pendingInvoices, pendingPurchases,
-      approvedChallans, approvedInvoices, approvedPurchases,
-      rejectedChallans, rejectedInvoices, rejectedPurchases
-    ] = await Promise.all([
-      FabricChallan.countDocuments({ 'signedCopy.status': 'PENDING' }),
-      BillingInvoice.countDocuments({ 'signedCopy.status': 'PENDING' }),
-      BillingPurchase.countDocuments({ 'signedCopy.status': 'PENDING' }),
-      FabricChallan.countDocuments({ 'signedCopy.status': 'APPROVED' }),
-      BillingInvoice.countDocuments({ 'signedCopy.status': 'APPROVED' }),
-      BillingPurchase.countDocuments({ 'signedCopy.status': 'APPROVED' }),
-      FabricChallan.countDocuments({ 'signedCopy.status': 'REJECTED' }),
-      BillingInvoice.countDocuments({ 'signedCopy.status': 'REJECTED' }),
-      BillingPurchase.countDocuments({ 'signedCopy.status': 'REJECTED' })
+    const countStatus = (st) => Promise.all(
+      Object.values(DOC_MODEL_MAP).map((M) => M.countDocuments({ 'signedCopy.status': st }))
+    ).then((counts) => counts.reduce((acc, c) => acc + c, 0));
+
+    const [pendingTotal, approvedTotal, rejectedTotal] = await Promise.all([
+      countStatus('PENDING'),
+      countStatus('APPROVED'),
+      countStatus('REJECTED'),
     ]);
 
     const stats = {
-      pending: pendingChallans + pendingInvoices + pendingPurchases,
-      approved: approvedChallans + approvedInvoices + approvedPurchases,
-      rejected: rejectedChallans + rejectedInvoices + rejectedPurchases,
-      total: (pendingChallans + pendingInvoices + pendingPurchases) + (approvedChallans + approvedInvoices + approvedPurchases) + (rejectedChallans + rejectedInvoices + rejectedPurchases)
+      pending: pendingTotal,
+      approved: approvedTotal,
+      rejected: rejectedTotal,
+      total: pendingTotal + approvedTotal + rejectedTotal
     };
 
     return res.json({
@@ -240,16 +287,11 @@ const updateApprovalStatus = async (req, res) => {
     const adminName = req.user?.name || req.headers['x-user-name'] || 'Admin';
     const adminId = String(req.user?.id || req.user?._id || 'admin');
 
-    let doc = null;
-    if (docType === 'challan') {
-      doc = await FabricChallan.findById(id);
-    } else if (docType === 'invoice') {
-      doc = await BillingInvoice.findById(id);
-    } else if (docType === 'purchase') {
-      doc = await BillingPurchase.findById(id);
-    } else {
-      return res.status(400).json({ error: "Invalid docType. Must be 'challan', 'invoice', or 'purchase'" });
+    const TargetModel = DOC_MODEL_MAP[docType];
+    if (!TargetModel) {
+      return res.status(400).json({ error: `Invalid docType. Must be one of: ${VALID_DOC_TYPES.join(', ')}` });
     }
+    const doc = await TargetModel.findById(id);
 
     if (!doc) {
       return res.status(404).json({ error: 'Document not found' });
@@ -293,8 +335,8 @@ const updateApprovalStatus = async (req, res) => {
           docType,
           invoiceNo: doc.invoiceNo,
           docNo: doc.challanNo || doc.purchaseNo || doc.billNo,
-          companyEntity: doc.companyEntity,
-          partyName: doc.customer?.businessName || doc.customer?.name || doc.partyName || doc.vendorName || '',
+          companyEntity: doc.companyEntity || doc.companyName,
+          partyName: doc.customer?.businessName || doc.customer?.name || doc.party?.name || doc.partyName || doc.vendorName || '',
           rejectionReason: doc.signedCopy.rejectionReason,
           adminName,
           io
@@ -340,43 +382,14 @@ const bulkUpdateApprovalStatus = async (req, res) => {
     const adminName = req.user?.name || req.headers['x-user-name'] || 'Admin';
     const adminId = String(req.user?.id || req.user?._id || 'admin');
 
-    const challanIds = items.filter(i => i.docType === 'challan').map(i => i.id);
-    const invoiceIds = items.filter(i => i.docType === 'invoice').map(i => i.id);
-    const purchaseIds = items.filter(i => i.docType === 'purchase').map(i => i.id);
-
-    const updateFields = action === 'APPROVED' ? {
-      'signedCopy.status': 'APPROVED',
-      'signedCopy.approvedAt': new Date(),
-      'signedCopy.approvedBy': adminId,
-      'signedCopy.approvedByName': adminName,
-      'signedCopy.rejectionReason': ''
-    } : {
-      'signedCopy.status': 'REJECTED',
-      'signedCopy.approvedAt': null,
-      'signedCopy.approvedBy': adminId,
-      'signedCopy.approvedByName': adminName,
-      'signedCopy.rejectionReason': rejectionReason || 'Rejected by administrator'
-    };
-
-    if (challanIds.length > 0) {
-      await FabricChallan.updateMany(
-        { _id: { $in: challanIds }, 'signedCopy.images.0': { $exists: true } },
-        { $set: updateFields }
-      );
-    }
-
-    if (invoiceIds.length > 0) {
-      await BillingInvoice.updateMany(
-        { _id: { $in: invoiceIds }, 'signedCopy.images.0': { $exists: true } },
-        { $set: updateFields }
-      );
-    }
-
-    if (purchaseIds.length > 0) {
-      await BillingPurchase.updateMany(
-        { _id: { $in: purchaseIds }, 'signedCopy.images.0': { $exists: true } },
-        { $set: updateFields }
-      );
+    for (const dt of VALID_DOC_TYPES) {
+      const ids = items.filter((i) => i.docType === dt).map((i) => i.id).filter(Boolean);
+      if (ids.length > 0) {
+        await DOC_MODEL_MAP[dt].updateMany(
+          { _id: { $in: ids }, 'signedCopy.images.0': { $exists: true } },
+          { $set: updateFields }
+        );
+      }
     }
 
     emitSocketEvent(req, 'signed-document-updated', {
@@ -388,52 +401,21 @@ const bulkUpdateApprovalStatus = async (req, res) => {
 
     logger.info(`[SignedDocument] ${adminName} bulk ${action} ${items.length} signed documents`);
 
-    if (action === 'REJECTED' && (invoiceIds.length > 0 || purchaseIds.length > 0 || challanIds.length > 0)) {
+    if (action === 'REJECTED') {
       try {
         const { notifySignedCopyRejection } = require('../services/signedCopyBot.service');
         const io = req.app.get('io') || req.app.get('socketio') || global.io;
-        if (invoiceIds.length > 0) {
-          const rejInvs = await BillingInvoice.find({ _id: { $in: invoiceIds } })
-            .select('invoiceNo companyEntity customer.businessName customer.name')
-            .lean();
-          for (const inv of rejInvs) {
+        for (const dt of VALID_DOC_TYPES) {
+          const ids = items.filter((i) => i.docType === dt).map((i) => i.id).filter(Boolean);
+          if (ids.length === 0) continue;
+          const rejDocs = await DOC_MODEL_MAP[dt].find({ _id: { $in: ids } }).lean();
+          for (const d of rejDocs) {
             notifySignedCopyRejection({
-              docType: 'invoice',
-              invoiceNo: inv.invoiceNo,
-              companyEntity: inv.companyEntity,
-              partyName: inv.customer?.businessName || inv.customer?.name || '',
-              rejectionReason: rejectionReason || 'Rejected by administrator',
-              adminName,
-              io
-            }).catch(() => {});
-          }
-        }
-        if (purchaseIds.length > 0) {
-          const rejPurs = await BillingPurchase.find({ _id: { $in: purchaseIds } })
-            .select('purchaseNo billNo companyEntity vendorName')
-            .lean();
-          for (const pur of rejPurs) {
-            notifySignedCopyRejection({
-              docType: 'purchase',
-              docNo: pur.billNo ? `Bill #${pur.billNo} (${pur.purchaseNo})` : pur.purchaseNo,
-              companyEntity: pur.companyEntity,
-              partyName: pur.vendorName || '',
-              rejectionReason: rejectionReason || 'Rejected by administrator',
-              adminName,
-              io
-            }).catch(() => {});
-          }
-        }
-        if (challanIds.length > 0) {
-          const rejChals = await FabricChallan.find({ _id: { $in: challanIds } })
-            .select('challanNo companyEntity partyName')
-            .lean();
-          for (const chal of rejChals) {
-            notifySignedCopyRejection({
-              docType: 'challan',
-              docNo: `Challan #${chal.challanNo}`,
-              companyEntity: chal.companyEntity,
-              partyName: chal.partyName || '',
+              docType: dt,
+              invoiceNo: d.invoiceNo,
+              docNo: dt === 'purchase' ? (d.billNo ? `Bill #${d.billNo} (${d.purchaseNo})` : d.purchaseNo) : (d.challanNo ? `${d.challanNo}` : ''),
+              companyEntity: d.companyEntity || d.companyName || '',
+              partyName: d.customer?.businessName || d.customer?.name || d.party?.name || d.partyName || d.vendorName || '',
               rejectionReason: rejectionReason || 'Rejected by administrator',
               adminName,
               io

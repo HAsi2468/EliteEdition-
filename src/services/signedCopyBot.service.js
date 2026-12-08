@@ -7,7 +7,11 @@ const sharp = require('sharp');
 const mongoose = require('mongoose');
 const BillingInvoice = require('../db/models/billingInvoice.model');
 const FabricChallan = require('../db/models/fabricChallan.model');
+const DeliveryChallan = require('../db/models/deliveryChallan.model');
+const JobChallan = require('../db/models/jobChallan.model');
 const BillingPurchase = require('../db/models/billingPurchase.model');
+const BillingVendor = require('../db/models/billingVendor.model');
+const PendingPurchaseUpload = require('../db/models/pendingPurchaseUpload.model');
 const PrintConfig = require('../db/models/printConfig.model');
 const { ChatRoom, ChatMessage, user: User } = require('../db/models');
 const { dispatchChatMessage } = require('../controllers/chatController');
@@ -28,7 +32,11 @@ const PURCHASE_BILL_GROUP_NAME = 'Purchase Bill copy';
 const DEFAULT_OWNER_EMAIL = 'harshitsidapara2468@gmail.com';
 const DEFAULT_OWNER_ID = '6a3117fd0c36d0a94603e8fe';
 
+const MAX_PAGES_PURCHASE = 6;
+const MAX_PAGES_SALES = 6;
+
 const BOT_NAMES = new Set(['Signatured Copy Bot', 'Purchase Bill Bot']);
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const OCR_QUEUE_CONCURRENCY = 1;
 const OCR_MSG_LOCK_TTL_SEC = 180;
 const _ocrTaskQueue = [];
@@ -129,7 +137,15 @@ const ensurePurchaseBillGroup = () => ensureGroupByName(PURCHASE_BILL_GROUP_NAME
 /**
  * Post a bot reply into a target group and dispatch over WebSocket/Push.
  */
-async function postToGroup({ groupName, senderName = 'Signatured Copy Bot', content, replyTo = null, io = null }) {
+async function postToGroup({
+  groupName,
+  senderName = 'Signatured Copy Bot',
+  content,
+  replyTo = null,
+  mentions = [],
+  activityMeta = undefined,
+  io = null
+}) {
   try {
     const room = await ensureGroupByName(groupName);
     const owner = await resolveOwnerUser();
@@ -139,12 +155,18 @@ async function postToGroup({ groupName, senderName = 'Signatured Copy Bot', cont
       { new: true }
     );
 
+    const mentionIds = Array.from(
+      new Set((mentions || []).map((id) => String(id)).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+    ).map((id) => new mongoose.Types.ObjectId(id));
+
     const newMessage = await ChatMessage.create({
       roomId: room._id,
       senderId: owner._id,
       senderName,
       content: String(content || '').trim(),
       replyTo: replyTo || null,
+      mentions: mentionIds,
+      activityMeta: activityMeta || undefined,
       type: 'text',
       msgType: 'human',
       priority: 'normal',
@@ -155,6 +177,7 @@ async function postToGroup({ groupName, senderName = 'Signatured Copy Bot', cont
 
     const populatedMessage = await ChatMessage.findById(newMessage._id)
       .populate('senderId', 'name username email role')
+      .populate('mentions', 'name username email')
       .populate({
         path: 'replyTo',
         populate: { path: 'senderId', select: 'name username email' }
@@ -171,6 +194,15 @@ async function postToGroup({ groupName, senderName = 'Signatured Copy Bot', cont
         rawContent: content,
         priority: 'normal'
       }).catch((err) => logger.warn('[SignedCopyBot] dispatchChatMessage warning:', err.message));
+
+      mentionIds.forEach((uid) => {
+        activeIo.to(`user_${uid}`).emit('mention-notification', {
+          roomId: String(room._id),
+          senderName,
+          content: String(content || '').slice(0, 140),
+          messageId: String(newMessage._id)
+        });
+      });
     }
 
     return newMessage;
@@ -180,11 +212,11 @@ async function postToGroup({ groupName, senderName = 'Signatured Copy Bot', cont
   }
 }
 
-const postToSignaturedCopyGroup = ({ content, replyTo = null, io = null }) =>
-  postToGroup({ groupName: SIGNATURED_COPY_GROUP_NAME, senderName: 'Signatured Copy Bot', content, replyTo, io });
+const postToSignaturedCopyGroup = ({ content, replyTo = null, mentions = [], activityMeta = undefined, io = null }) =>
+  postToGroup({ groupName: SIGNATURED_COPY_GROUP_NAME, senderName: 'Signatured Copy Bot', content, replyTo, mentions, activityMeta, io });
 
-const postToPurchaseBillGroup = ({ content, replyTo = null, io = null }) =>
-  postToGroup({ groupName: PURCHASE_BILL_GROUP_NAME, senderName: 'Purchase Bill Bot', content, replyTo, io });
+const postToPurchaseBillGroup = ({ content, replyTo = null, mentions = [], activityMeta = undefined, io = null }) =>
+  postToGroup({ groupName: PURCHASE_BILL_GROUP_NAME, senderName: 'Purchase Bill Bot', content, replyTo, mentions, activityMeta, io });
 
 /**
  * Download or load an attachment buffer from URL (R2 / HTTP / local /uploads).
@@ -278,6 +310,69 @@ async function autoCropPaper(imageBuffer) {
 }
 
 /**
+ * Check image resolution, brightness, and edge sharpness before relying on blurry OCR results.
+ */
+async function checkImageReadability(imageBuffer, croppedPaper = null) {
+  try {
+    const targetBuf = croppedPaper || imageBuffer;
+    const meta = await sharp(targetBuf).metadata();
+    const wOrig = meta.width || 0;
+    const hOrig = meta.height || 0;
+    if (wOrig > 0 && hOrig > 0 && Math.min(wOrig, hOrig) < 350) {
+      return {
+        isReadable: false,
+        issue: `low resolution (${wOrig}x${hOrig}px)`
+      };
+    }
+
+    const { data, info } = await sharp(targetBuf)
+      .resize(320, null, { withoutEnlargement: true })
+      .grayscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const { width: w, height: h } = info;
+    if (!w || !h || data.length === 0) return { isReadable: true, issue: '' };
+
+    let sum = 0;
+    let edgeSum = 0;
+    let edgeSamples = 0;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const val = data[idx];
+        sum += val;
+        if (x > 0 && y > 0) {
+          const dx = Math.abs(val - data[idx - 1]);
+          const dy = Math.abs(val - data[idx - w]);
+          edgeSum += dx + dy;
+          edgeSamples++;
+        }
+      }
+    }
+
+    const meanLum = sum / (w * h);
+    const avgEdge = edgeSamples > 0 ? edgeSum / edgeSamples : 10;
+
+    if (meanLum < 38) {
+      return { isReadable: false, issue: 'photo is too dark' };
+    }
+    if (meanLum > 248 && avgEdge < 3) {
+      return { isReadable: false, issue: 'photo is washed out / overexposed' };
+    }
+    if (avgEdge < 2.8) {
+      return { isReadable: false, issue: 'text edges are severely blurry' };
+    }
+
+    return { isReadable: true, issue: '', meanLum, avgEdge };
+  } catch (err) {
+    logger.warn('[SignedCopyBot] checkImageReadability skipped:', err.message);
+    return { isReadable: true, issue: '' };
+  }
+}
+
+/**
  * Run local Tesseract OCR on an already EXIF-normalized buffer at a given rotation angle.
  */
 async function runTesseractAtAngle(baseBuf, angle = 0, psm = '6', widthPx = 1800) {
@@ -309,10 +404,82 @@ async function runTesseractAtAngle(baseBuf, angle = 0, psm = '6', widthPx = 1800
 }
 
 /**
- * Extract Invoice Number, Challan No, Date, Amount, Purchase/Bill No, and Page Info from OCR/PDF text.
+ * Normalize month name date formats (e.g. 05-Dec-2026) and DD-MM-YYYY to YYYY-MM-DD, plus currency totals.
  */
-function parseDocumentMetadataFromText(text) {
-  if (!text) return { invoiceNo: null, challanNo: null, numericChallanNo: null, purchaseNo: null, dateIso: null, amount: null, pageInfo: null };
+function extractDatesAndAmounts(text) {
+  if (!text) return { dates: [], amounts: [] };
+  const dates = new Set();
+  const numericMatches = text.matchAll(/\b(\d{2})[-\/.](\d{2})[-\/.](20\d{2})\b/g);
+  for (const m of numericMatches) {
+    const month = Number(m[2]);
+    const day = Number(m[1]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      dates.add(`${m[3]}-${m[2]}-${m[1]}`);
+    }
+  }
+
+  const monthMap = { JAN: '01', FEB: '02', MAR: '03', APR: '04', MAY: '05', JUN: '06', JUL: '07', AUG: '08', SEP: '09', OCT: '10', NOV: '11', DEC: '12' };
+  const alphaMatches = text.matchAll(/\b(\d{1,2})[-\/\s]([A-Za-z]{3})[-\/\s](20\d{2})\b/g);
+  for (const m of alphaMatches) {
+    const mm = monthMap[m[2].toUpperCase()];
+    if (mm) {
+      dates.add(`${m[3]}-${mm}-${m[1].padStart(2, '0')}`);
+    }
+  }
+
+  const amounts = new Set();
+  const labeledAmts = text.matchAll(/(?:Net\s*(?:Amount|Payable|Receivable)|Grand\s*Total|Invoice\s*Total|Bill\s*Amount|Total\s*(?:Amount|Value)?)\s*[:=\-]?\s*(?:Rs\.?|INR|₹)?\s*([\d,]{2,12}(?:\.\d{1,2})?)/gi);
+  for (const m of labeledAmts) {
+    const num = Number(m[1].replace(/,/g, ''));
+    if (!isNaN(num) && num >= 50) amounts.add(num);
+  }
+  const rsAmts = text.matchAll(/(?:Rs\.?|INR|₹)\s*([\d,]{3,12}(?:\.\d{1,2})?)/gi);
+  for (const m of rsAmts) {
+    const num = Number(m[1].replace(/,/g, ''));
+    if (!isNaN(num) && num >= 50) amounts.add(num);
+  }
+
+  return { dates: Array.from(dates), amounts: Array.from(amounts) };
+}
+
+/**
+ * Parse page count hint from OCR text or caption ("Page 3 of 5", "p3", "page 4").
+ */
+function parsePageInfo(text = '', captionText = '') {
+  const combined = `${text || ''}\n${captionText || ''}`;
+  const fullMatch = combined.match(/Page\s*(\d+)\s*(?:of|\/)\s*(\d+)/i);
+  if (fullMatch) {
+    return { current: Number(fullMatch[1]), total: Number(fullMatch[2]) };
+  }
+  const capMatch = String(captionText || '').match(/\b(?:page|pg|p)\s*[-.:]?\s*(\d{1,2})\b/i);
+  if (capMatch) {
+    const curr = Number(capMatch[1]);
+    if (curr >= 1 && curr <= MAX_PAGES_PURCHASE) {
+      return { current: curr, total: MAX_PAGES_PURCHASE };
+    }
+  }
+  return null;
+}
+
+/**
+ * Extract Invoice Number, Delivery/Job Challan No, Date, Amount, Purchase/Bill No, and Page Info from OCR/PDF text.
+ */
+function parseDocumentMetadataFromText(text, captionText = '') {
+  if (!text) {
+    return {
+      invoiceNo: null,
+      challanNo: null,
+      deliveryChallanNo: null,
+      jobChallanNo: null,
+      numericChallanNo: null,
+      purchaseNo: null,
+      dateIso: null,
+      dates: [],
+      amount: null,
+      amounts: [],
+      pageInfo: parsePageInfo('', captionText)
+    };
+  }
 
   const normalizePrefix = (raw) => {
     const p = String(raw || '').toUpperCase().trim();
@@ -336,11 +503,26 @@ function parseDocumentMetadataFromText(text) {
     invoiceNo = `${prefix}/${fy1}-${fy2}/${seq}`;
   }
 
+  // Delivery Challan (e.g. SO-1001, SO-1002)
+  let deliveryChallanNo = null;
+  const dcMatch = text.match(/\b(SO[-\/]\d{2,6})\b/i);
+  if (dcMatch) {
+    deliveryChallanNo = dcMatch[1].toUpperCase().replace('/', '-');
+  }
+
+  // Job Challan (e.g. ESC-001, JC-101, EJC-12, ES-102, EW-105, YJ-12)
+  let jobChallanNo = null;
+  const jcMatch = text.match(/(?:Job\s*Challan|Challan\s*No\.?)?\s*[:.#-]?\s*\b((?:ESC|EJC|JC|ES|EW|YJ|EF|EDP)[-\/]\d{1,6})\b/i);
+  if (jcMatch && !dcMatch) {
+    jobChallanNo = jcMatch[1].toUpperCase();
+  }
+
   let challanNo = null;
-  const challanMatch = text.match(/\b((?:EDP|EE|EF|SO|EW|YJ|ES|YJMC|EFMC)[-\/]\d{2,6})\b/i);
+  const challanMatch = text.match(/\b((?:EDP|EE|EF|SO|EW|YJ|ES|YJMC|EFMC|ESC|EJC|JC)[-\/]\d{2,6})\b/i);
   if (challanMatch) {
     challanNo = challanMatch[1].toUpperCase();
   }
+
   let numericChallanNo = null;
   const numChallanMatch = text.match(/(?:Challan\s*No\.?|Delivery\s*Challan)\s*[:.#-]?\s*(\d{3,6})\b/i);
   if (numChallanMatch) {
@@ -353,32 +535,30 @@ function parseDocumentMetadataFromText(text) {
     purchaseNo = purMatch[1].toUpperCase().replace(/\s+/g, '');
   }
 
-  let dateIso = null;
-  const dateMatch = text.match(/\b(\d{2})[-\/.](\d{2})[-\/.](20\d{2})\b/);
-  if (dateMatch) {
-    dateIso = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
-  }
+  const { dates, amounts } = extractDatesAndAmounts(text);
+  const dateIso = dates[0] || null;
+  const amount = amounts.length > 0 ? Math.max(...amounts) : null;
+  const pageInfo = parsePageInfo(text, captionText);
 
-  let amount = null;
-  const amtMatch = text.match(/(?:Net\s*Receivable|Grand\s*Total|Total\s*Amount|Invoice\s*Total|Total)\s*[:.]?\s*(?:Rs\.?|₹)?\s*([\d,]+(?:\.\d{1,2})?)/i);
-  if (amtMatch) {
-    const parsedAmt = Number(amtMatch[1].replace(/,/g, ''));
-    if (!isNaN(parsedAmt) && parsedAmt > 0) amount = parsedAmt;
-  }
-
-  let pageInfo = null;
-  const pageMatch = text.match(/Page\s*(\d+)\s*of\s*(\d+)/i);
-  if (pageMatch) {
-    pageInfo = { current: Number(pageMatch[1]), total: Number(pageMatch[2]) };
-  }
-
-  return { invoiceNo, challanNo, numericChallanNo, purchaseNo, dateIso, amount, pageInfo };
+  return {
+    invoiceNo,
+    challanNo,
+    deliveryChallanNo,
+    jobChallanNo,
+    numericChallanNo,
+    purchaseNo,
+    dateIso,
+    dates,
+    amount,
+    amounts,
+    pageInfo
+  };
 }
 
 /**
  * Extract Sales Invoice/Challan Metadata across orientations using local Tesseract on paper-cropped buffer.
  */
-async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null) {
+async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null, captionText = '') {
   const baseBuf = preCroppedBuf || (await autoCropPaper(imageBuffer));
   const baseMeta = await sharp(baseBuf).metadata();
   const isPortrait = (baseMeta.height || 0) >= (baseMeta.width || 0);
@@ -392,12 +572,12 @@ async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null) {
   for (const angle of angles) {
     try {
       const text = await runTesseractAtAngle(baseBuf, angle);
-      const parsed = parseDocumentMetadataFromText(text);
-      if (parsed.invoiceNo || parsed.purchaseNo) {
+      const parsed = parseDocumentMetadataFromText(text, captionText);
+      if (parsed.invoiceNo || parsed.purchaseNo || parsed.deliveryChallanNo || parsed.jobChallanNo) {
         return { ...parsed, angle, ocrText: text };
       }
       if (!partialMeta.challanNo && parsed.challanNo) partialMeta = { ...partialMeta, ...parsed };
-      if (!foundHeaderAngle && /TAX\s*INVOICE|CHALLAN|ELITE\s*DIGITAL|YAMUNAJI|ELITE\s*FABTEX|ELITE\s*EDITION/i.test(text)) {
+      if (!foundHeaderAngle && /TAX\s*INVOICE|CHALLAN|ELITE\s*DIGITAL|YAMUNAJI|ELITE\s*FABTEX|ELITE\s*EDITION|SOBISE/i.test(text)) {
         foundHeaderAngle = angle;
         bestAngle = angle;
       }
@@ -436,15 +616,19 @@ async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null) {
         timeout: 15000,
         maxBuffer: 4 * 1024 * 1024
       });
-      const parsedBox = parseDocumentMetadataFromText(boxText);
-      if (parsedBox.invoiceNo || parsedBox.purchaseNo) {
+      const parsedBox = parseDocumentMetadataFromText(boxText, captionText);
+      if (parsedBox.invoiceNo || parsedBox.purchaseNo || parsedBox.deliveryChallanNo || parsedBox.jobChallanNo) {
+        const mergedDates = Array.from(new Set([...(partialMeta.dates || []), ...(parsedBox.dates || [])]));
+        const mergedAmts = Array.from(new Set([...(partialMeta.amounts || []), ...(parsedBox.amounts || [])]));
         return {
           ...partialMeta,
           ...parsedBox,
+          dates: mergedDates,
+          amounts: mergedAmts,
           dateIso: parsedBox.dateIso || partialMeta.dateIso || null,
           amount: parsedBox.amount || partialMeta.amount || null,
           angle: candAngle,
-          ocrText: boxText
+          ocrText: `${bestText}\n${boxText}`
         };
       }
 
@@ -453,15 +637,19 @@ async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null) {
         timeout: 15000,
         maxBuffer: 4 * 1024 * 1024
       });
-      const parsedSparse = parseDocumentMetadataFromText(sparseText);
-      if (parsedSparse.invoiceNo || parsedSparse.purchaseNo || parsedSparse.challanNo) {
+      const parsedSparse = parseDocumentMetadataFromText(sparseText, captionText);
+      if (parsedSparse.invoiceNo || parsedSparse.purchaseNo || parsedSparse.challanNo || parsedSparse.deliveryChallanNo || parsedSparse.jobChallanNo) {
+        const mergedDates = Array.from(new Set([...(partialMeta.dates || []), ...(parsedSparse.dates || [])]));
+        const mergedAmts = Array.from(new Set([...(partialMeta.amounts || []), ...(parsedSparse.amounts || [])]));
         return {
           ...partialMeta,
           ...parsedSparse,
+          dates: mergedDates,
+          amounts: mergedAmts,
           dateIso: parsedSparse.dateIso || partialMeta.dateIso || null,
           amount: parsedSparse.amount || partialMeta.amount || null,
           angle: candAngle,
-          ocrText: sparseText
+          ocrText: `${bestText}\n${sparseText}`
         };
       }
     } catch (boxErr) {
@@ -475,11 +663,15 @@ async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null) {
   return {
     invoiceNo: null,
     challanNo: partialMeta.challanNo || null,
+    deliveryChallanNo: partialMeta.deliveryChallanNo || null,
+    jobChallanNo: partialMeta.jobChallanNo || null,
     numericChallanNo: partialMeta.numericChallanNo || null,
     purchaseNo: null,
     dateIso: partialMeta.dateIso || null,
+    dates: partialMeta.dates || [],
     amount: partialMeta.amount || null,
-    pageInfo: partialMeta.pageInfo || null,
+    amounts: partialMeta.amounts || [],
+    pageInfo: partialMeta.pageInfo || parsePageInfo(bestText, captionText),
     angle: bestAngle,
     ocrText: bestText
   };
@@ -562,11 +754,64 @@ async function detectPhysicalSignatureOrStamp(imageBuffer, uprightAngle = 0) {
 }
 
 /**
- * Find matching BillingInvoice, FabricChallan, or BillingPurchase in MongoDB (Sales / Challan flow).
+ * Shared Date / Amount / Party cross-check note builder.
+ */
+function buildCrossCheckNote({ ocrText = '', dates = [], amounts = [], expectedDate, expectedAmount, expectedParty }) {
+  const warnings = [];
+  const cleanOcr = String(ocrText || '');
+  const upperOcr = cleanOcr.toUpperCase();
+
+  // 1. Date Check (> 5 days gap when OCR extracted clear dates)
+  if (expectedDate) {
+    const dbDt = new Date(expectedDate);
+    if (!isNaN(dbDt.getTime())) {
+      const dbIso = dbDt.toISOString().split('T')[0];
+      const candidateDates = Array.isArray(dates) ? dates.filter(Boolean) : [];
+      if (candidateDates.length > 0) {
+        const withinTolerance = candidateDates.some(
+          (d) => Math.abs(new Date(d).getTime() - dbDt.getTime()) <= 5 * 24 * 60 * 60 * 1000
+        );
+        if (!withinTolerance) {
+          warnings.push(`⚠️ Date Mismatch: Photo shows ${candidateDates[0]} vs ERP Date ${dbIso}`);
+        }
+      }
+    }
+  }
+
+  // 2. Amount Check (> max(₹15, 1.5%) gap when OCR extracted clear total)
+  const dbAmt = Number(expectedAmount || 0);
+  if (dbAmt > 0 && Array.isArray(amounts) && amounts.length > 0) {
+    const tol = Math.max(15, dbAmt * 0.015);
+    const hasMatch = amounts.some((a) => Math.abs(Number(a) - dbAmt) <= tol);
+    if (!hasMatch) {
+      const ocrBestAmt = Math.max(...amounts);
+      warnings.push(`⚠️ Amount Mismatch: Photo shows ₹${ocrBestAmt.toLocaleString('en-IN')} vs ERP ₹${dbAmt.toLocaleString('en-IN')}`);
+    }
+  }
+
+  // 3. Party Name Cross-Check (only when OCR extracted rich text > 100 chars)
+  if (expectedParty && upperOcr.length >= 100) {
+    const stopWords = new Set(['PVT', 'LTD', 'LIMITED', 'PRIVATE', 'TEXTILE', 'TEXTILES', 'FASHION', 'CREATION', 'CREATIONS', 'MILLS', 'FABRICS', 'INDUSTRIES', 'TRADING', 'INDIA', 'ENTERPRISE', 'ENTERPRISES', 'COMPANIES', 'AND', 'THE']);
+    const tokens = String(expectedParty)
+      .toUpperCase()
+      .split(/[^A-Z0-9]+/)
+      .filter((t) => t.length >= 4 && !stopWords.has(t));
+    if (tokens.length > 0 && !tokens.some((tok) => upperOcr.includes(tok))) {
+      warnings.push(`⚠️ Party Check: "${expectedParty}" not clearly seen in photo OCR — please verify party`);
+    }
+  }
+
+  return warnings.join('\n');
+}
+
+/**
+ * Find matching BillingInvoice, DeliveryChallan, JobChallan, FabricChallan, or BillingPurchase in MongoDB.
  */
 async function findMatchingDocument(meta) {
-  let crossCheckNote = '';
+  const ocrDates = meta.dates && meta.dates.length > 0 ? meta.dates : (meta.dateIso ? [meta.dateIso] : []);
+  const ocrAmounts = meta.amounts && meta.amounts.length > 0 ? meta.amounts : (meta.amount ? [meta.amount] : []);
 
+  // 1. BillingInvoice
   if (meta.invoiceNo) {
     const escaped = meta.invoiceNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let inv = await BillingInvoice.findOne({ invoiceNo: new RegExp(`^${escaped}$`, 'i') });
@@ -579,19 +824,55 @@ async function findMatchingDocument(meta) {
       }
     }
     if (inv) {
-      if (meta.dateIso && inv.invoiceDate) {
-        const dbDate = new Date(inv.invoiceDate).toISOString().split('T')[0];
-        if (dbDate !== meta.dateIso) {
-          const diffDays = Math.abs((new Date(meta.dateIso) - new Date(dbDate)) / (1000 * 60 * 60 * 24));
-          if (diffDays > 35) {
-            crossCheckNote = `⚠️ Note: OCR Date (${meta.dateIso}) differs from DB Date (${dbDate})`;
-          }
-        }
-      }
+      const crossCheckNote = buildCrossCheckNote({
+        ocrText: meta.ocrText,
+        dates: ocrDates,
+        amounts: ocrAmounts,
+        expectedDate: inv.invoiceDate,
+        expectedAmount: inv.grandTotal,
+        expectedParty: inv.customer?.businessName || inv.customer?.name
+      });
       return { docType: 'invoice', doc: inv, matchedBy: 'invoiceNo', crossCheckNote };
     }
   }
 
+  // 2. DeliveryChallan (e.g. SO-1001)
+  const dcCandidate = meta.deliveryChallanNo || (meta.challanNo && /^SO[-]/i.test(meta.challanNo) ? meta.challanNo : null);
+  if (dcCandidate) {
+    const escDc = dcCandidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const dc = await DeliveryChallan.findOne({ challanNo: new RegExp(`^${escDc}$`, 'i') });
+    if (dc) {
+      const crossCheckNote = buildCrossCheckNote({
+        ocrText: meta.ocrText,
+        dates: ocrDates,
+        amounts: ocrAmounts,
+        expectedDate: dc.challanDate,
+        expectedAmount: dc.grandTotal,
+        expectedParty: dc.customer?.businessName || dc.customer?.name
+      });
+      return { docType: 'delivery_challan', doc: dc, matchedBy: `DeliveryChallan (${dc.challanNo})`, crossCheckNote };
+    }
+  }
+
+  // 3. JobChallan (e.g. ESC-001, JC-101, EW-102)
+  const jcCandidate = meta.jobChallanNo || meta.challanNo;
+  if (jcCandidate) {
+    const escJc = jcCandidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const jc = await JobChallan.findOne({ challanNo: new RegExp(`^${escJc}$`, 'i') }).sort({ createdAt: -1 });
+    if (jc) {
+      const crossCheckNote = buildCrossCheckNote({
+        ocrText: meta.ocrText,
+        dates: ocrDates,
+        amounts: ocrAmounts,
+        expectedDate: jc.challanDate,
+        expectedAmount: jc.totalValue,
+        expectedParty: jc.party?.name
+      });
+      return { docType: 'job_challan', doc: jc, matchedBy: `JobChallan (${jc.challanNo})`, crossCheckNote };
+    }
+  }
+
+  // 4. BillingInvoice via linked ourChallanNo
   if (meta.challanNo) {
     const escChal = meta.challanNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const candidates = await BillingInvoice.find({
@@ -599,31 +880,58 @@ async function findMatchingDocument(meta) {
     }).sort({ created_at: -1 }).limit(5);
 
     if (candidates.length === 1) {
-      return { docType: 'invoice', doc: candidates[0], matchedBy: `Challan (${meta.challanNo})`, crossCheckNote };
+      const picked = candidates[0];
+      const crossCheckNote = buildCrossCheckNote({
+        ocrText: meta.ocrText,
+        dates: ocrDates,
+        amounts: ocrAmounts,
+        expectedDate: picked.invoiceDate,
+        expectedAmount: picked.grandTotal,
+        expectedParty: picked.customer?.businessName || picked.customer?.name
+      });
+      return { docType: 'invoice', doc: picked, matchedBy: `Challan (${meta.challanNo})`, crossCheckNote };
     }
     if (candidates.length > 1) {
       const byDate = meta.dateIso
         ? candidates.find((c) => c.invoiceDate && new Date(c.invoiceDate).toISOString().split('T')[0] === meta.dateIso)
         : null;
       const byAmt = meta.amount
-        ? candidates.find((c) => Math.abs(Number(c.grandTotal || 0) - meta.amount) <= 5)
+        ? candidates.find((c) => Math.abs(Number(c.grandTotal || 0) - meta.amount) <= 15)
         : null;
       const picked = byDate || byAmt || candidates[0];
+      const crossCheckNote = buildCrossCheckNote({
+        ocrText: meta.ocrText,
+        dates: ocrDates,
+        amounts: ocrAmounts,
+        expectedDate: picked.invoiceDate,
+        expectedAmount: picked.grandTotal,
+        expectedParty: picked.customer?.businessName || picked.customer?.name
+      });
       return { docType: 'invoice', doc: picked, matchedBy: `Challan (${meta.challanNo}) + Date/Amt`, crossCheckNote };
     }
   }
 
+  // 5. BillingPurchase explicit PUR/... fallback
   if (meta.purchaseNo) {
     const escPur = meta.purchaseNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const pur = await BillingPurchase.findOne({ purchaseNo: new RegExp(`^${escPur}$`, 'i') });
     if (pur) {
-      return { docType: 'purchase', doc: pur, matchedBy: 'purchaseNo', crossCheckNote };
+      return { docType: 'purchase', doc: pur, matchedBy: 'purchaseNo', crossCheckNote: '' };
     }
   }
 
+  // 6. FabricChallan numeric challan
   if (meta.numericChallanNo) {
     const chal = await FabricChallan.findOne({ challanNo: meta.numericChallanNo });
     if (chal) {
+      const crossCheckNote = buildCrossCheckNote({
+        ocrText: meta.ocrText,
+        dates: ocrDates,
+        amounts: [],
+        expectedDate: chal.date,
+        expectedAmount: 0,
+        expectedParty: chal.partyName
+      });
       return { docType: 'challan', doc: chal, matchedBy: `FabricChallan #${meta.numericChallanNo}`, crossCheckNote };
     }
   }
@@ -655,12 +963,26 @@ async function extractRawTextFromPdf(pdfBuffer) {
   }
 }
 
-async function extractMetadataFromPdf(pdfBuffer) {
+async function extractMetadataFromPdf(pdfBuffer, captionText = '') {
   const text = await extractRawTextFromPdf(pdfBuffer);
   if (text && text.trim().length > 20) {
-    return { ...parseDocumentMetadataFromText(text), isPdfText: true, ocrText: text };
+    return { ...parseDocumentMetadataFromText(text, captionText), isPdfText: true, ocrText: text };
   }
-  return { invoiceNo: null, challanNo: null, numericChallanNo: null, purchaseNo: null, dateIso: null, amount: null, pageInfo: null, isPdfText: false, ocrText: '' };
+  return {
+    invoiceNo: null,
+    challanNo: null,
+    deliveryChallanNo: null,
+    jobChallanNo: null,
+    numericChallanNo: null,
+    purchaseNo: null,
+    dateIso: null,
+    dates: [],
+    amount: null,
+    amounts: [],
+    pageInfo: parsePageInfo('', captionText),
+    isPdfText: false,
+    ocrText: ''
+  };
 }
 
 /**
@@ -692,14 +1014,12 @@ async function extractFullPurchaseTextFromImage(imageBuffer, croppedPaper) {
         bestText = text;
         bestAngle = angle;
       }
-      // Early exit if strong GSTIN + Invoice match found at primary angle
       if (score >= 9) break;
     } catch (err) {
       logger.warn(`[PurchaseBillBot] OCR angle ${angle} error:`, err.message);
     }
   }
 
-  // Run a second pass at bestAngle with sparse-text --psm 11 & higher resolution to catch floating bill numbers
   try {
     const sparseText = await runTesseractAtAngle(baseBuf, bestAngle, '11', 2100);
     if (sparseText) {
@@ -713,41 +1033,16 @@ async function extractFullPurchaseTextFromImage(imageBuffer, croppedPaper) {
 }
 
 /**
- * Normalize month name date formats (e.g. 05-Dec-2026) and DD-MM-YYYY to YYYY-MM-DD.
+ * Heuristic Vendor Bill No. extractor for unmatched bills.
  */
-function extractDatesAndAmounts(text) {
-  const dates = new Set();
-  const numericMatches = text.matchAll(/\b(\d{2})[-\/.](\d{2})[-\/.](20\d{2})\b/g);
-  for (const m of numericMatches) {
-    const month = Number(m[2]);
-    const day = Number(m[1]);
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      dates.add(`${m[3]}-${m[2]}-${m[1]}`);
-    }
+function extractVendorBillNoHint(ocrText = '') {
+  const match = String(ocrText || '').match(
+    /(?:Tax\s*Invoice|Bill|Invoice|Inv)\s*(?:No\.?|Number|#)\s*[:.#\-]?\s*([A-Z0-9][A-Z0-9\/\-]{1,22})/i
+  );
+  if (match && !/^(?:DATE|DT|GSTIN|PAGE|OF|NO)$/i.test(match[1])) {
+    return match[1].toUpperCase();
   }
-
-  const monthMap = { JAN: '01', FEB: '02', MAR: '03', APR: '04', MAY: '05', JUN: '06', JUL: '07', AUG: '08', SEP: '09', OCT: '10', NOV: '11', DEC: '12' };
-  const alphaMatches = text.matchAll(/\b(\d{1,2})[-\/\s]([A-Za-z]{3})[-\/\s](20\d{2})\b/g);
-  for (const m of alphaMatches) {
-    const mm = monthMap[m[2].toUpperCase()];
-    if (mm) {
-      dates.add(`${m[3]}-${mm}-${m[1].padStart(2, '0')}`);
-    }
-  }
-
-  const amounts = new Set();
-  const labeledAmts = text.matchAll(/(?:Net\s*(?:Amount|Payable)|Grand\s*Total|Invoice\s*Total|Bill\s*Amount|Total\s*(?:Amount|Value)?)\s*[:=\-]?\s*(?:Rs\.?|INR|₹)?\s*([\d,]{2,12}(?:\.\d{1,2})?)/gi);
-  for (const m of labeledAmts) {
-    const num = Number(m[1].replace(/,/g, ''));
-    if (!isNaN(num) && num >= 50) amounts.add(num);
-  }
-  const rsAmts = text.matchAll(/(?:Rs\.?|₹)\s*([\d,]{3,12}(?:\.\d{1,2})?)/gi);
-  for (const m of rsAmts) {
-    const num = Number(m[1].replace(/,/g, ''));
-    if (!isNaN(num) && num >= 50) amounts.add(num);
-  }
-
-  return { dates: Array.from(dates), amounts: Array.from(amounts) };
+  return '';
 }
 
 /**
@@ -787,6 +1082,7 @@ async function getOurCompanyRegistry() {
 async function findMatchingPurchase({ ocrText, captionText = '' }) {
   const combinedText = `${ocrText || ''}\n${captionText || ''}`;
   const upperText = combinedText.toUpperCase();
+  const pageInfo = parsePageInfo(ocrText, captionText);
 
   // 1. Direct purchaseNo (PUR/...) check
   const purMatch = combinedText.match(/\b(PUR\s*[\/\\|]\s*\d{2}\s*[-–—.]\s*\d{2}\s*[\/\\|]\s*\d{1,6})\b/i);
@@ -795,11 +1091,18 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
     const esc = pNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const direct = await BillingPurchase.findOne({ purchaseNo: new RegExp(`^${esc}$`, 'i') });
     if (direct) {
-      return { doc: direct, matchedBy: `purchaseNo (${direct.purchaseNo})`, score: 200 };
+      const { dates, amounts } = extractDatesAndAmounts(combinedText);
+      return {
+        doc: direct,
+        matchedBy: `purchaseNo (${direct.purchaseNo})`,
+        score: 200,
+        pageInfo,
+        extractedSummary: { buyerEntities: [], vendorGstins: [], dates, amounts, billNoHint: extractVendorBillNoHint(combinedText) }
+      };
     }
   }
 
-  // 2. Extract all 15-char GSTINs (allow minor OCR 0/O confusion and 1-char fuzzing later)
+  // 2. Extract all 15-char GSTINs
   const gstinMatches = upperText.match(/\b\d{2}[A-Z0-9]{5}\d{4}[A-Z][0-9A-Z]Z[0-9A-Z]\b/g) || [];
   const extractedGstins = Array.from(new Set(gstinMatches));
 
@@ -823,8 +1126,7 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
 
   const buyerEntities = Array.from(buyerEntitiesSet);
   const { dates, amounts } = extractDatesAndAmounts(combinedText);
-  const pageMatch = combinedText.match(/Page\s*(\d+)\s*of\s*(\d+)/i);
-  const pageInfo = pageMatch ? { current: Number(pageMatch[1]), total: Number(pageMatch[2]) } : null;
+  const billNoHint = extractVendorBillNoHint(combinedText);
 
   // 3. Query BillingPurchase candidates
   let candidates = [];
@@ -875,7 +1177,6 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
       vendorMatched = true;
       signals.push('Vendor GSTIN');
     } else if (candVendorGstin && candVendorGstin.length === 15) {
-      // Fuzzy 13/15 GSTIN match in case OCR misread 1-2 characters
       const fuzzyHit = vendorGstins.some((vg) => {
         let same = 0;
         for (let k = 0; k < 15; k++) if (vg[k] === candVendorGstin[k]) same++;
@@ -888,7 +1189,6 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
       }
     }
 
-    // Vendor Name keyword match
     const stopWords = new Set(['PVT', 'LTD', 'LIMITED', 'PRIVATE', 'TEXTILE', 'TEXTILES', 'FASHION', 'CREATION', 'CREATIONS', 'MILLS', 'FABRICS', 'INDUSTRIES', 'TRADING', 'INDIA', 'ENTERPRISE', 'ENTERPRISES', 'COMPANIES', 'AND']);
     const vendorTokens = String(cand.vendorName || cand.vendor?.businessName || cand.vendor?.name || '')
       .toUpperCase()
@@ -900,16 +1200,14 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
       if (!signals.includes('Vendor GSTIN')) signals.push('Vendor Name');
     }
 
-    // Buyer company entity match
     if (buyerEntities.includes(cand.companyEntity)) {
       score += 35;
       signals.push(`Buyer (${cand.companyEntity})`);
     }
 
-    // Amount match (+- Rs 5)
     const candAmt = Number(cand.grandTotal || cand.totalAmount || 0);
     if (candAmt > 0 && amounts.length > 0) {
-      if (amounts.some((a) => Math.abs(a - candAmt) <= 5)) {
+      if (amounts.some((a) => Math.abs(a - candAmt) <= Math.max(10, candAmt * 0.01))) {
         score += 45;
         signals.push(`Amt ₹${candAmt}`);
       }
@@ -918,7 +1216,6 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
       signals.push(`Amt ₹${candAmt}`);
     }
 
-    // Date match (+- 2 days against billDate or date)
     const candDateRaw = cand.billDate || cand.date;
     if (candDateRaw && dates.length > 0) {
       const candMs = new Date(candDateRaw).getTime();
@@ -929,11 +1226,8 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
       }
     }
 
-    // Tie-breaker: prefer purchases not yet uploaded
     if (!cand.signedCopy?.images?.length) score += 2;
 
-    // Require strong multi-signal confidence:
-    // either billNo + at least 1 other signal (score >= 120), OR vendor + date + amount (score >= 120)
     if (score >= 120 && (billMatched || (vendorMatched && signals.length >= 3)) && score > bestScore) {
       bestScore = score;
       bestDoc = cand;
@@ -946,8 +1240,40 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
     matchedBy: bestSignals.join(' + '),
     score: bestScore,
     pageInfo,
-    extractedSummary: { buyerEntities, vendorGstins, dates, amounts }
+    extractedSummary: { buyerEntities, vendorGstins, dates, amounts, billNoHint }
   };
+}
+
+/**
+ * Build GSTR-2B / GSTIN ITC Verification badge for a BillingPurchase.
+ */
+function buildGstItcBadge(pur, ocrVendorGstins = []) {
+  if (!pur) return '';
+  const erpGstin = String(pur.vendor?.gstin || '').trim().toUpperCase();
+  const totalTax = Number(pur.totalTax || pur.gstAmount || 0);
+  const taxLabel = pur.taxType === 'IGST' ? `IGST ₹${totalTax.toLocaleString('en-IN')}` : `CGST+SGST ₹${totalTax.toLocaleString('en-IN')}`;
+
+  if (!erpGstin) {
+    if (ocrVendorGstins.length > 0) {
+      return `🏷️ GST Check: Bill GSTIN \`${ocrVendorGstins[0]}\` not saved in ERP vendor — update GSTIN for GSTR-2B ITC`;
+    }
+    return `🏷️ GST Check: No Vendor GSTIN in ERP (Unregistered / Verify GSTR-2B)`;
+  }
+
+  const validFormat = GSTIN_REGEX.test(erpGstin);
+  if (ocrVendorGstins.length > 0 && !ocrVendorGstins.includes(erpGstin)) {
+    return `⚠️ GST Mismatch: Bill shows \`${ocrVendorGstins[0]}\` vs ERP \`${erpGstin}\``;
+  }
+
+  if (!validFormat) {
+    return `⚠️ GST Check: Invalid GSTIN format \`${erpGstin}\` — verify GSTR-2B`;
+  }
+
+  if (totalTax > 0) {
+    return `🏷️ GST Check: \`${erpGstin}\` · B2B ITC Ready (${taxLabel})`;
+  }
+
+  return `🏷️ GST Check: \`${erpGstin}\` · Registered B2B (0% / Exempt Tax)`;
 }
 
 /**
@@ -964,6 +1290,8 @@ async function applySignedCopyUpload({
   sigCheck,
   matchedBy,
   crossCheckNote,
+  extraBadges = '',
+  maxPages = MAX_PAGES_SALES,
   postReplyFn,
   message,
   user,
@@ -973,6 +1301,13 @@ async function applySignedCopyUpload({
     await postReplyFn({
       content: `ℹ️ Already Approved — **${docLabel}** (${compLabel}) already has an **APPROVED** copy.`,
       replyTo: message._id,
+      activityMeta: {
+        action: 'SIGNED_COPY_UPLOADED',
+        module: docType === 'purchase' ? 'Purchase' : 'Billing',
+        recordRef: docLabel,
+        recordId: String(doc._id),
+        recordData: { docType, docLabel }
+      },
       io
     });
     return;
@@ -982,29 +1317,39 @@ async function applySignedCopyUpload({
     ? doc.signedCopy.images.filter(Boolean)
     : [];
 
+  const cap = Math.min(maxPages, pageInfo?.total || maxPages);
   const isMultiPageExtra = Boolean(
-    pageInfo &&
-    pageInfo.total > 1 &&
     !existingImages.includes(attachmentUrl) &&
-    existingImages.length < Math.min(2, pageInfo.total)
+    existingImages.length > 0 &&
+    existingImages.length < cap &&
+    ((pageInfo && pageInfo.total > 1) || (docType === 'purchase' && existingImages.length < MAX_PAGES_PURCHASE))
   );
 
   if (doc.signedCopy?.status === 'PENDING' && existingImages.length > 0 && !isMultiPageExtra) {
     await postReplyFn({
-      content: `ℹ️ Already Sent — **${docLabel}** (${compLabel}) was already uploaded by ${doc.signedCopy.uploadedByName || 'a user'}.\nCurrent Status: **Pending Admin Approval**.`,
+      content: `ℹ️ Already Sent — **${docLabel}** (${compLabel}) already has ${existingImages.length} file(s) uploaded by ${doc.signedCopy.uploadedByName || 'a user'}.\nCurrent Status: **Pending Admin Approval** *(Admin can reply \`approve\` or \`reject <reason>\` here)*.`,
       replyTo: message._id,
+      activityMeta: {
+        action: 'SIGNED_COPY_UPLOADED',
+        module: docType === 'purchase' ? 'Purchase' : 'Billing',
+        recordRef: docLabel,
+        recordId: String(doc._id),
+        recordData: { docType, docLabel }
+      },
       io
     });
     return;
   }
 
-  const nextImages = [...existingImages, attachmentUrl].slice(0, 2);
+  const nextImages = existingImages.includes(attachmentUrl)
+    ? existingImages.slice(0, maxPages)
+    : [...existingImages, attachmentUrl].slice(0, maxPages);
   const uploaderName = user?.name || message.senderName || 'Staff User';
   const uploaderId = String(user?.id || user?._id || message.senderId || 'user');
 
   doc.signedCopy = {
     images: nextImages,
-    status: 'PENDING', // Strictly PENDING — Admin approves manually
+    status: 'PENDING',
     uploadedAt: new Date(),
     uploadedBy: uploaderId,
     uploadedByName: uploaderName,
@@ -1027,14 +1372,65 @@ async function applySignedCopyUpload({
     });
   }
 
-  const pageLabel = pageInfo ? ` · Page ${pageInfo.current} of ${pageInfo.total}` : '';
+  const pageLabel = pageInfo
+    ? ` · Page ${pageInfo.current} of ${pageInfo.total}`
+    : (nextImages.length > 1 ? ` · Page ${nextImages.length}` : '');
   const matchInfo = matchedBy && matchedBy !== 'invoiceNo' ? ` (Matched via ${matchedBy})` : '';
   const extraNote = crossCheckNote ? `\n${crossCheckNote}` : '';
+  const badgeNote = extraBadges ? `\n${extraBadges}` : '';
+
   await postReplyFn({
-    content: `✅ Uploaded to **${compLabel}** → **${docLabel}** (${partyName}${pageLabel})${matchInfo}\nCheck: ${sigCheck.reason}${extraNote}\nStatus: **Pending Admin Approval**`,
+    content: `✅ Uploaded to **${compLabel}** → **${docLabel}** (${partyName}${pageLabel})${matchInfo}\nCheck: ${sigCheck.reason}${badgeNote}${extraNote}\nStatus: **Pending Admin Approval** *(Admin: reply \`approve\` or \`reject <reason>\`)*`,
     replyTo: message._id,
+    activityMeta: {
+      action: 'SIGNED_COPY_UPLOADED',
+      module: docType === 'purchase' ? 'Purchase' : 'Billing',
+      recordRef: docLabel,
+      recordId: String(doc._id),
+      recordData: { docType, docLabel }
+    },
     io
   });
+}
+
+/**
+ * Resolve doc label across Invoice, DeliveryChallan, JobChallan, FabricChallan, BillingPurchase.
+ */
+function getDocDisplayFields(docType, doc) {
+  if (!doc) return { docLabel: '', compLabel: 'ERP', partyName: 'Party' };
+  if (docType === 'purchase') {
+    return {
+      docLabel: doc.billNo ? `Bill #${doc.billNo} (${doc.purchaseNo})` : doc.purchaseNo,
+      compLabel: doc.companyEntity || 'Elite Digital Print',
+      partyName: doc.vendor?.businessName || doc.vendorName || doc.vendor?.name || 'Vendor'
+    };
+  }
+  if (docType === 'delivery_challan') {
+    return {
+      docLabel: `DC ${doc.challanNo}`,
+      compLabel: doc.companyEntity || 'Sobise',
+      partyName: doc.customer?.businessName || doc.customer?.name || 'Customer'
+    };
+  }
+  if (docType === 'job_challan') {
+    return {
+      docLabel: `Job Challan ${doc.challanNo}`,
+      compLabel: doc.companyName || doc.companyEntity || 'Elite Stitching',
+      partyName: doc.party?.name || 'Job Party'
+    };
+  }
+  if (docType === 'challan') {
+    return {
+      docLabel: `Challan #${doc.challanNo}`,
+      compLabel: doc.companyEntity || 'Elite Digital Print',
+      partyName: doc.partyName || 'Party'
+    };
+  }
+  return {
+    docLabel: doc.invoiceNo || String(doc._id),
+    compLabel: doc.companyEntity || 'Elite Digital Print',
+    partyName: doc.customer?.businessName || doc.customer?.name || 'Party'
+  };
 }
 
 /**
@@ -1042,35 +1438,58 @@ async function applySignedCopyUpload({
  */
 async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf, isImage, attachment, user, io }) {
   const buffer = await fetchAttachmentBuffer(attachmentUrl);
+  const captionText = message.content || '';
   let meta;
   let sigCheck;
 
   if (isPdf) {
-    meta = await extractMetadataFromPdf(buffer);
+    meta = await extractMetadataFromPdf(buffer, captionText);
     sigCheck = { isSigned: true, signatureType: 'pdf_document', reason: 'PDF signed copy uploaded' };
   } else {
     const croppedPaper = await autoCropPaper(buffer);
-    meta = await extractInvoiceMetadata(buffer, croppedPaper);
+    const quality = await checkImageReadability(buffer, croppedPaper);
+    meta = await extractInvoiceMetadata(buffer, croppedPaper, captionText);
+    const ocrAlnumLen = String(meta.ocrText || '').replace(/[^a-zA-Z0-9]/g, '').length;
+
+    if (!quality.isReadable && ocrAlnumLen < 15 && !meta.invoiceNo && !meta.deliveryChallanNo && !meta.jobChallanNo && !meta.challanNo) {
+      await postToSignaturedCopyGroup({
+        content: `⚠️ **Photo Rejected — Too blurry, dark, or low-resolution** (${quality.issue}).\nTip: Please retake flat in bright light so the **Invoice/Challan No. & signature** are sharp and readable.`,
+        replyTo: message._id,
+        io
+      });
+      return;
+    }
+
     sigCheck = await detectPhysicalSignatureOrStamp(buffer, meta.angle || 0);
   }
 
-  if (!meta.invoiceNo && !meta.challanNo && !meta.purchaseNo && !meta.numericChallanNo && message.content) {
-    meta = { ...meta, ...parseDocumentMetadataFromText(message.content) };
+  if (!meta.invoiceNo && !meta.deliveryChallanNo && !meta.jobChallanNo && !meta.challanNo && !meta.purchaseNo && !meta.numericChallanNo && captionText) {
+    const capParsed = parseDocumentMetadataFromText(captionText, captionText);
+    meta = {
+      ...meta,
+      ...capParsed,
+      dates: Array.from(new Set([...(meta.dates || []), ...(capParsed.dates || [])])),
+      amounts: Array.from(new Set([...(meta.amounts || []), ...(capParsed.amounts || [])]))
+    };
   }
 
-  if (!meta.invoiceNo && !meta.challanNo && !meta.purchaseNo && !meta.numericChallanNo) {
-    await postToSignaturedCopyGroup({
-      content: `⚠️ Could not read Invoice / Challan Number from ${isPdf ? 'PDF' : 'image'} (${attachment.fileName || 'file'}).\nSignature check: ${sigCheck.isSigned ? '✅ ' + sigCheck.reason : '❌ ' + sigCheck.reason}.\nPlease send a clearer photo showing the Tax Invoice No. or Challan No.`,
-      replyTo: message._id,
-      io
-    });
-    return;
-  }
+  // Wrong-group early detection if Purchase Bill uploaded here
+  if (!meta.invoiceNo && !meta.deliveryChallanNo && !meta.jobChallanNo && !meta.challanNo && !meta.numericChallanNo) {
+    const purCheck = await findMatchingPurchase({ ocrText: meta.ocrText || '', captionText });
+    if (purCheck?.doc || meta.purchaseNo) {
+      const pLabel = purCheck?.doc
+        ? (purCheck.doc.billNo ? `Bill #${purCheck.doc.billNo} (${purCheck.doc.purchaseNo})` : purCheck.doc.purchaseNo)
+        : meta.purchaseNo;
+      await postToSignaturedCopyGroup({
+        content: `↪️ **Wrong Group Detected!**\nThis document (**${pLabel}**) is a **Vendor Purchase Bill**, not an Outward Sales Invoice/Challan.\nPlease upload it inside the **Purchase Bill copy** group.`,
+        replyTo: message._id,
+        io
+      });
+      return;
+    }
 
-  if (!sigCheck.isSigned) {
-    const label = meta.invoiceNo || meta.challanNo || meta.purchaseNo || `#${meta.numericChallanNo}`;
     await postToSignaturedCopyGroup({
-      content: `❌ Not Uploaded — **${label}**\nReason: ${sigCheck.reason}.\nPlease get it signed or stamped and re-upload.`,
+      content: `⚠️ Could not read Invoice / Challan Number from ${isPdf ? 'PDF' : 'image'} (${attachment.fileName || 'file'}).\nSignature check: ${sigCheck.isSigned ? '✅ ' + sigCheck.reason : '❌ ' + sigCheck.reason}.\nTip: Type the Invoice/Challan No. (e.g. \`EDP/26-27/123\` or \`SO-1001\`) in the caption or retake a clear flat photo.`,
       replyTo: message._id,
       io
     });
@@ -1078,8 +1497,29 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
   }
 
   const { docType, doc, matchedBy, crossCheckNote } = await findMatchingDocument(meta);
+  if (docType === 'purchase' && doc) {
+    const pLabel = doc.billNo ? `Bill #${doc.billNo} (${doc.purchaseNo})` : doc.purchaseNo;
+    await postToSignaturedCopyGroup({
+      content: `↪️ **Wrong Group Detected!**\n**${pLabel}** is a **Vendor Purchase Bill**.\nPlease upload vendor purchase bills in the **Purchase Bill copy** group instead.`,
+      replyTo: message._id,
+      io
+    });
+    return;
+  }
+
   if (!doc) {
-    const label = meta.invoiceNo || meta.challanNo || meta.purchaseNo || `#${meta.numericChallanNo}`;
+    const purCheck = await findMatchingPurchase({ ocrText: meta.ocrText || '', captionText });
+    if (purCheck?.doc) {
+      const pLabel = purCheck.doc.billNo ? `Bill #${purCheck.doc.billNo} (${purCheck.doc.purchaseNo})` : purCheck.doc.purchaseNo;
+      await postToSignaturedCopyGroup({
+        content: `↪️ **Wrong Group Detected!**\nMatched Vendor Purchase Bill **${pLabel}** (${purCheck.doc.vendorName || 'Vendor'}).\nPlease upload vendor purchase bills in the **Purchase Bill copy** group instead.`,
+        replyTo: message._id,
+        io
+      });
+      return;
+    }
+
+    const label = meta.invoiceNo || meta.deliveryChallanNo || meta.jobChallanNo || meta.challanNo || `#${meta.numericChallanNo}`;
     await postToSignaturedCopyGroup({
       content: `⚠️ Document **${label}** was not found in ERP (${meta.dateIso ? `Date: ${meta.dateIso}` : 'check number'}).\nDetected: ${sigCheck.reason}.`,
       replyTo: message._id,
@@ -1088,10 +1528,17 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
     return;
   }
 
-  const docLabel = doc.invoiceNo || doc.purchaseNo || (doc.challanNo ? `Challan #${doc.challanNo}` : String(doc._id));
-  const compLabel = doc.companyEntity || 'Elite Digital Print';
-  const partyName = doc.customer?.businessName || doc.customer?.name || doc.partyName || doc.vendorName || 'Party';
+  if (!sigCheck.isSigned) {
+    const { docLabel } = getDocDisplayFields(docType, doc);
+    await postToSignaturedCopyGroup({
+      content: `❌ Not Uploaded — **${docLabel}**\nReason: ${sigCheck.reason}.\nPlease get it signed or stamped and re-upload.`,
+      replyTo: message._id,
+      io
+    });
+    return;
+  }
 
+  const { docLabel, compLabel, partyName } = getDocDisplayFields(docType, doc);
   await applySignedCopyUpload({
     doc,
     docType,
@@ -1103,6 +1550,7 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
     sigCheck,
     matchedBy,
     crossCheckNote,
+    maxPages: MAX_PAGES_SALES,
     postReplyFn: postToSignaturedCopyGroup,
     message,
     user,
@@ -1116,6 +1564,7 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
  */
 async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, isImage, attachment, user, io }) {
   const buffer = await fetchAttachmentBuffer(attachmentUrl);
+  const captionText = message.content || '';
   let ocrText = '';
   let sigCheck;
 
@@ -1124,11 +1573,23 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
     sigCheck = { isSigned: true, signatureType: 'pdf_document', reason: 'PDF Purchase Bill uploaded' };
   } else {
     const croppedPaper = await autoCropPaper(buffer);
+    const quality = await checkImageReadability(buffer, croppedPaper);
     const ocrRes = await extractFullPurchaseTextFromImage(buffer, croppedPaper);
     ocrText = ocrRes.ocrText;
+    const ocrAlnumLen = String(ocrText || '').replace(/[^a-zA-Z0-9]/g, '').length;
+
+    if (!quality.isReadable && ocrAlnumLen < 15 && !/PUR\s*[\/\\|]/i.test(captionText)) {
+      await postToPurchaseBillGroup({
+        content: `⚠️ **Photo Rejected — Too blurry, dark, or low-resolution** (${quality.issue}).\nTip: Retake flat in bright light so Vendor GSTIN, Bill No., and Amount are sharp.`,
+        replyTo: message._id,
+        io
+      });
+      return;
+    }
+
     const rawSig = await detectPhysicalSignatureOrStamp(buffer, ocrRes.angle || 0);
     sigCheck = {
-      isSigned: true, // Always allow unsigned OR signed vendor bills in Purchase Bill copy
+      isSigned: true,
       signatureType: rawSig.isSigned ? rawSig.signatureType : 'unsigned_purchase_bill',
       reason: rawSig.isSigned
         ? `${rawSig.reason} (Signed Vendor Bill)`
@@ -1136,18 +1597,82 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
     };
   }
 
-  const result = await findMatchingPurchase({ ocrText, captionText: message.content || '' });
+  const result = await findMatchingPurchase({ ocrText, captionText });
   if (!result.doc) {
+    // Wrong-group detection: did someone drop an Outward Sales Invoice or Challan here?
+    const salesMeta = parseDocumentMetadataFromText(`${ocrText || ''}\n${captionText}`, captionText);
+    if (salesMeta.invoiceNo || salesMeta.deliveryChallanNo || salesMeta.jobChallanNo) {
+      const salesMatch = await findMatchingDocument(salesMeta);
+      if (salesMatch?.doc && salesMatch.docType !== 'purchase') {
+        const { docLabel, partyName } = getDocDisplayFields(salesMatch.docType, salesMatch.doc);
+        await postToPurchaseBillGroup({
+          content: `↪️ **Wrong Group Detected!**\nThis document (**${docLabel}** · ${partyName}) is an **Outward Sales Invoice / Challan**, not a Vendor Purchase Bill.\nPlease upload it inside the **Signatured Copy** group.`,
+          replyTo: message._id,
+          io
+        });
+        return;
+      }
+    }
+
     const sum = result.extractedSummary || {};
-    const hints = [
-      sum.vendorGstins?.length ? `Vendor GSTIN: ${sum.vendorGstins.join(', ')}` : null,
-      sum.buyerEntities?.length ? `Buyer: ${sum.buyerEntities.join(', ')}` : null,
-      sum.dates?.length ? `Date: ${sum.dates[0]}` : null,
-      sum.amounts?.length ? `Amt: ₹${sum.amounts[0]}` : null
-    ].filter(Boolean).join(' · ');
+    const primaryVendorGstin = sum.vendorGstins?.[0] || '';
+    let vendorNameHint = '';
+    if (primaryVendorGstin) {
+      const escG = primaryVendorGstin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const vDoc = await BillingVendor.findOne({ gstin: new RegExp(`^${escG}$`, 'i') })
+        .select('businessName name')
+        .lean()
+        .catch(() => null);
+      vendorNameHint = vDoc?.businessName || vDoc?.name || '';
+    }
+
+    const billDateHint = sum.dates?.[0] || '';
+    const amountHint = sum.amounts?.length ? Math.max(...sum.amounts) : 0;
+    const billNoHint = sum.billNoHint || '';
+    const buyerHint = sum.buyerEntities?.[0] || '';
+
+    // Save in PendingPurchaseUpload so once Accounts enters the bill, we auto-attach cleanly without re-upload
+    if (message._id && primaryVendorGstin && (billNoHint || amountHint > 0)) {
+      await PendingPurchaseUpload.findOneAndUpdate(
+        { messageId: message._id },
+        {
+          roomId: message.roomId,
+          messageId: message._id,
+          attachmentUrl,
+          fileName: attachment.fileName || 'bill',
+          vendorGstin: primaryVendorGstin,
+          vendorGstins: sum.vendorGstins || [],
+          vendorNameHint,
+          buyerEntity: buyerHint,
+          billNo: billNoHint,
+          dateIso: billDateHint,
+          amount: amountHint,
+          sigCheckReason: sigCheck.reason,
+          uploadedBy: String(user?.id || user?._id || message.senderId || ''),
+          uploadedByName: user?.name || message.senderName || 'Staff User',
+          status: 'WAITING',
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+        },
+        { upsert: true, new: true }
+      ).catch(() => {});
+    }
+
+    const hintLines = [
+      vendorNameHint || primaryVendorGstin
+        ? `• **Vendor:** ${vendorNameHint ? `${vendorNameHint} ` : ''}${primaryVendorGstin ? `(\`${primaryVendorGstin}\`)` : ''}`
+        : null,
+      billNoHint ? `• **Bill No.:** \`${billNoHint}\`` : null,
+      buyerHint ? `• **Buyer:** ${buyerHint}` : null,
+      billDateHint ? `• **Date:** ${billDateHint}` : null,
+      amountHint > 0 ? `• **Amount:** ₹${amountHint.toLocaleString('en-IN')}` : null
+    ].filter(Boolean);
+
+    const queuedNote = primaryVendorGstin && (billNoHint || amountHint > 0)
+      ? `\n⏳ *Queued automatically — once Accounts creates this purchase entry, I will auto-attach this image without needing a re-upload!*`
+      : `\nTip: Ensure Vendor GSTIN & Bill No. are visible, or re-send with \`PUR/YY-YY/NO\` in the caption.`;
 
     await postToPurchaseBillGroup({
-      content: `⚠️ Could not match Purchase Bill (${attachment.fileName || 'file'}) to an ERP Purchase entry.\n${hints ? `Detected: ${hints}\n` : ''}Check: ${sigCheck.reason}.\nTip: Ensure Vendor GSTIN / Bill No. is visible (or type the PUR/... no. in caption).`,
+      content: `⚠️ **Bill Not Found in ERP Yet** (${attachment.fileName || 'file'})\n${hintLines.length ? `**Extracted Details:**\n${hintLines.join('\n')}\n` : ''}Check: ${sigCheck.reason}.${queuedNote}`,
       replyTo: message._id,
       io
     });
@@ -1155,9 +1680,17 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
   }
 
   const pur = result.doc;
-  const docLabel = pur.billNo ? `Bill #${pur.billNo} (${pur.purchaseNo})` : pur.purchaseNo;
-  const compLabel = pur.companyEntity || 'Elite Digital Print';
-  const partyName = pur.vendor?.businessName || pur.vendorName || pur.vendor?.name || 'Vendor';
+  const { docLabel, compLabel, partyName } = getDocDisplayFields('purchase', pur);
+  const { dates, amounts } = result.extractedSummary || extractDatesAndAmounts(`${ocrText || ''}\n${captionText}`);
+  const crossCheckNote = buildCrossCheckNote({
+    ocrText: `${ocrText || ''}\n${captionText}`,
+    dates,
+    amounts,
+    expectedDate: pur.billDate || pur.date,
+    expectedAmount: Number(pur.grandTotal || pur.totalAmount || 0),
+    expectedParty: ''
+  });
+  const gstBadge = buildGstItcBadge(pur, result.extractedSummary?.vendorGstins || []);
 
   await applySignedCopyUpload({
     doc: pur,
@@ -1169,7 +1702,9 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
     pageInfo: result.pageInfo,
     sigCheck,
     matchedBy: result.matchedBy,
-    crossCheckNote: '',
+    crossCheckNote,
+    extraBadges: gstBadge,
+    maxPages: MAX_PAGES_PURCHASE,
     postReplyFn: postToPurchaseBillGroup,
     message,
     user,
@@ -1178,8 +1713,369 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
 }
 
 /**
+ * Automatically attach queued PendingPurchaseUpload images when Accounts creates a matching BillingPurchase (or on periodic sweep).
+ */
+async function tryAutoAttachPendingPurchaseUpload(purchase, io = null) {
+  if (!purchase || !purchase._id || purchase.signedCopy?.status === 'APPROVED') return 0;
+
+  const gstin = String(purchase.vendor?.gstin || '').trim().toUpperCase();
+  const billNo = String(purchase.billNo || '').trim().toUpperCase();
+  const purAmt = Number(purchase.grandTotal || purchase.totalAmount || 0);
+  const purDate = purchase.billDate || purchase.date;
+
+  if (!gstin && !billNo) return 0;
+
+  const waitingList = await PendingPurchaseUpload.find({
+    status: 'WAITING',
+    $or: [
+      ...(gstin ? [{ vendorGstins: gstin }, { vendorGstin: gstin }] : []),
+      ...(billNo ? [{ billNo: new RegExp(`^${billNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }] : [])
+    ]
+  })
+    .sort({ createdAt: 1 })
+    .limit(MAX_PAGES_PURCHASE)
+    .lean();
+
+  if (!waitingList.length) return 0;
+
+  const matchedQueue = [];
+  for (const item of waitingList) {
+    const itemBill = String(item.billNo || '').trim().toUpperCase();
+    const gstMatch = gstin && (item.vendorGstin === gstin || (item.vendorGstins || []).includes(gstin));
+    const billMatch = billNo && itemBill && (itemBill === billNo || itemBill.replace(/[^A-Z0-9]/g, '') === billNo.replace(/[^A-Z0-9]/g, ''));
+    const amtMatch = purAmt > 0 && item.amount > 0 && Math.abs(item.amount - purAmt) <= Math.max(20, purAmt * 0.02);
+    const dateMatch = purDate && item.dateIso && Math.abs(new Date(item.dateIso).getTime() - new Date(purDate).getTime()) <= 4 * 24 * 60 * 60 * 1000;
+
+    if ((gstMatch && (billMatch || amtMatch || dateMatch)) || (billMatch && (amtMatch || dateMatch))) {
+      matchedQueue.push(item);
+    }
+  }
+
+  if (matchedQueue.length === 0) return 0;
+
+  const purDoc = await BillingPurchase.findById(purchase._id);
+  if (!purDoc || purDoc.signedCopy?.status === 'APPROVED') return 0;
+
+  const existingImages = Array.isArray(purDoc.signedCopy?.images) && purDoc.signedCopy?.status !== 'REJECTED'
+    ? purDoc.signedCopy.images.filter(Boolean)
+    : [];
+  const nextImages = Array.from(new Set([...existingImages, ...matchedQueue.map((m) => m.attachmentUrl)])).slice(0, MAX_PAGES_PURCHASE);
+
+  const primary = matchedQueue[matchedQueue.length - 1];
+  purDoc.signedCopy = {
+    images: nextImages,
+    status: 'PENDING',
+    uploadedAt: new Date(),
+    uploadedBy: primary.uploadedBy || 'user',
+    uploadedByName: primary.uploadedByName || 'Staff User',
+    approvedAt: null,
+    approvedBy: '',
+    approvedByName: '',
+    rejectionReason: ''
+  };
+  await purDoc.save();
+
+  await PendingPurchaseUpload.updateMany(
+    { _id: { $in: matchedQueue.map((m) => m._id) } },
+    { $set: { status: 'MATCHED', matchedPurchaseId: purDoc._id, matchedAt: new Date() } }
+  );
+
+  const activeIo = io || global.io;
+  if (activeIo) {
+    activeIo.emit('signed-document-updated', {
+      action: 'UPLOADED',
+      docType: 'purchase',
+      docId: String(purDoc._id),
+      status: 'PENDING',
+      uploaderName: primary.uploadedByName || 'Staff User'
+    });
+  }
+
+  const { docLabel, compLabel, partyName } = getDocDisplayFields('purchase', purDoc);
+  const gstBadge = buildGstItcBadge(purDoc, primary.vendorGstins || []);
+  await postToPurchaseBillGroup({
+    content: `🔗 **Auto-Matched Waiting Bill!**\nFound new ERP Purchase **${docLabel}** (${partyName} · ${compLabel}) and attached ${matchedQueue.length} queued file(s).\n${gstBadge}\nStatus: **Pending Admin Approval** *(Admin: reply \`approve\` or \`reject <reason>\`)*`,
+    replyTo: primary.messageId,
+    activityMeta: {
+      action: 'SIGNED_COPY_UPLOADED',
+      module: 'Purchase',
+      recordRef: docLabel,
+      recordId: String(purDoc._id),
+      recordData: { docType: 'purchase', docLabel }
+    },
+    io: activeIo
+  });
+
+  return matchedQueue.length;
+}
+
+/**
+ * Look up a document across Sales Invoices, Delivery Challans, Job Challans, Fabric Challans, or Purchases by number string.
+ */
+async function lookupDocumentByNumber(rawQuery, preferPurchase = false) {
+  const clean = String(rawQuery || '').trim();
+  if (!clean) return null;
+  const esc = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactRe = new RegExp(`^${esc}$`, 'i');
+
+  const checkPurchase = async () => {
+    const pur = await BillingPurchase.findOne({
+      $or: [{ purchaseNo: exactRe }, { billNo: exactRe }]
+    }).sort({ createdAt: -1 });
+    return pur ? { docType: 'purchase', doc: pur } : null;
+  };
+
+  const checkSales = async () => {
+    const inv = await BillingInvoice.findOne({ invoiceNo: exactRe }).sort({ created_at: -1 });
+    if (inv) return { docType: 'invoice', doc: inv };
+    const dc = await DeliveryChallan.findOne({ challanNo: exactRe }).sort({ createdAt: -1 });
+    if (dc) return { docType: 'delivery_challan', doc: dc };
+    const jc = await JobChallan.findOne({ challanNo: exactRe }).sort({ createdAt: -1 });
+    if (jc) return { docType: 'job_challan', doc: jc };
+    const numMatch = clean.match(/^(?:CH-?|CHALLAN\s*#?)?(\d{2,6})$/i);
+    if (numMatch) {
+      const fc = await FabricChallan.findOne({ challanNo: Number(numMatch[1]) });
+      if (fc) return { docType: 'challan', doc: fc };
+    }
+    return null;
+  };
+
+  return preferPurchase
+    ? (await checkPurchase()) || (await checkSales())
+    : (await checkSales()) || (await checkPurchase());
+}
+
+/**
+ * Resolve doc by type + id cleanly.
+ */
+async function loadDocByTypeAndId(docType, docId) {
+  if (!docType || !docId || !mongoose.Types.ObjectId.isValid(String(docId))) return null;
+  if (docType === 'purchase') return BillingPurchase.findById(docId);
+  if (docType === 'invoice') return BillingInvoice.findById(docId);
+  if (docType === 'delivery_challan') return DeliveryChallan.findById(docId);
+  if (docType === 'job_challan') return JobChallan.findById(docId);
+  if (docType === 'challan') return FabricChallan.findById(docId);
+  return null;
+}
+
+/**
+ * Verify if acting user is an Admin before approving/rejecting from chat.
+ */
+async function resolveAdminActor(user, message) {
+  let actor = user && (user.role || user.email || user.isAdmin !== undefined) ? user : null;
+  const senderId = user?._id || user?.id || message?.senderId;
+  if (!actor || !actor.role) {
+    if (senderId && mongoose.Types.ObjectId.isValid(String(senderId))) {
+      actor = await User.findById(senderId).select('_id name email role isAdmin isMainAdmin').lean().catch(() => null);
+    }
+  }
+  const roleStr = String(actor?.role || user?.role || '').toLowerCase();
+  const isAdmin = Boolean(
+    roleStr === 'admin' ||
+    roleStr === 'super_admin' ||
+    roleStr === 'main_admin' ||
+    actor?.isAdmin === true ||
+    actor?.isMainAdmin === true ||
+    String(actor?.email || '').toLowerCase() === DEFAULT_OWNER_EMAIL
+  );
+  return {
+    isAdmin,
+    adminId: String(actor?._id || senderId || 'admin'),
+    adminName: actor?.name || user?.name || message?.senderName || 'Admin'
+  };
+}
+
+/**
+ * Handle chat-based Admin approval/rejection ("approve" / "reject <reason>") and status/pending queries.
+ */
+async function handleGroupTextCommand({ room, message, user, io }) {
+  const text = String(message.content || '').trim();
+  if (!text) return false;
+
+  const isPurchaseGroup = room.name === PURCHASE_BILL_GROUP_NAME;
+  const postReplyFn = isPurchaseGroup ? postToPurchaseBillGroup : postToSignaturedCopyGroup;
+
+  // 1. On-demand pending / missing summary command
+  if (!message.replyTo && /^(?:pending|missing|summary|report)$/i.test(text)) {
+    if (isPurchaseGroup) {
+      await postPurchasePendingSummary(io);
+    } else {
+      await postSalesPendingSummary(io);
+    }
+    return true;
+  }
+
+  // 2. Status lookup command: "status EDP/26-27/123" or "status PUR/26-27/045" or "check SO-1001"
+  const statusMatch = text.match(/^(?:status|check)\s+([A-Z0-9\/\-_#]+)$/i);
+  if (statusMatch) {
+    const queryRef = statusMatch[1].trim();
+    const found = await lookupDocumentByNumber(queryRef, isPurchaseGroup);
+    if (!found) {
+      await postReplyFn({
+        content: `🔍 Document \`${queryRef}\` not found in ERP Invoices, Challans, or Purchases.`,
+        replyTo: message._id,
+        io
+      });
+      return true;
+    }
+
+    const { docType, doc } = found;
+    const { docLabel, compLabel, partyName } = getDocDisplayFields(docType, doc);
+    const sc = doc.signedCopy || {};
+    const status = sc.status || (sc.images?.length > 0 ? 'PENDING' : 'NONE');
+    const imgCount = Array.isArray(sc.images) ? sc.images.length : 0;
+    const amt = Number(doc.grandTotal || doc.totalAmount || doc.totalValue || 0);
+    const amtStr = amt > 0 ? ` · ₹${amt.toLocaleString('en-IN')}` : '';
+
+    let statusLine = '❌ **NOT UPLOADED** — Waiting for photo/PDF upload here.';
+    if (status === 'APPROVED') {
+      statusLine = `✅ **APPROVED** (${imgCount} file(s), Approved by ${sc.approvedByName || 'Admin'})`;
+    } else if (status === 'PENDING') {
+      statusLine = `⏳ **PENDING ADMIN APPROVAL** (${imgCount} file(s), Uploaded by ${sc.uploadedByName || 'Staff'})`;
+    } else if (status === 'REJECTED') {
+      statusLine = `🚫 **REJECTED** — Reason: ${sc.rejectionReason || 'Re-upload required'}`;
+    }
+
+    const gstLine = docType === 'purchase' ? `\n${buildGstItcBadge(doc)}` : '';
+    await postReplyFn({
+      content: `📄 **Document Status: ${docLabel}**\n• **Company:** ${compLabel} | **Party:** ${partyName}${amtStr}\n• **Copy Status:** ${statusLine}${gstLine}`,
+      replyTo: message._id,
+      activityMeta: {
+        action: 'SIGNED_COPY_UPLOADED',
+        module: docType === 'purchase' ? 'Purchase' : 'Billing',
+        recordRef: docLabel,
+        recordId: String(doc._id),
+        recordData: { docType, docLabel }
+      },
+      io
+    });
+    return true;
+  }
+
+  // 3. Admin reply approve / reject command (via replyTo bot card OR explicit doc ref)
+  const approveMatch = text.match(/^(?:approve|approved|accept)(?:\s+([A-Z0-9\/\-_#]+))?$/i);
+  const rejectMatch = text.match(/^(?:reject|rejected)(?:\s+([A-Z0-9\/\-_#]+))?(?:[\s:\-]+(.+))?$/i);
+  if (!approveMatch && !rejectMatch) return false;
+
+  const isApprove = Boolean(approveMatch);
+  let targetDocType = null;
+  let targetDoc = null;
+  let explicitToken = isApprove ? (approveMatch[1] || '') : '';
+  let rejectionReason = '';
+
+  if (message.replyTo && mongoose.Types.ObjectId.isValid(String(message.replyTo))) {
+    const replied = await ChatMessage.findById(message.replyTo).lean();
+    const metaId = replied?.activityMeta?.recordId;
+    const metaDocType = replied?.activityMeta?.recordData?.docType;
+    if (metaId && metaDocType) {
+      targetDocType = metaDocType;
+      targetDoc = await loadDocByTypeAndId(metaDocType, metaId);
+    }
+    if (!targetDoc && replied?.content) {
+      const refFallback = parseDocumentMetadataFromText(replied.content, '');
+      const fallbackToken = refFallback.purchaseNo || refFallback.invoiceNo || refFallback.deliveryChallanNo || refFallback.jobChallanNo || refFallback.challanNo;
+      if (fallbackToken) {
+        const resDoc = await lookupDocumentByNumber(fallbackToken, isPurchaseGroup);
+        if (resDoc) {
+          targetDocType = resDoc.docType;
+          targetDoc = resDoc.doc;
+        }
+      }
+    }
+    if (!isApprove) {
+      // Everything after "reject" when replying directly to a card is the rejection reason unless 1st token is doc number
+      const afterReject = text.replace(/^(?:reject|rejected)\s*/i, '').trim();
+      const firstWord = afterReject.split(/\s+/)[0] || '';
+      if (/[\/\-]/.test(firstWord) && !targetDoc) {
+        explicitToken = firstWord;
+        rejectionReason = afterReject.slice(firstWord.length).trim();
+      } else {
+        rejectionReason = afterReject;
+      }
+    }
+  } else {
+    if (!isApprove) {
+      explicitToken = rejectMatch[1] || '';
+      rejectionReason = (rejectMatch[2] || '').trim();
+    }
+    if (explicitToken) {
+      const resDoc = await lookupDocumentByNumber(explicitToken, isPurchaseGroup);
+      if (resDoc) {
+        targetDocType = resDoc.docType;
+        targetDoc = resDoc.doc;
+      }
+    }
+  }
+
+  if (!targetDoc) {
+    if (!message.replyTo && !explicitToken) return false;
+    await postReplyFn({
+      content: `⚠️ Could not find which document to ${isApprove ? 'approve' : 'reject'}. Reply directly to the bot upload card or write \`${isApprove ? 'approve' : 'reject'} <DocNo>\`.`,
+      replyTo: message._id,
+      io
+    });
+    return true;
+  }
+
+  const { isAdmin, adminId, adminName } = await resolveAdminActor(user, message);
+  if (!isAdmin) {
+    await postReplyFn({
+      content: `⛔ Access Denied — Only Administrators can ${isApprove ? 'approve' : 'reject'} signed copies from chat.`,
+      replyTo: message._id,
+      io
+    });
+    return true;
+  }
+
+  if (!targetDoc.signedCopy?.images || targetDoc.signedCopy.images.length === 0) {
+    await postReplyFn({
+      content: `⚠️ No file has been uploaded yet for this document — cannot ${isApprove ? 'approve' : 'reject'}.`,
+      replyTo: message._id,
+      io
+    });
+    return true;
+  }
+
+  const { docLabel, compLabel, partyName } = getDocDisplayFields(targetDocType, targetDoc);
+  if (isApprove) {
+    targetDoc.signedCopy.status = 'APPROVED';
+    targetDoc.signedCopy.approvedAt = new Date();
+    targetDoc.signedCopy.approvedBy = adminId;
+    targetDoc.signedCopy.approvedByName = adminName;
+    targetDoc.signedCopy.rejectionReason = '';
+  } else {
+    targetDoc.signedCopy.status = 'REJECTED';
+    targetDoc.signedCopy.approvedAt = null;
+    targetDoc.signedCopy.approvedBy = adminId;
+    targetDoc.signedCopy.approvedByName = adminName;
+    targetDoc.signedCopy.rejectionReason = rejectionReason || 'Rejected by administrator via chat';
+  }
+
+  await targetDoc.save();
+
+  const activeIo = io || global.io;
+  if (activeIo) {
+    activeIo.emit('signed-document-updated', {
+      action: isApprove ? 'APPROVED' : 'REJECTED',
+      docType: targetDocType,
+      docId: String(targetDoc._id),
+      status: targetDoc.signedCopy.status,
+      adminName
+    });
+  }
+
+  await postReplyFn({
+    content: isApprove
+      ? `✅ **APPROVED by ${adminName}**\n**${docLabel}** (${partyName} · ${compLabel}) is now marked **Approved**.`
+      : `🚫 **REJECTED by ${adminName}**\n**${docLabel}** (${partyName} · ${compLabel})\nReason: ${targetDoc.signedCopy.rejectionReason}\nPlease re-upload a clear copy here.`,
+    replyTo: message._id,
+    io: activeIo
+  });
+  return true;
+}
+
+/**
  * Dispatcher for incoming chat messages in "Signatured Copy" or "Purchase Bill copy".
- * Serializes OCR work via bounded in-worker FIFO queue so large multi-image batches never exhaust RAM or trigger PM2 restarts.
  */
 async function processGroupImageMessage({ room, message, user, io }) {
   try {
@@ -1202,6 +2098,15 @@ async function processGroupImageMessage({ room, message, user, io }) {
       if (msgKey && (await hasExistingBotReply(room._id, message._id))) return;
       if (msgKey && !(await acquireMessageOcrLock(msgKey))) return;
       await handleManualOrHelpCommand({ room, message, io });
+      return;
+    }
+
+    // Handle chat text commands (approve/reject, pending/missing, status INV-XX)
+    if (!attachmentUrl && message.content) {
+      const msgKey = message._id ? String(message._id) : '';
+      if (msgKey && (await hasExistingBotReply(room._id, message._id))) return;
+      if (msgKey && !(await acquireMessageOcrLock(msgKey))) return;
+      await handleGroupTextCommand({ room, message, user, io });
       return;
     }
 
@@ -1260,11 +2165,32 @@ async function processGroupImageMessage({ room, message, user, io }) {
 }
 
 /**
- * Recover recent image/PDF messages in Signed Copy / Purchase Bill groups that never received a bot reply
- * (e.g., after a PM2 restart/deploy mid-batch). Idempotent across workers via Redis lock + DB replyTo check.
+ * Recover recent image/PDF messages in Signed Copy / Purchase Bill groups that never received a bot reply,
+ * and sweep any WAITING PendingPurchaseUpload records against recently created BillingPurchases.
  */
 async function recoverMissedGroupImages({ lookbackHours = 24, minAgeMs = 150000, maxPerRun = 30, io = null } = {}) {
   try {
+    // 1. Retry WAITING unmatched Purchase Bills against recent purchases
+    try {
+      const waitingBills = await PendingPurchaseUpload.find({ status: 'WAITING' })
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean();
+      if (waitingBills.length > 0) {
+        const recentPurchases = await BillingPurchase.find({
+          'signedCopy.status': { $in: ['NONE', 'REJECTED', null, ''] }
+        })
+          .sort({ createdAt: -1 })
+          .limit(60)
+          .lean();
+        for (const p of recentPurchases) {
+          await tryAutoAttachPendingPurchaseUpload(p, io).catch(() => {});
+        }
+      }
+    } catch (pendingErr) {
+      logger.warn('[SignedCopyBot] PendingPurchaseUpload sweep warning:', pendingErr.message);
+    }
+
     const rooms = await ChatRoom.find({
       name: { $in: [SIGNATURED_COPY_GROUP_NAME, PURCHASE_BILL_GROUP_NAME] },
       type: 'group',
@@ -1313,7 +2239,6 @@ async function recoverMissedGroupImages({ lookbackHours = 24, minAgeMs = 150000,
       for (const msg of missed) {
         totalQueued++;
         logger.info(`[SignedCopyBot] Recovering missed group image msg=${msg._id} (seq=${msg.roomSeq}, room=${room.name})`);
-        // Enqueue without awaiting completion of the whole queue so recovery fills worker queue smoothly
         processGroupImageMessage({
           room,
           message: msg,
@@ -1356,76 +2281,156 @@ async function notifySignedCopyRejection({ docType, invoiceNo, docNo, companyEnt
 }
 
 /**
- * Daily Pending Signed Copy Report (9:30 AM & 9:30 PM IST) for Sales & Challans ("Signatured Copy" group).
+ * Helper to resolve responsible user ObjectIds for @mentions by matching names against User records.
  */
-async function postNightlyPendingSignedCopySummary(io = null) {
+async function resolveUserDirectoryByName() {
+  const users = await User.find({ status: { $ne: 'Inactive' } }).select('_id name username role').lean().catch(() => []);
+  return (nameRaw) => {
+    const clean = String(nameRaw || '').trim().toLowerCase();
+    if (!clean || clean === 'admin' || clean === 'system') return null;
+    return users.find((u) => {
+      const n = String(u.name || '').toLowerCase();
+      const un = String(u.username || '').toLowerCase();
+      return n === clean || un === clean || (clean.length >= 3 && n.split(/\s+/)[0] === clean);
+    }) || null;
+  };
+}
+
+function getAgeTag(refDate) {
+  if (!refDate) return '';
+  const days = Math.floor((Date.now() - new Date(refDate).getTime()) / (1000 * 60 * 60 * 24));
+  if (days >= 7) return `🔴 ${days}d old`;
+  if (days >= 3) return `🟠 ${days}d old`;
+  if (days >= 1) return `${days}d old`;
+  return 'Today';
+}
+
+/**
+ * Sales & Challans Pending/Missing/Rejected Summary (9:30 AM & 9:30 PM IST + on-demand `pending`).
+ */
+async function postSalesPendingSummary(io = null) {
   try {
-    const pendingApproval = await BillingInvoice.find({ 'signedCopy.status': 'PENDING' })
-      .select('invoiceNo companyEntity customer.businessName customer.name invoiceDate')
-      .sort({ invoiceDate: -1 })
-      .limit(50)
-      .lean();
-
-    const rejectedDocs = await BillingInvoice.find({ 'signedCopy.status': 'REJECTED' })
-      .select('invoiceNo companyEntity signedCopy.rejectionReason')
-      .sort({ updated_at: -1 })
-      .limit(30)
-      .lean();
-
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const missingUpload = await BillingInvoice.find({
-      invoiceDate: { $gte: thirtyDaysAgo },
+    const missingFilter = (dateField) => ({
+      [dateField]: { $gte: thirtyDaysAgo },
       $or: [
         { 'signedCopy.status': { $in: ['NONE', null, ''] } },
         { signedCopy: { $exists: false } },
         { 'signedCopy.images': { $size: 0 } }
       ]
-    })
-      .select('invoiceNo companyEntity invoiceDate')
-      .sort({ invoiceDate: -1 })
-      .limit(60)
-      .lean();
+    });
 
-    if (pendingApproval.length === 0 && rejectedDocs.length === 0 && missingUpload.length === 0) {
+    const [
+      pendingInv, rejectedInv, missingInv,
+      pendingDc, rejectedDc, missingDc,
+      findUser
+    ] = await Promise.all([
+      BillingInvoice.find({ 'signedCopy.status': 'PENDING' })
+        .select('invoiceNo companyEntity customer.businessName customer.name invoiceDate createdBy signedCopy.uploadedByName')
+        .sort({ invoiceDate: -1 }).limit(50).lean(),
+      BillingInvoice.find({ 'signedCopy.status': 'REJECTED' })
+        .select('invoiceNo companyEntity customer.businessName customer.name invoiceDate createdBy signedCopy.rejectionReason')
+        .sort({ updated_at: -1 }).limit(30).lean(),
+      BillingInvoice.find(missingFilter('invoiceDate'))
+        .select('invoiceNo companyEntity customer.businessName customer.name invoiceDate createdBy')
+        .sort({ invoiceDate: -1 }).limit(60).lean(),
+      DeliveryChallan.find({ 'signedCopy.status': 'PENDING' })
+        .select('challanNo companyEntity customer.businessName customer.name challanDate createdBy signedCopy.uploadedByName')
+        .sort({ challanDate: -1 }).limit(30).lean(),
+      DeliveryChallan.find({ 'signedCopy.status': 'REJECTED' })
+        .select('challanNo companyEntity customer.businessName customer.name challanDate createdBy signedCopy.rejectionReason')
+        .sort({ updatedAt: -1 }).limit(20).lean(),
+      DeliveryChallan.find(missingFilter('challanDate'))
+        .select('challanNo companyEntity customer.businessName customer.name challanDate createdBy')
+        .sort({ challanDate: -1 }).limit(40).lean(),
+      resolveUserDirectoryByName()
+    ]);
+
+    const pendingAll = [
+      ...pendingInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'ERP', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || d.signedCopy?.uploadedByName || '', dt: d.invoiceDate })),
+      ...pendingDc.map((d) => ({ no: d.challanNo, company: d.companyEntity || 'Sobise', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || d.signedCopy?.uploadedByName || '', dt: d.challanDate }))
+    ];
+    const rejectedAll = [
+      ...rejectedInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'ERP', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', reason: d.signedCopy?.rejectionReason || '', dt: d.invoiceDate })),
+      ...rejectedDc.map((d) => ({ no: d.challanNo, company: d.companyEntity || 'Sobise', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', reason: d.signedCopy?.rejectionReason || '', dt: d.challanDate }))
+    ];
+    const missingAll = [
+      ...missingInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'ERP', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', dt: d.invoiceDate })),
+      ...missingDc.map((d) => ({ no: d.challanNo, company: d.companyEntity || 'Sobise', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', dt: d.challanDate }))
+    ];
+
+    if (pendingAll.length === 0 && rejectedAll.length === 0 && missingAll.length === 0) {
       await postToSignaturedCopyGroup({
-        content: `📋 **Signed Copy Summary**\n✅ All recent invoices have approved signed copies! Zero pending items.`,
+        content: `📋 **Signed Copy Summary**\n✅ All recent Invoices & Delivery Challans have approved signed copies! Zero pending items.`,
         io
       });
-    } else {
-      const lines = ['📋 **Signed Copy Pending Report**'];
-      if (pendingApproval.length > 0) {
-        lines.push(`\n⏳ **Waiting Admin Approval (${pendingApproval.length}):**`);
-        lines.push(pendingApproval.slice(0, 25).map(d => `• ${d.invoiceNo} (${d.companyEntity})`).join('\n'));
-        if (pendingApproval.length > 25) lines.push(`...and ${pendingApproval.length - 25} more`);
-      }
-      if (rejectedDocs.length > 0) {
-        lines.push(`\n🚫 **Rejected — Needs Re-Upload (${rejectedDocs.length}):**`);
-        lines.push(rejectedDocs.slice(0, 20).map(d => `• ${d.invoiceNo} (${d.companyEntity})`).join('\n'));
-      }
-      if (missingUpload.length > 0) {
-        lines.push(`\n📄 **Missing Signed Copy — Last 30 Days (${missingUpload.length}):**`);
-        lines.push(missingUpload.slice(0, 30).map(d => `• ${d.invoiceNo}`).join('\n'));
-        if (missingUpload.length > 30) lines.push(`...and ${missingUpload.length - 30} more`);
-      }
-      await postToSignaturedCopyGroup({ content: lines.join('\n'), io });
+      return;
     }
-  } catch (err) {
-    logger.error('[SignedCopyBot] postNightlyPendingSignedCopySummary error:', err);
-  }
 
-  // Also post Purchase Bill pending summary in "Purchase Bill copy" group
+    const mentionIds = [];
+    const tagPerson = (rawOwner) => {
+      if (!rawOwner || /^admin$/i.test(rawOwner)) return '';
+      const matchedU = findUser(rawOwner);
+      if (matchedU?._id) {
+        const uid = String(matchedU._id);
+        if (!mentionIds.includes(uid)) mentionIds.push(uid);
+        return ` → @${matchedU.name || matchedU.username}`;
+      }
+      return ` → ${rawOwner}`;
+    };
+
+    const lines = ['📋 **Signed Copy Pending Report (Sales & Challans)**'];
+
+    if (pendingAll.length > 0) {
+      lines.push(`\n⏳ **Waiting Admin Approval (${pendingAll.length}):**`);
+      pendingAll.slice(0, 20).forEach((d) => {
+        lines.push(`• **${d.no}** (${d.company}${d.party ? ` · ${d.party}` : ''}) · ${getAgeTag(d.dt)}`);
+      });
+      if (pendingAll.length > 20) lines.push(`_...and ${pendingAll.length - 20} more_`);
+    }
+
+    if (rejectedAll.length > 0) {
+      lines.push(`\n🚫 **Rejected — Needs Re-Upload (${rejectedAll.length}):**`);
+      rejectedAll.slice(0, 15).forEach((d) => {
+        lines.push(`• **${d.no}** (${d.company}) · ${d.reason || 'Rejected'}${tagPerson(d.owner)}`);
+      });
+    }
+
+    if (missingAll.length > 0) {
+      lines.push(`\n📄 **Missing Signed Copy — Last 30 Days (${missingAll.length}):**`);
+      const byCompany = new Map();
+      missingAll.forEach((m) => {
+        if (!byCompany.has(m.company)) byCompany.set(m.company, []);
+        byCompany.get(m.company).push(m);
+      });
+      for (const [comp, items] of byCompany.entries()) {
+        lines.push(`**${comp}** (${items.length}):`);
+        items.slice(0, 12).forEach((d) => {
+          lines.push(`  • ${d.no}${d.party ? ` (${d.party})` : ''} · ${getAgeTag(d.dt)}${tagPerson(d.owner)}`);
+        });
+        if (items.length > 12) lines.push(`  _...and ${items.length - 12} more in ${comp}_`);
+      }
+    }
+
+    lines.push(`\n_Tip: Reply \`approve\` / \`reject <reason>\` to any upload card, or type \`status INV-NO\` anytime._`);
+    await postToSignaturedCopyGroup({ content: lines.join('\n'), mentions: mentionIds, io });
+  } catch (err) {
+    logger.error('[SignedCopyBot] postSalesPendingSummary error:', err);
+  }
+}
+
+/**
+ * Purchase Bill Pending/Missing/Rejected Summary (9:30 AM & 9:30 PM IST + on-demand `pending`).
+ */
+async function postPurchasePendingSummary(io = null) {
   try {
     const pendingPur = await BillingPurchase.find({ 'signedCopy.status': 'PENDING' })
-      .select('purchaseNo billNo companyEntity vendorName')
-      .sort({ date: -1 })
-      .limit(50)
-      .lean();
+      .select('purchaseNo billNo companyEntity vendorName date billDate grandTotal totalAmount')
+      .sort({ date: -1 }).limit(50).lean();
 
     const rejectedPur = await BillingPurchase.find({ 'signedCopy.status': 'REJECTED' })
-      .select('purchaseNo billNo companyEntity vendorName')
-      .sort({ updated_at: -1 })
-      .limit(30)
-      .lean();
+      .select('purchaseNo billNo companyEntity vendorName signedCopy.rejectionReason date')
+      .sort({ updatedAt: -1 }).limit(30).lean();
 
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const missingPur = await BillingPurchase.find({
@@ -1436,37 +2441,48 @@ async function postNightlyPendingSignedCopySummary(io = null) {
         { 'signedCopy.images': { $size: 0 } }
       ]
     })
-      .select('purchaseNo billNo companyEntity vendorName')
-      .sort({ date: -1 })
-      .limit(60)
-      .lean();
+      .select('purchaseNo billNo companyEntity vendorName date billDate grandTotal totalAmount')
+      .sort({ date: -1 }).limit(60).lean();
 
     if (pendingPur.length === 0 && rejectedPur.length === 0 && missingPur.length === 0) {
       await postToPurchaseBillGroup({
         content: `📋 **Purchase Bill Summary**\n✅ All recent purchase bills have approved soft copies! Zero pending items.`,
         io
       });
-    } else {
-      const pLines = ['📋 **Purchase Bill Copy Pending Report**'];
-      if (pendingPur.length > 0) {
-        pLines.push(`\n⏳ **Waiting Admin Approval (${pendingPur.length}):**`);
-        pLines.push(pendingPur.slice(0, 25).map(p => `• ${p.billNo ? `Bill #${p.billNo}` : p.purchaseNo} — ${p.vendorName || ''} (${p.companyEntity})`).join('\n'));
-        if (pendingPur.length > 25) pLines.push(`...and ${pendingPur.length - 25} more`);
-      }
-      if (rejectedPur.length > 0) {
-        pLines.push(`\n🚫 **Rejected — Needs Re-Upload (${rejectedPur.length}):**`);
-        pLines.push(rejectedPur.slice(0, 20).map(p => `• ${p.billNo ? `Bill #${p.billNo}` : p.purchaseNo} (${p.companyEntity})`).join('\n'));
-      }
-      if (missingPur.length > 0) {
-        pLines.push(`\n📄 **Missing Purchase Copy — Last 30 Days (${missingPur.length}):**`);
-        pLines.push(missingPur.slice(0, 30).map(p => `• ${p.billNo ? `Bill #${p.billNo}` : p.purchaseNo} (${p.companyEntity})`).join('\n'));
-        if (missingPur.length > 30) pLines.push(`...and ${missingPur.length - 30} more`);
-      }
-      await postToPurchaseBillGroup({ content: pLines.join('\n'), io });
+      return;
     }
+
+    const pLines = ['📋 **Purchase Bill Copy Pending Report**'];
+    if (pendingPur.length > 0) {
+      pLines.push(`\n⏳ **Waiting Admin Approval (${pendingPur.length}):**`);
+      pLines.push(pendingPur.slice(0, 25).map((p) => {
+        const amt = Number(p.grandTotal || p.totalAmount || 0);
+        return `• **${p.billNo ? `Bill #${p.billNo}` : p.purchaseNo}** — ${p.vendorName || ''} (${p.companyEntity}${amt > 0 ? ` · ₹${amt.toLocaleString('en-IN')}` : ''}) · ${getAgeTag(p.billDate || p.date)}`;
+      }).join('\n'));
+      if (pendingPur.length > 25) pLines.push(`...and ${pendingPur.length - 25} more`);
+    }
+    if (rejectedPur.length > 0) {
+      pLines.push(`\n🚫 **Rejected — Needs Re-Upload (${rejectedPur.length}):**`);
+      pLines.push(rejectedPur.slice(0, 20).map((p) => `• **${p.billNo ? `Bill #${p.billNo}` : p.purchaseNo}** (${p.companyEntity}) — ${p.signedCopy?.rejectionReason || 'Rejected'}`).join('\n'));
+    }
+    if (missingPur.length > 0) {
+      pLines.push(`\n📄 **Missing Purchase Copy — Last 30 Days (${missingPur.length}):**`);
+      pLines.push(missingPur.slice(0, 30).map((p) => `• ${p.billNo ? `Bill #${p.billNo} (${p.purchaseNo})` : p.purchaseNo} — ${p.vendorName || ''} (${p.companyEntity}) · ${getAgeTag(p.billDate || p.date)}`).join('\n'));
+      if (missingPur.length > 30) pLines.push(`...and ${missingPur.length - 30} more`);
+    }
+    pLines.push(`\n_Tip: Reply \`approve\` / \`reject <reason>\` to any bill card, or type \`status PUR/26-27/045\` anytime._`);
+    await postToPurchaseBillGroup({ content: pLines.join('\n'), io });
   } catch (err) {
     logger.error('[PurchaseBillBot] purchase pending summary error:', err);
   }
+}
+
+/**
+ * Daily Pending Signed Copy Report (9:30 AM & 9:30 PM IST) across Sales & Purchase groups.
+ */
+async function postNightlyPendingSignedCopySummary(io = null) {
+  await postSalesPendingSummary(io);
+  await postPurchasePendingSummary(io);
 }
 
 module.exports = {
@@ -1477,12 +2493,16 @@ module.exports = {
   postToSignaturedCopyGroup,
   postToPurchaseBillGroup,
   autoCropPaper,
+  checkImageReadability,
   extractInvoiceMetadata,
   detectPhysicalSignatureOrStamp,
   findMatchingDocument,
   findMatchingPurchase,
+  tryAutoAttachPendingPurchaseUpload,
   processGroupImageMessage,
   recoverMissedGroupImages,
   notifySignedCopyRejection,
+  postSalesPendingSummary,
+  postPurchasePendingSummary,
   postNightlyPendingSignedCopySummary
 };

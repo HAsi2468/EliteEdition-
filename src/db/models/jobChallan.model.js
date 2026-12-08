@@ -64,6 +64,26 @@ const jobChallanSchema = new mongoose.Schema(
       trim: true,
     },
     createdBy: { type: String, default: '', trim: true },
+    // Signed physical copy upload & verification
+    signedCopy: {
+      images: {
+        type: [{ type: String }],
+        validate: [arr => !arr || arr.length <= 6, 'Maximum 6 images allowed for signed copy'],
+        default: []
+      },
+      status: {
+        type: String,
+        enum: ['NONE', 'PENDING', 'APPROVED', 'REJECTED'],
+        default: 'NONE'
+      },
+      uploadedAt: { type: Date },
+      uploadedBy: { type: String, default: '' },
+      uploadedByName: { type: String, default: '' },
+      approvedAt: { type: Date },
+      approvedBy: { type: String, default: '' },
+      approvedByName: { type: String, default: '' },
+      rejectionReason: { type: String, default: '' }
+    },
   },
   {
     timestamps: true,
@@ -74,6 +94,7 @@ const jobChallanSchema = new mongoose.Schema(
 jobChallanSchema.index({ companyEntity: 1, challanNo: 1 }, { unique: true });
 jobChallanSchema.index({ companyEntity: 1, createdAt: -1 });
 jobChallanSchema.index({ 'items.designNo': 1 });
+jobChallanSchema.index({ 'signedCopy.status': 1 });
 
 jobChallanSchema.pre('save', function (next) {
   const items = Array.isArray(this.items) ? this.items : [];

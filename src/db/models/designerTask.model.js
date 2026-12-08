@@ -141,6 +141,11 @@ const designerTaskSchema = new mongoose.Schema(
       default: 'Medium',
       index: true,
     },
+    targetDueDate: {
+      type: Date,
+      default: null,
+      index: true,
+    },
     category: {
       type: String,
       default: '',

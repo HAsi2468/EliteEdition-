@@ -5533,6 +5533,17 @@ const createPurchase = async (req, res) => {
       }
     }
 
+    // Auto-match any queued unmatched Purchase Bill upload from the "Purchase Bill copy" chat group
+    if (!isContra) {
+      setImmediate(() => {
+        try {
+          const { tryAutoAttachPendingPurchaseUpload } = require('../services/signedCopyBot.service');
+          const io = req.app?.get('io') || req.app?.get('socketio') || global.io;
+          tryAutoAttachPendingPurchaseUpload(purchase, io).catch(() => {});
+        } catch (_) {}
+      });
+    }
+
     res.status(201).json({ success: true, data: purchase });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);

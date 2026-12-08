@@ -77,6 +77,26 @@ const deliveryChallanSchema = new mongoose.Schema(
       default: '1. Goods dispatched in sound condition.\n2. Receiver acknowledgment required on delivery.\n3. Subject to local jurisdiction only.' 
     },
     createdBy: { type: String, default: 'Admin' },
+    // Signed physical copy upload & verification
+    signedCopy: {
+      images: {
+        type: [{ type: String }],
+        validate: [arr => !arr || arr.length <= 6, 'Maximum 6 images allowed for signed copy'],
+        default: []
+      },
+      status: {
+        type: String,
+        enum: ['NONE', 'PENDING', 'APPROVED', 'REJECTED'],
+        default: 'NONE'
+      },
+      uploadedAt: { type: Date },
+      uploadedBy: { type: String, default: '' },
+      uploadedByName: { type: String, default: '' },
+      approvedAt: { type: Date },
+      approvedBy: { type: String, default: '' },
+      approvedByName: { type: String, default: '' },
+      rejectionReason: { type: String, default: '' }
+    },
     auditTrail: [
       {
         performedBy: { type: String, default: '' },
@@ -96,6 +116,7 @@ const deliveryChallanSchema = new mongoose.Schema(
 
 deliveryChallanSchema.index({ companyEntity: 1, challanDate: -1 });
 deliveryChallanSchema.index({ companyEntity: 1, status: 1 });
+deliveryChallanSchema.index({ 'signedCopy.status': 1 });
 
 const DeliveryChallan = mongoose.model('DeliveryChallan', deliveryChallanSchema);
 
