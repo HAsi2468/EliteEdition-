@@ -9,6 +9,10 @@ router
   .get(designerTaskController.getDesignerTasks);
 
 router
+  .route('/next-numbers')
+  .get(designerTaskController.getNextDesignNumbers);
+
+router
   .route('/stats')
   .get(designerTaskController.getDesignerStats);
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, forwardRef, useImperativeHandle } from 'react';
 import { api } from '../services/api';
+import socketManager from '../services/socketManager';
 import imageCompression from 'browser-image-compression';
 import DateRangePicker, { getDatePresetRange } from './DateRangePicker';
 import {
@@ -567,6 +568,8 @@ const DesignerScreen = forwardRef(function DesignerScreen(
 
   // Status Update & Multi-Image Upload Modal
   const [activeModalData, setActiveModalData] = useState(null);
+  const designNameEditedRef = useRef(false);
+  const socketReloadTimerRef = useRef(null);
   // shape: { task, category: 'drow_design' | 'colour_matching' | 'final_design', statusType, currentStatus, newStatus }
 
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -687,11 +690,46 @@ const DesignerScreen = forwardRef(function DesignerScreen(
     primaryDesignerIdentifier,
   ]);
 
-  // Real-time listener
+  // Real-time listener (custom window refresh + Socket.IO task events)
   useEffect(() => {
+    const scheduleSilentReload = () => {
+      if (socketReloadTimerRef.current) clearTimeout(socketReloadTimerRef.current);
+      socketReloadTimerRef.current = setTimeout(() => {
+        loadData(true);
+      }, 150);
+    };
     const handleRefresh = () => loadData(true);
     window.addEventListener('elite-data-refresh', handleRefresh);
-    return () => window.removeEventListener('elite-data-refresh', handleRefresh);
+
+    const bindSocketEvents = () => {
+      const sock = socketManager?.socket;
+      if (!sock) return null;
+      sock.off('designer-task-created', scheduleSilentReload);
+      sock.off('designer-task-updated', scheduleSilentReload);
+      sock.off('designer-task-deleted', scheduleSilentReload);
+      sock.on('designer-task-created', scheduleSilentReload);
+      sock.on('designer-task-updated', scheduleSilentReload);
+      sock.on('designer-task-deleted', scheduleSilentReload);
+      return sock;
+    };
+
+    let boundSock = bindSocketEvents();
+    const unsubStatus = socketManager?.onStatusChange
+      ? socketManager.onStatusChange((status) => {
+          if (status === 'connected') boundSock = bindSocketEvents();
+        })
+      : null;
+
+    return () => {
+      window.removeEventListener('elite-data-refresh', handleRefresh);
+      if (socketReloadTimerRef.current) clearTimeout(socketReloadTimerRef.current);
+      if (boundSock) {
+        boundSock.off('designer-task-created', scheduleSilentReload);
+        boundSock.off('designer-task-updated', scheduleSilentReload);
+        boundSock.off('designer-task-deleted', scheduleSilentReload);
+      }
+      if (typeof unsubStatus === 'function') unsubStatus();
+    };
   }, [
     activeDateRange.dateStart,
     activeDateRange.dateEnd,
@@ -1108,6 +1146,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       return;
     }
     setEditingId(null);
+    designNameEditedRef.current = false;
     setTaskFormData({
       ...initialTaskForm,
       date: new Date().toISOString().split('T')[0],
@@ -1128,6 +1167,16 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       notes: '',
     });
     setShowCreateModal(true);
+
+    // Fetch true global next SM-XX from backend across all users & Design Catalogue
+    api.getNextDesignerNumbers()
+      .then((res) => {
+        const nextCode = res?.data?.designName;
+        if (nextCode && !designNameEditedRef.current) {
+          setTaskFormData((prev) => ({ ...prev, designName: nextCode }));
+        }
+      })
+      .catch(() => {});
   };
 
   useImperativeHandle(ref, () => ({
@@ -1398,8 +1447,15 @@ const DesignerScreen = forwardRef(function DesignerScreen(
         await api.updateDesignerTask(editingId, submissionPayload);
         triggerPushNotification('Design Task Updated', `Design "${finalDesignName}" updated.`, 'success');
       } else {
-        await api.createDesignerTask(submissionPayload);
-        triggerPushNotification('Design Task Created', `New design task "${finalDesignName}" registered.`, 'success');
+        const createRes = await api.createDesignerTask({
+          ...submissionPayload,
+          autoBumpSm: true,
+        });
+        const savedCode = createRes?.data?.designName || finalDesignName;
+        const msg = createRes?.bumpedFrom
+          ? `Assigned next unique code "${savedCode}" (${createRes.bumpedFrom} was already taken).`
+          : `New design task "${savedCode}" registered.`;
+        triggerPushNotification('Design Task Created', msg, 'success');
       }
       setShowCreateModal(false);
       loadData(true);
@@ -6025,7 +6081,10 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                   type="text"
                   name="designName"
                   value={taskFormData.designName}
-                  onChange={(e) => setTaskFormData((prev) => ({ ...prev, designName: e.target.value }))}
+                  onChange={(e) => {
+                    designNameEditedRef.current = true;
+                    setTaskFormData((prev) => ({ ...prev, designName: e.target.value }));
+                  }}
                   placeholder="e.g. SM-01, ED-709..."
                   required
                   style={{

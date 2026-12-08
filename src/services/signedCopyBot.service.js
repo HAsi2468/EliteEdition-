@@ -23,7 +23,7 @@ const logger = require('../config/logger');
 try {
   sharp.cache(false);
   sharp.concurrency(1);
-} catch (_) {}
+} catch (_) { }
 
 const execFileAsync = promisify(execFile);
 
@@ -68,7 +68,7 @@ async function acquireMessageOcrLock(messageId) {
       const res = await redis.set(`signedcopy:msg:${msgKey}`, String(process.pid), 'EX', OCR_MSG_LOCK_TTL_SEC, 'NX');
       return res === 'OK';
     }
-  } catch (_) {}
+  } catch (_) { }
   return true;
 }
 
@@ -399,7 +399,7 @@ async function runTesseractAtAngle(baseBuf, angle = 0, psm = '6', widthPx = 1800
     });
     return stdout || '';
   } finally {
-    fs.promises.unlink(tmpFile).catch(() => {});
+    fs.promises.unlink(tmpFile).catch(() => { });
   }
 }
 
@@ -655,8 +655,8 @@ async function extractInvoiceMetadata(imageBuffer, preCroppedBuf = null, caption
     } catch (boxErr) {
       logger.warn(`[SignedCopyBot] Box OCR fallback warning (angle=${candAngle}):`, boxErr.message);
     } finally {
-      fs.promises.unlink(cropTmp).catch(() => {});
-      fs.promises.unlink(threshTmp).catch(() => {});
+      fs.promises.unlink(cropTmp).catch(() => { });
+      fs.promises.unlink(threshTmp).catch(() => { });
     }
   }
 
@@ -1664,7 +1664,7 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
           expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
         },
         { upsert: true, new: true }
-      ).catch(() => {});
+      ).catch(() => { });
     }
 
     const hintLines = [
@@ -2148,7 +2148,7 @@ async function processGroupImageMessage({ room, message, user, io }) {
               content: `⚠️ Could not process **${attachment.fileName || 'file'}** automatically (${err.message || 'OCR error'}). Please try re-uploading this image.`,
               replyTo: message._id,
               io
-            }).catch(() => {});
+            }).catch(() => { });
           }
         } finally {
           if (msgIdStr) _inFlightMessageIds.delete(msgIdStr);
@@ -2182,7 +2182,7 @@ async function recoverMissedGroupImages({ lookbackHours = 24, minAgeMs = 150000,
           .limit(60)
           .lean();
         for (const p of recentPurchases) {
-          await tryAutoAttachPendingPurchaseUpload(p, io).catch(() => {});
+          await tryAutoAttachPendingPurchaseUpload(p, io).catch(() => { });
         }
       }
     } catch (pendingErr) {
@@ -2242,7 +2242,7 @@ async function recoverMissedGroupImages({ lookbackHours = 24, minAgeMs = 150000,
           message: msg,
           user: { _id: msg.senderId, id: msg.senderId, name: msg.senderName },
           io: io || global.io
-        }).catch(() => {});
+        }).catch(() => { });
       }
       if (totalQueued >= maxPerRun) break;
     }

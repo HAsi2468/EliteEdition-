@@ -3786,6 +3786,10 @@ export const api = {
       return request(`/designer-tasks/${id}`);
     },
 
+  async getNextDesignerNumbers() {
+      return request('/designer-tasks/next-numbers');
+    },
+
   async createDesignerTask(data) {
       return request('/designer-tasks', {
         method: 'POST',

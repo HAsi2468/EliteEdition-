@@ -5,6 +5,7 @@ const Design = require('../db/models/design.model');
 const { dispatchChatMessage } = require('../controllers/chatController');
 const { getRedisClient } = require('../db/redisClient');
 const { isTaskApproved, syncApprovedTaskToCatalog } = require('./designerCatalogSync.service');
+const designerSequence = require('./designerSequence.service');
 const { isManualOrHelpDocument, isHelpOrManualCommand, handleManualOrHelpCommand } = require('./botGroupManuals.service');
 const logger = require('../config/logger');
 
@@ -637,31 +638,7 @@ function parseSampleDesignDetails(rawText, refData) {
 }
 
 async function generateNextTaskAndDesignNo() {
-  const [latestTask, smTasks] = await Promise.all([
-    DesignerTask.findOne({ taskNo: { $regex: /^DES-\d+$/i } }).sort({ createdAt: -1 }).select('taskNo').lean(),
-    DesignerTask.find({ designName: { $regex: /^SM-\d+$/i } }).select('designName').lean(),
-  ]);
-
-  let nextTaskSeq = 1001;
-  if (latestTask?.taskNo) {
-    const m = latestTask.taskNo.match(/\d+/);
-    if (m) nextTaskSeq = parseInt(m[0], 10) + 1;
-  } else {
-    const cnt = await DesignerTask.countDocuments();
-    nextTaskSeq = 1001 + cnt;
-  }
-
-  let maxSm = 0;
-  smTasks.forEach((t) => {
-    const m = String(t.designName || '').match(/^SM-(\d+)$/i);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (!isNaN(n) && n > maxSm) maxSm = n;
-    }
-  });
-  const nextSm = `SM-${String(maxSm + 1).padStart(2, '0')}`;
-
-  return { taskNo: `DES-${nextTaskSeq}`, defaultDesignName: nextSm };
+  return designerSequence.allocateNextTaskAndDesignNo();
 }
 
 /**

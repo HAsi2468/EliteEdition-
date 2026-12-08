@@ -3,6 +3,7 @@ const db = require('../db/models');
 const logger = require('../config/logger');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
 const { isTaskApproved, syncApprovedTaskToCatalog } = require('../services/designerCatalogSync.service');
+const designerSequence = require('../services/designerSequence.service');
 
 /**
  * Notify assigned designers / colour matchers via their personal socket rooms.
@@ -122,25 +123,20 @@ const buildAssignedUserOrConditions = (rawUserStr) => {
 };
 
 /**
- * Helper to generate next task number (e.g. DES-1001, DES-1002)
+ * Helper to generate next unique task number (e.g. DES-1001, DES-1002)
  */
-const getNextTaskNo = async () => {
-  try {
-    const latest = await db.DesignerTask.findOne({ taskNo: { $regex: /^DES-\d+$/i } })
-      .sort({ createdAt: -1 })
-      .lean();
+const getNextTaskNo = async () => designerSequence.allocateNextTaskNo();
 
-    if (latest && latest.taskNo) {
-      const match = latest.taskNo.match(/\d+/);
-      if (match) {
-        const nextNum = parseInt(match[0], 10) + 1;
-        return `DES-${nextNum}`;
-      }
-    }
-    const count = await db.DesignerTask.countDocuments();
-    return `DES-${1001 + count}`;
-  } catch (e) {
-    return `DES-${Date.now().toString().slice(-5)}`;
+/**
+ * Peek next available DES-XXXX and SM-XX across all tasks & Design Catalogue.
+ */
+const getNextDesignNumbers = async (req, res) => {
+  try {
+    const next = await designerSequence.peekNextNumbers();
+    return res.json({ success: true, data: next });
+  } catch (err) {
+    logger.error('getNextDesignNumbers error: %o', err);
+    return res.status(500).json({ error: err.message || 'Failed to compute next design numbers' });
   }
 };
 
@@ -167,27 +163,16 @@ const createDesignerTask = async (req, res) => {
 
     const body = { ...req.body };
 
-    if (!body.designName && !body.title) {
-      // Auto-assign sequential SM-XX number
-      const allTasks = await db.DesignerTask.find({}, 'designName').lean();
-      let maxNum = 0;
-      allTasks.forEach(t => {
-        const match = (t.designName || '').match(/^SM-(\d+)$/i);
-        if (match) {
-          const n = parseInt(match[1], 10);
-          if (!isNaN(n) && n > maxNum) maxNum = n;
-        }
-      });
-      if (maxNum === 0 && allTasks.length > 0) maxNum = allTasks.length;
-      body.designName = `SM-${String(maxNum + 1).padStart(2, '0')}`;
-    } else if (!body.designName && body.title) {
-      body.designName = body.title;
-    }
+    const rawRequestedDesignName = (body.designName && String(body.designName).trim()) || (body.title && String(body.title).trim()) || '';
+    const designNameRes = await designerSequence.resolveDesignNameForCreate(rawRequestedDesignName, {
+      autoBumpSm: body.autoBumpSm !== false,
+      allowCustomDuplicate: Boolean(body.allowCustomDuplicate),
+    });
+    body.designName = designNameRes.designName;
 
     if (!body.taskNo) {
       body.taskNo = await getNextTaskNo();
     } else {
-      // Ensure unique
       const existing = await db.DesignerTask.findOne({ taskNo: body.taskNo }).lean();
       if (existing) {
         body.taskNo = await getNextTaskNo();
@@ -249,7 +234,22 @@ const createDesignerTask = async (req, res) => {
       },
     ];
 
-    const task = await db.DesignerTask.create(body);
+    let task = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        task = await db.DesignerTask.create(body);
+        break;
+      } catch (createErr) {
+        if (createErr?.code === 11000 && attempt < 3) {
+          body.taskNo = await getNextTaskNo();
+          if (/^SM-\d+$/i.test(body.designName)) {
+            body.designName = await designerSequence.allocateNextSmNo();
+          }
+          continue;
+        }
+        throw createErr;
+      }
+    }
 
     const catalogSync = isTaskApproved(task)
       ? await syncApprovedTaskToCatalog({ req, task, source: 'task_create_approved' })
@@ -263,12 +263,13 @@ const createDesignerTask = async (req, res) => {
     return res.status(201).json({
       success: true,
       data: task,
+      bumpedFrom: designNameRes.wasBumped ? designNameRes.requestedName : null,
       catalogSynced: Boolean(catalogSync?.synced),
       catalogDesignId: task.catalogDesignId || '',
     });
   } catch (err) {
     logger.error('createDesignerTask error: %o', err);
-    return res.status(500).json({ error: err.message || 'Failed to create designer task' });
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to create designer task' });
   }
 };
 
@@ -482,6 +483,15 @@ const updateDesignerTask = async (req, res) => {
     const editorName = req.user?.name || req.headers['x-user-name'] || 'Admin';
     const editorId = req.user?._id || req.headers['x-user-id'] || '';
 
+    if (
+      body.designName !== undefined &&
+      String(body.designName).trim() &&
+      String(body.designName).trim().toLowerCase() !== String(task.designName || '').trim().toLowerCase()
+    ) {
+      await designerSequence.assertDesignNameAvailable(body.designName, task._id);
+      body.designName = String(body.designName).trim();
+    }
+
     // Handle multiple fabrics, designers, colour matches
     if (Array.isArray(body.fabrics)) {
       body.fabricName = body.fabrics.filter(Boolean).join(', ');
@@ -627,7 +637,7 @@ const updateDesignerTask = async (req, res) => {
     });
   } catch (err) {
     logger.error('updateDesignerTask error: %o', err);
-    return res.status(500).json({ error: err.message || 'Failed to update designer task' });
+    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update designer task' });
   }
 };
 
@@ -1000,6 +1010,7 @@ const getDesignerStats = async (req, res) => {
 
 module.exports = {
   createDesignerTask,
+  getNextDesignNumbers,
   getDesignerTasks,
   getDesignerTaskById,
   updateDesignerTask,
