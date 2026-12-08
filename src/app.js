@@ -25,6 +25,7 @@ if (isPrimaryInstance) {
   require('./schedule/catalogImageSyncScheduler').startCatalogImageSyncScheduler();
   require('./schedule/chatOrphanCleanupScheduler').startChatOrphanCleanupScheduler();
   require('./schedule/signedCopyScheduler').startSignedCopyScheduler();
+  require('./schedule/sampleTrackingScheduler').startSampleTrackingScheduler();
 }
 const { errorConverter, errorHandler } = require('./middlewares/error');
 const ApiError = require('./utils/ApiError');

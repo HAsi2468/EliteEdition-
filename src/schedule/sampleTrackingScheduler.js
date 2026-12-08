@@ -1,0 +1,36 @@
+/**
+ * Scheduler: Sample Tracking Bot Follow-Up & Group Initialization
+ * - Ensures "Sample Tracking" group exists on startup (with only owner initially)
+ * - Sends automatic per-user follow-up reminders every 3 hours
+ *   Monday to Saturday, 9:00 AM to 9:00 PM IST (09:00, 12:00, 15:00, 18:00, 21:00 IST)
+ */
+const cron = require('node-cron');
+const {
+  ensureSampleTrackingGroup,
+  postSampleTrackingFollowups,
+} = require('../services/sampleTrackingBot.service');
+
+function startSampleTrackingScheduler() {
+  setTimeout(() => {
+    ensureSampleTrackingGroup().catch((err) => {
+      console.warn('[SampleTrackingScheduler] Group init warning:', err.message);
+    });
+  }, 6000);
+
+  // Monday-Saturday (1-6), every 3 hours from 9:00 AM to 9:00 PM IST
+  cron.schedule(
+    '0 9,12,15,18,21 * * 1-6',
+    async () => {
+      await postSampleTrackingFollowups({ triggeredBy: 'scheduler' });
+    },
+    {
+      timezone: 'Asia/Kolkata',
+    }
+  );
+
+  console.log('[Scheduler] Sample Tracking Bot follow-ups registered (Mon-Sat 09:00-21:00 every 3h, Asia/Kolkata).');
+}
+
+module.exports = {
+  startSampleTrackingScheduler,
+};

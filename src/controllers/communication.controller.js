@@ -961,6 +961,19 @@ const postGroupMessage = async (req, res) => {
       console.warn('[postGroupMessage SignedCopyBot error]:', scErr.message);
     }
 
+    // Sample Tracking Bot Trigger (Designer Screen uploads, stage replies, & catalog sync)
+    try {
+      const sampleTrackingBotService = require('../services/sampleTrackingBot.service');
+      sampleTrackingBotService.processSampleTrackingMessage({
+        room: targetRoom,
+        message: newMessage,
+        user: req.user,
+        io
+      }).catch((err) => console.warn('[postGroupMessage SampleTrackingBot error]:', err.message));
+    } catch (stErr) {
+      console.warn('[postGroupMessage SampleTrackingBot error]:', stErr.message);
+    }
+
     invalidateGroupsCache();
     invalidateGroupMessagesCache(groupId);
     res.json({ success: true, data: populatedMessage });

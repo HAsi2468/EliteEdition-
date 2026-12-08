@@ -842,6 +842,16 @@ const setupSockets = (io) => {
                 io
               }).catch(() => {});
             } catch (_) {}
+
+            try {
+              const sampleTrackingBotService = require('../services/sampleTrackingBot.service');
+              sampleTrackingBotService.processSampleTrackingMessage({
+                room: updatedRoom || targetRoom,
+                message: savedDoc,
+                user: socket.user || senderObj,
+                io
+              }).catch(() => {});
+            } catch (_) {}
           } catch (saveErr) {
             if (saveErr?.code !== 11000) {
               console.error('[Socket send-message async DB save error]:', saveErr.message);
