@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const db = require('../db/models');
 const { ChatRoom, ChatMessage, user: User } = db;
@@ -147,13 +148,15 @@ async function ensureManualPdfAttachment(cfg) {
   }
   const buffer = await fs.promises.readFile(assetPath);
   const fileSize = buffer.length;
+  const contentHash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 8);
+  const cacheKey = `${cfg.slug}:${contentHash}`;
 
-  let fileUrl = _cachedManualUrls.get(cfg.slug) || '';
+  let fileUrl = _cachedManualUrls.get(cacheKey) || '';
   if (!fileUrl) {
     try {
       const redis = typeof getRedisClient === 'function' ? getRedisClient() : null;
       if (redis && typeof redis.get === 'function') {
-        const cached = await redis.get(`botmanual:url:${cfg.slug}`);
+        const cached = await redis.get(`botmanual:url:${cacheKey}`);
         if (cached && (/^https?:\/\//i.test(cached) || !isR2Configured())) {
           fileUrl = cached;
         }
@@ -162,25 +165,28 @@ async function ensureManualPdfAttachment(cfg) {
   }
 
   if (!fileUrl) {
+    const ext = path.extname(cfg.localAssetFile) || '.pdf';
+    const baseName = path.basename(cfg.localAssetFile, ext);
+    const versionedFileName = `${baseName}_${contentHash}${ext}`;
     if (isR2Configured()) {
       fileUrl = await uploadToR2({
         buffer,
-        fileName: cfg.localAssetFile,
+        fileName: versionedFileName,
         mimeType: 'application/pdf',
         folder: 'manuals',
         originalName: cfg.displayFileName,
       });
     } else {
       await fs.promises.mkdir(LOCAL_UPLOADS_MANUAL_DIR, { recursive: true });
-      const localTarget = path.join(LOCAL_UPLOADS_MANUAL_DIR, cfg.localAssetFile);
+      const localTarget = path.join(LOCAL_UPLOADS_MANUAL_DIR, versionedFileName);
       await fs.promises.writeFile(localTarget, buffer);
-      fileUrl = `/uploads/manuals/${cfg.localAssetFile}`;
+      fileUrl = `/uploads/manuals/${versionedFileName}`;
     }
-    _cachedManualUrls.set(cfg.slug, fileUrl);
+    _cachedManualUrls.set(cacheKey, fileUrl);
     try {
       const redis = typeof getRedisClient === 'function' ? getRedisClient() : null;
       if (redis && typeof redis.set === 'function') {
-        await redis.set(`botmanual:url:${cfg.slug}`, fileUrl, 'EX', 86400);
+        await redis.set(`botmanual:url:${cacheKey}`, fileUrl, 'EX', 86400);
       }
     } catch (_) {}
   }
@@ -274,18 +280,21 @@ async function postBotManualMessage({
  * Ensure a bot group has its Group Description and Pinned User Manual PDF + Quick Guide.
  * Cluster-safe via Redis lock + Mongo check.
  */
-async function ensureBotGroupManual(groupName, { io = null } = {}) {
+async function ensureBotGroupManual(groupName, { io = null, force = false } = {}) {
   const cfg = getManualConfigByGroupName(groupName);
   if (!cfg) return null;
 
   let lockAcquired = true;
-  try {
-    const redis = typeof getRedisClient === 'function' ? getRedisClient() : null;
-    if (redis && typeof redis.set === 'function') {
-      const ok = await redis.set(`botmanual:pin:${cfg.slug}`, String(process.pid), 'EX', 90, 'NX');
-      lockAcquired = ok === 'OK';
-    }
-  } catch (_) {}
+  if (!force) {
+    try {
+      const redis = typeof getRedisClient === 'function' ? getRedisClient() : null;
+      if (redis && typeof redis.set === 'function') {
+        const ok = await redis.set(`botmanual:pin:${cfg.slug}`, String(process.pid), 'EX', 90, 'NX');
+        lockAcquired = ok === 'OK';
+      }
+    } catch (_) {}
+    if (!lockAcquired) return null;
+  }
 
   const room = await ChatRoom.findOne({
     name: cfg.groupName,
@@ -294,7 +303,7 @@ async function ensureBotGroupManual(groupName, { io = null } = {}) {
   });
   if (!room) return null;
 
-  if (!room.description || !room.description.includes('Manual')) {
+  if (room.description !== cfg.description) {
     await ChatRoom.updateOne({ _id: room._id }, { $set: { description: cfg.description } }).catch(() => {});
   }
 
@@ -308,20 +317,37 @@ async function ensureBotGroupManual(groupName, { io = null } = {}) {
 
   if (existingManual) {
     let changed = false;
+    const attachmentChanged =
+      existingManual.attachment?.fileUrl !== attachment.fileUrl ||
+      existingManual.attachment?.fileSize !== attachment.fileSize ||
+      existingManual.attachment?.fileName !== attachment.fileName;
+
     if (!existingManual.isPinned) {
       existingManual.isPinned = true;
       existingManual.pinnedAt = new Date();
       changed = true;
     }
-    if (
-      existingManual.attachment?.fileUrl !== attachment.fileUrl &&
-      attachment.fileUrl.startsWith('http')
-    ) {
+    if (existingManual.content !== cfg.quickGuide) {
+      existingManual.content = cfg.quickGuide;
+      changed = true;
+    }
+    if (attachmentChanged && (attachment.fileUrl.startsWith('http') || !isR2Configured())) {
       existingManual.attachment = attachment;
       changed = true;
     }
     if (changed) {
       await existingManual.save();
+    }
+    if (attachmentChanged) {
+      await postBotManualMessage({
+        room,
+        cfg,
+        content: `📢 **Updated User Manual PDF uploaded & pinned!**\n\n${cfg.quickGuide}`,
+        isPinned: false,
+        action: 'GROUP_USER_MANUAL_UPDATED',
+        attachment,
+        io,
+      }).catch((err) => logger.warn('[BotManuals] update announcement warning:', err.message));
     }
     return existingManual;
   }
@@ -339,11 +365,11 @@ async function ensureBotGroupManual(groupName, { io = null } = {}) {
   });
 }
 
-async function ensureAllBotGroupManuals({ io = null } = {}) {
+async function ensureAllBotGroupManuals({ io = null, force = false } = {}) {
   const results = {};
   for (const cfg of BOT_GROUP_MANUALS) {
     try {
-      const msg = await ensureBotGroupManual(cfg.groupName, { io });
+      const msg = await ensureBotGroupManual(cfg.groupName, { io, force });
       results[cfg.slug] = msg ? String(msg._id) : 'skipped';
     } catch (err) {
       logger.warn(`[BotManuals] ensureBotGroupManual(${cfg.groupName}) warning:`, err.message);
