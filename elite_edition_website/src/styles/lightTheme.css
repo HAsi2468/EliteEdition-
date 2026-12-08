@@ -818,8 +818,8 @@ html[data-theme="light"] body.light-theme-active .phoenix-bubble-sent {
   color: #ffffff !important;
 }
 
-html[data-theme="light"] body.light-theme-active .phoenix-msg-row.outgoing .phoenix-msg-bubble *:not(.phoenix-location-card):not(.phoenix-location-card *),
-html[data-theme="light"] body.light-theme-active .phoenix-bubble-sent *:not(.phoenix-location-card):not(.phoenix-location-card *) {
+html[data-theme="light"] body.light-theme-active .phoenix-msg-row.outgoing .phoenix-msg-bubble *:not(.phoenix-location-card):not(.phoenix-location-card *):not(.phoenix-record-card):not(.phoenix-record-card *),
+html[data-theme="light"] body.light-theme-active .phoenix-bubble-sent *:not(.phoenix-location-card):not(.phoenix-location-card *):not(.phoenix-record-card):not(.phoenix-record-card *) {
   color: #ffffff !important;
 }
 

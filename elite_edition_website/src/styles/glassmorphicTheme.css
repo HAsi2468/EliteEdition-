@@ -2317,5 +2317,41 @@ body.glass-theme-active .erp-tab-item.active {
   border-color: rgba(56, 189, 248, 0.42) !important;
 }
 
+/* 9. Chat Embedded Record Cards — Clean Contrast in Dark Glass Mode */
+body.glass-theme-active .phoenix-record-card:not(.is-outgoing) {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(56, 189, 248, 0.30) !important;
+  color: #f8fafc !important;
+}
+
+body.glass-theme-active .phoenix-record-card:not(.is-outgoing) span[style*="background: #eff6ff"],
+body.glass-theme-active .phoenix-record-card:not(.is-outgoing) span[style*="background: rgb(239, 246, 255)"] {
+  background: rgba(56, 189, 248, 0.16) !important;
+  color: #7dd3fc !important;
+  border: 1px solid rgba(56, 189, 248, 0.30) !important;
+}
+
+body.glass-theme-active .phoenix-record-card:not(.is-outgoing) span[style*="background: #f1f5f9"],
+body.glass-theme-active .phoenix-record-card:not(.is-outgoing) span[style*="background: rgb(241, 245, 249)"] {
+  background: rgba(30, 41, 59, 0.90) !important;
+  color: #e2e8f0 !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+}
+
+body.glass-theme-active .phoenix-record-card.is-outgoing {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #0f172a !important;
+}
+
+body.glass-theme-active .phoenix-record-card.is-outgoing [style*="color: #0f172a"],
+body.glass-theme-active .phoenix-record-card.is-outgoing [style*="color: #1e293b"] {
+  color: #0f172a !important;
+}
+
+body.glass-theme-active .phoenix-record-card button {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+
 
 

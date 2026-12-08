@@ -6057,7 +6057,8 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       return;
     }
     if (!onNavigateTab) return;
-    if (scope.includes('catalogue') || scope.includes('design')) onNavigateTab('catalog');
+    if (scope.includes('designerscreen') || scope.includes('designer_screen') || scope.includes('designer screen')) onNavigateTab('designer_screen');
+    else if (scope.includes('catalogue') || scope.includes('design')) onNavigateTab('catalog');
     else if (scope.includes('billing') || scope.includes('invoice')) onNavigateTab('ee_invoices');
     else if (scope.includes('complain') || scope.includes('complaint')) onNavigateTab('ee_complaints');
     else if (scope.includes('fabric')) onNavigateTab('jobcards_fabric');
@@ -6092,9 +6093,10 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         );
       }
       const formatInlineMd = (txt, subKey) => {
-        const mdRegex = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|`[^`\n]+`)/g;
+        const mdRegex = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|`[^`\n]+`)/g;
         const segs = String(txt).split(mdRegex);
         return segs.map((s, sIdx) => {
+          if (s.startsWith('**') && s.endsWith('**') && s.length > 4) return <strong key={`${subKey}_bb_${sIdx}`}>{s.slice(2, -2)}</strong>;
           if (s.startsWith('*') && s.endsWith('*') && s.length > 2) return <strong key={`${subKey}_b_${sIdx}`}>{s.slice(1, -1)}</strong>;
           if (s.startsWith('_') && s.endsWith('_') && s.length > 2) return <em key={`${subKey}_i_${sIdx}`}>{s.slice(1, -1)}</em>;
           if (s.startsWith('~') && s.endsWith('~') && s.length > 2) return <del key={`${subKey}_s_${sIdx}`}>{s.slice(1, -1)}</del>;
@@ -7503,7 +7505,15 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                 </div>
 
                                 {group.messages.map((msg, msgIndex) => {
-                                  const isMe = String(msg.senderId?._id || msg.senderId) === String(currentUser?.id || currentUser?._id);
+                                  const isBotSender = Boolean(
+                                    msg.senderId?.isBot ||
+                                    msg.msgType === 'bot' ||
+                                    (typeof msg.senderName === 'string' && /(bot|copilot|ai)$/i.test(msg.senderName.trim()))
+                                  );
+                                  const displaySenderName = isBotSender
+                                    ? (msg.senderName || msg.senderId?.name || 'System Bot')
+                                    : (msg.senderId?.name || msg.senderName || 'Staff Member');
+                                  const isMe = !isBotSender && String(msg.senderId?._id || msg.senderId) === String(currentUser?.id || currentUser?._id);
                                   const isSystemActivity = msg.msgType === 'system_activity';
 
                                   if (isSystemActivity) {
@@ -7671,9 +7681,9 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                               color: '#ffffff',
                                               border: 'none'
                                             }}
-                                            title={msg.senderId?.name || msg.senderName || 'Staff Member'}
+                                            title={displaySenderName}
                                           >
-                                            {(msg.senderId?.name || msg.senderName || 'S').charAt(0).toUpperCase()}
+                                            {isBotSender ? '🤖' : displaySenderName.charAt(0).toUpperCase()}
                                           </div>
                                         )}
 
@@ -8170,8 +8180,13 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                               <>
                                                 {/* Sender Name (only shown for others in group chats) */}
                                                 {!isMe && activeGroup?.type !== 'direct' && (
-                                                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#2563eb', marginBottom: '2px', lineHeight: 1.2 }}>
-                                                    {msg.senderId?.name || msg.senderName || 'Staff Member'}
+                                                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: isBotSender ? '#38bdf8' : '#2563eb', marginBottom: '3px', lineHeight: 1.2, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                                    <span>{displaySenderName}</span>
+                                                    {isBotSender && (
+                                                      <span style={{ fontSize: '0.6rem', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.16)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.35)', letterSpacing: '0.03em' }}>
+                                                        BOT
+                                                      </span>
+                                                    )}
                                                   </div>
                                                 )}
 
@@ -8592,23 +8607,29 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                                   const isJobCard = (msg.activityMeta.module || '').toLowerCase().includes('job') ||
                                                     (msg.activityMeta.recordRef || '').toUpperCase().startsWith('JC-');
                                                   const cardData = msg.activityMeta.recordData;
+                                                  const moduleLabel = msg.activityMeta.module === 'DesignerScreen'
+                                                    ? '🎨 Designer Screen'
+                                                    : (isJobCard ? '📄 JOB CARD PDF' : `🃏 ${msg.activityMeta.module}`);
+                                                  const refTitle = msg.activityMeta.recordRef
+                                                    || (cardData?.pendingCount != null ? `${cardData.pendingCount} Open Sample Design(s)` : '');
 
                                                   return (
                                                     <div
+                                                      className={`phoenix-record-card${isMe ? ' no-glass-override is-outgoing' : ''}`}
                                                       onClick={() => handleRecordClick(msg.activityMeta, cardData)}
                                                       style={{
-                                                        background: isMe ? 'rgba(255,255,255,0.92)' : '#f8fafc',
-                                                        color: '#1e293b',
-                                                        padding: '0.55rem 0.75rem',
+                                                        background: isMe ? 'rgba(255,255,255,0.95)' : '#f8fafc',
+                                                        color: '#0f172a',
+                                                        padding: '0.5rem 0.7rem',
                                                         borderRadius: '8px',
-                                                        border: '1px solid rgba(0,0,0,0.08)',
-                                                        boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
-                                                        marginBottom: '0.4rem',
+                                                        border: '1px solid rgba(148,163,184,0.28)',
+                                                        boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
+                                                        marginBottom: '0.45rem',
                                                         cursor: 'pointer',
                                                         transition: 'all 0.18s ease',
                                                       }}
                                                     >
-                                                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '4px' }}>
+                                                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: refTitle || (cardData && (cardData.party || cardData.totalMtr || cardData.machineName)) ? '4px' : 0 }}>
                                                         <span
                                                           style={{
                                                             fontSize: '0.68rem',
@@ -8623,7 +8644,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                                             gap: '4px',
                                                           }}
                                                         >
-                                                          {isJobCard ? '📄 JOB CARD PDF' : `🃏 ${msg.activityMeta.module}`}
+                                                          {moduleLabel}
                                                         </span>
                                                         <button
                                                           type="button"
@@ -8651,9 +8672,11 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                                         </button>
                                                       </div>
 
-                                                      <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#1e293b' }}>
-                                                        {msg.activityMeta.recordRef || msg.content}
-                                                      </div>
+                                                      {refTitle && (
+                                                        <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f172a' }}>
+                                                          {refTitle}
+                                                        </div>
+                                                      )}
 
                                                       {cardData && (
                                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', fontSize: '0.7rem', opacity: 0.9, marginTop: '4px' }}>

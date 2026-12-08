@@ -833,7 +833,7 @@ async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler
 
     const lines = [
       `⏰ **Sample Tracking Follow-Up (${istTime} IST) — ${filteredOpen.length} Open Design(s)**`,
-      `Reply to any task (or mention \`SM-XX approved\` / \`drow done\` / \`cm done\` / \`hold\`) to update live:`,
+      `Reply to any task (or mention \`SM-XX approved\` / \`draw done\` / \`cm done\` / \`hold\`) to update live:`,
     ];
 
     const sortedUsers = Array.from(byUser.values()).sort((a, b) => b.items.length - a.items.length);
@@ -854,6 +854,7 @@ async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler
       activityMeta: {
         action: 'SAMPLE_FOLLOWUP',
         module: 'DesignerScreen',
+        recordRef: `${filteredOpen.length} Open Design(s)`,
         recordData: { pendingCount: filteredOpen.length, userCount: sortedUsers.length },
       },
       io,
