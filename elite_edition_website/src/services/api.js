@@ -3671,6 +3671,10 @@ export const api = {
       });
     },
 
+  async resolveSignedDocument(docType, id) {
+      return request(`/signed-documents/resolve/${encodeURIComponent(docType)}/${encodeURIComponent(id)}`);
+    },
+
 
 
   // ── Client Details & Accounts Management ──

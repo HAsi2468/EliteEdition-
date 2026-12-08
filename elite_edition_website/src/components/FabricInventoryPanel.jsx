@@ -6,6 +6,11 @@ import { triggerPushNotification, triggerGlobalDataRefresh } from './Notificatio
 import ScreenGroupRoster from './ScreenGroupRoster';
 import { dispatchScreenGroupEvent } from '../services/screenGroupService';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import {
+  BILLING_DEEPLINK_EVENT,
+  peekBillingDeepLink,
+  clearBillingDeepLink,
+} from '../utils/billingDeepLink';
 import { matchSearchQuery } from '../utils/searchUtils';
 import { cleanDesignNameString } from '../utils/designUtils';
 import { triggerEliteAlert, triggerEliteConfirm } from './EliteModalDialog';
@@ -205,6 +210,26 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
   const [challanLotLoading, setChallanLotLoading] = useState(false);
   const [challanDeleteTarget, setChallanDeleteTarget] = useState(null);
   const [viewChallanModal, setViewChallanModal] = useState(null);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.docType !== 'challan') return;
+      setActiveTab('challan');
+      setChallanDatePreset('all');
+      setChallanDateStart('');
+      setChallanDateEnd('');
+      if (dl.docNumber) setChallanSearch(String(dl.docNumber).replace(/^Challan\s*#/i, '').trim());
+      if (dl.doc && dl.doc._id) {
+        setViewChallanModal(dl.doc);
+      }
+      clearBillingDeepLink(dl.docId || dl.docNumber);
+    };
+    const pending = peekBillingDeepLink();
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekBillingDeepLink());
+    window.addEventListener(BILLING_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(BILLING_DEEPLINK_EVENT, onDeepLink);
+  }, []);
   const [selectedChallanMap, setSelectedChallanMap] = useState({});
   const selectedChallanIds = Object.keys(selectedChallanMap);
   const [availableLots, setAvailableLots] = useState([]);

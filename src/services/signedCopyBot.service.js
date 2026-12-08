@@ -1277,6 +1277,34 @@ function buildGstItcBadge(pur, ocrVendorGstins = []) {
 }
 
 /**
+ * Build uniform ChatMessage activityMeta for Signed Copy / Purchase Bill cards so "Open ->"
+ * can navigate straight to the exact company, tab, and record.
+ */
+function buildSignedCopyActivityMeta({ docType, doc, docLabel, compLabel }) {
+  const companyEntity = compLabel || doc?.companyEntity || doc?.companyName || '';
+  const docNumber =
+    doc?.invoiceNo ||
+    doc?.purchaseNo ||
+    doc?.billNo ||
+    doc?.challanNo ||
+    docLabel ||
+    '';
+  return {
+    action: 'SIGNED_COPY_UPLOADED',
+    module: docType === 'purchase' ? 'Purchase' : 'Billing',
+    recordRef: docLabel,
+    recordId: String(doc?._id || ''),
+    department: companyEntity,
+    recordData: {
+      docType,
+      docLabel,
+      companyEntity,
+      docNumber,
+    },
+  };
+}
+
+/**
  * Shared Signed Copy attachment + PENDING/APPROVED duplicate check + save & notify logic.
  */
 async function applySignedCopyUpload({
@@ -1301,13 +1329,7 @@ async function applySignedCopyUpload({
     await postReplyFn({
       content: `ℹ️ Already Approved — **${docLabel}** (${compLabel}) already has an **APPROVED** copy.`,
       replyTo: message._id,
-      activityMeta: {
-        action: 'SIGNED_COPY_UPLOADED',
-        module: docType === 'purchase' ? 'Purchase' : 'Billing',
-        recordRef: docLabel,
-        recordId: String(doc._id),
-        recordData: { docType, docLabel }
-      },
+      activityMeta: buildSignedCopyActivityMeta({ docType, doc, docLabel, compLabel }),
       io
     });
     return;
@@ -1329,13 +1351,7 @@ async function applySignedCopyUpload({
     await postReplyFn({
       content: `ℹ️ Already Sent — **${docLabel}** (${compLabel}) already has ${existingImages.length} file(s) uploaded by ${doc.signedCopy.uploadedByName || 'a user'}.\nCurrent Status: **Pending Admin Approval** *(Admin can reply \`approve\` or \`reject <reason>\` here)*.`,
       replyTo: message._id,
-      activityMeta: {
-        action: 'SIGNED_COPY_UPLOADED',
-        module: docType === 'purchase' ? 'Purchase' : 'Billing',
-        recordRef: docLabel,
-        recordId: String(doc._id),
-        recordData: { docType, docLabel }
-      },
+      activityMeta: buildSignedCopyActivityMeta({ docType, doc, docLabel, compLabel }),
       io
     });
     return;
@@ -1382,13 +1398,7 @@ async function applySignedCopyUpload({
   await postReplyFn({
     content: `✅ Uploaded to **${compLabel}** → **${docLabel}** (${partyName}${pageLabel})${matchInfo}\nCheck: ${sigCheck.reason}${badgeNote}${extraNote}\nStatus: **Pending Admin Approval** *(Admin: reply \`approve\` or \`reject <reason>\`)*`,
     replyTo: message._id,
-    activityMeta: {
-      action: 'SIGNED_COPY_UPLOADED',
-      module: docType === 'purchase' ? 'Purchase' : 'Billing',
-      recordRef: docLabel,
-      recordId: String(doc._id),
-      recordData: { docType, docLabel }
-    },
+    activityMeta: buildSignedCopyActivityMeta({ docType, doc, docLabel, compLabel }),
     io
   });
 }
@@ -1796,13 +1806,7 @@ async function tryAutoAttachPendingPurchaseUpload(purchase, io = null) {
   await postToPurchaseBillGroup({
     content: `🔗 **Auto-Matched Waiting Bill!**\nFound new ERP Purchase **${docLabel}** (${partyName} · ${compLabel}) and attached ${matchedQueue.length} queued file(s).\n${gstBadge}\nStatus: **Pending Admin Approval** *(Admin: reply \`approve\` or \`reject <reason>\`)*`,
     replyTo: primary.messageId,
-    activityMeta: {
-      action: 'SIGNED_COPY_UPLOADED',
-      module: 'Purchase',
-      recordRef: docLabel,
-      recordId: String(purDoc._id),
-      recordData: { docType: 'purchase', docLabel }
-    },
+    activityMeta: buildSignedCopyActivityMeta({ docType: 'purchase', doc: purDoc, docLabel, compLabel }),
     io: activeIo
   });
 
@@ -1940,13 +1944,7 @@ async function handleGroupTextCommand({ room, message, user, io }) {
     await postReplyFn({
       content: `📄 **Document Status: ${docLabel}**\n• **Company:** ${compLabel} | **Party:** ${partyName}${amtStr}\n• **Copy Status:** ${statusLine}${gstLine}`,
       replyTo: message._id,
-      activityMeta: {
-        action: 'SIGNED_COPY_UPLOADED',
-        module: docType === 'purchase' ? 'Purchase' : 'Billing',
-        recordRef: docLabel,
-        recordId: String(doc._id),
-        recordData: { docType, docLabel }
-      },
+      activityMeta: buildSignedCopyActivityMeta({ docType, doc, docLabel, compLabel }),
       io
     });
     return true;

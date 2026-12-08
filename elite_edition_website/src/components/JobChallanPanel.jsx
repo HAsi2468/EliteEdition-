@@ -22,6 +22,11 @@ import {
 import { api } from '../services/api';
 import { getCompanyById } from '../config/companiesConfig';
 import { convertDriveUrl } from '../utils/imageUrlHelper';
+import {
+  BILLING_DEEPLINK_EVENT,
+  peekBillingDeepLink,
+  clearBillingDeepLink,
+} from '../utils/billingDeepLink';
 
 const PROCESS_PRESETS = [
   'Stitching',
@@ -95,6 +100,22 @@ export default function JobChallanPanel({ companyId = 'stitching', currentUser =
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingChallan, setEditingChallan] = useState(null);
   const [previewChallan, setPreviewChallan] = useState(null);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.docType !== 'job_challan') return;
+      if (dl.docNumber) setSearch(String(dl.docNumber).replace(/^Job Challan\s+/i, '').trim());
+      if (dl.doc && dl.doc._id) {
+        setPreviewChallan(dl.doc);
+      }
+      clearBillingDeepLink(dl.docId || dl.docNumber);
+    };
+    const pending = peekBillingDeepLink();
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekBillingDeepLink());
+    window.addEventListener(BILLING_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(BILLING_DEEPLINK_EVENT, onDeepLink);
+  }, []);
   const [zoomImage, setZoomImage] = useState(null);
 
   // Form state

@@ -3,6 +3,12 @@ import { api } from '../services/api';
 import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from '../services/erpDB';
 import { triggerPushNotification } from './NotificationToast';
 import { formatDateDDMMYYYY, formatForInputDate, toLocalYMD } from '../utils/dateUtils';
+import {
+  BILLING_DEEPLINK_EVENT,
+  peekBillingDeepLink,
+  clearBillingDeepLink,
+  normalizeDeepLinkEntity,
+} from '../utils/billingDeepLink';
 import { matchSearchQuery } from '../utils/searchUtils';
 import StitchingChallanPanel from './StitchingChallanPanel';
 import FabricInventoryPanel from './FabricInventoryPanel';
@@ -4062,6 +4068,74 @@ export default function EliteBillingDepartment({
   // Master data only needs to be fetched on companyEntity change
   useEffect(() => {
     fetchMasterData();
+  }, [companyEntity]);
+
+  // Handle chat card deep-links ("Open ->") to jump directly to exact sub-tab & record modal
+  useEffect(() => {
+    let cancelled = false;
+    const applyDeepLink = async (dl) => {
+      if (!dl || cancelled) return;
+      const targetEntity = normalizeDeepLinkEntity(dl.companyEntity);
+      if (targetEntity && normalizeDeepLinkEntity(companyEntity) !== targetEntity) return;
+
+      const targetSubTab = dl.subTab || (dl.docType === 'purchase' ? 'purchase' : (dl.docType === 'challan' || dl.docType === 'delivery_challan') ? 'challans' : 'invoices');
+      setActiveTab(targetSubTab);
+
+      if (targetSubTab === 'challans') {
+        // Leave pending deep-link for child CorporateDeliveryChallanPanel / FabricInventoryPanel to open/filter
+        return;
+      }
+
+      if (targetSubTab === 'invoices') {
+        setDatePreset('all');
+        if (dl.docNumber) setSearch(String(dl.docNumber));
+        if (dl.doc && dl.doc._id) {
+          setViewInvoiceModal(dl.doc);
+          clearBillingDeepLink(dl.docId || dl.docNumber);
+          return;
+        }
+        if (dl.docId) {
+          try {
+            const res = await api.getBillingInvoiceById(dl.docId);
+            const inv = res?.data || res;
+            if (!cancelled && inv && inv._id) {
+              setViewInvoiceModal(inv);
+            }
+          } catch (_) {}
+        }
+        clearBillingDeepLink(dl.docId || dl.docNumber);
+        return;
+      }
+
+      if (targetSubTab === 'purchase') {
+        setPurchaseDatePreset('all');
+        if (dl.docNumber) setPurchaseSearch(String(dl.docNumber));
+        if (dl.doc && (dl.doc._id || dl.doc.id)) {
+          setViewPurchaseModal(dl.doc);
+          clearBillingDeepLink(dl.docId || dl.docNumber);
+          return;
+        }
+        if (dl.docId) {
+          try {
+            const res = await api.resolveSignedDocument('purchase', dl.docId);
+            if (!cancelled && res?.doc) {
+              setViewPurchaseModal(res.doc);
+            }
+          } catch (_) {}
+        }
+        clearBillingDeepLink(dl.docId || dl.docNumber);
+      }
+    };
+
+    const initialDl = peekBillingDeepLink();
+    if (initialDl) applyDeepLink(initialDl);
+
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekBillingDeepLink());
+    window.addEventListener(BILLING_DEEPLINK_EVENT, onDeepLink);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(BILLING_DEEPLINK_EVENT, onDeepLink);
+    };
   }, [companyEntity]);
 
   // When activeTab switches to 'create', ensure master data matches the selected issuing company

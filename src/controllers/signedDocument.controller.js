@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const FabricChallan = require('../db/models/fabricChallan.model');
 const DeliveryChallan = require('../db/models/deliveryChallan.model');
 const JobChallan = require('../db/models/jobChallan.model');
@@ -437,9 +438,56 @@ const bulkUpdateApprovalStatus = async (req, res) => {
   }
 };
 
+/**
+ * 5. Resolve a document by docType + id for deep-linking from chat cards
+ */
+const resolveSignedDocument = async (req, res) => {
+  try {
+    const { docType, id } = req.params;
+    const TargetModel = DOC_MODEL_MAP[docType];
+    if (!TargetModel) {
+      return res.status(400).json({ success: false, error: `Invalid docType. Must be one of: ${VALID_DOC_TYPES.join(', ')}` });
+    }
+    if (!id || !mongoose.Types.ObjectId.isValid(String(id))) {
+      return res.status(400).json({ success: false, error: 'Valid document ID is required' });
+    }
+
+    const doc = await TargetModel.findById(id).lean();
+    if (!doc) {
+      return res.status(404).json({ success: false, error: `${docType} document not found` });
+    }
+
+    const defaultCompany =
+      docType === 'delivery_challan'
+        ? 'Sobise'
+        : docType === 'job_challan'
+          ? 'Elite Stitching'
+          : 'Elite Digital Prints';
+    const companyEntity = doc.companyEntity || doc.companyName || defaultCompany;
+    const docNumber =
+      doc.invoiceNo ||
+      doc.purchaseNo ||
+      doc.billNo ||
+      (doc.challanNo ? String(doc.challanNo) : '') ||
+      String(doc._id);
+
+    return res.json({
+      success: true,
+      docType,
+      companyEntity,
+      docNumber,
+      doc,
+    });
+  } catch (err) {
+    logger.error('resolveSignedDocument error: %o', err);
+    return res.status(500).json({ success: false, error: 'Internal Server Error: ' + err.message });
+  }
+};
+
 module.exports = {
   uploadSignedCopy,
   getSignedDocuments,
   updateApprovalStatus,
-  bulkUpdateApprovalStatus
+  bulkUpdateApprovalStatus,
+  resolveSignedDocument,
 };

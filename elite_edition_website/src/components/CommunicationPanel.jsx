@@ -22,6 +22,11 @@ import {
   removeMessage as idbRemoveMessage,
 } from '../services/chatDB';
 import { ChatStreamSkeleton } from './common/Skeletons';
+import {
+  dispatchBillingDeepLink,
+  resolveBillingRouteTarget,
+  inferEntityFromDocRef,
+} from '../utils/billingDeepLink';
 import '../styles/communication.css';
 import {
   MessageSquare,
@@ -6108,7 +6113,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     }
   };
 
-  const handleRecordClick = (meta, rawData = null) => {
+  const handleRecordClick = async (meta, rawData = null) => {
     if (!meta) return;
     const scope = (meta.permissionScope || meta.module || '').toLowerCase();
     if (scope.includes('jobcard') || scope.includes('job card') || (meta.recordRef && String(meta.recordRef).toUpperCase().startsWith('JC-'))) {
@@ -6116,10 +6121,58 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       return;
     }
     if (!onNavigateTab) return;
-    if (scope.includes('designerscreen') || scope.includes('designer_screen') || scope.includes('designer screen')) onNavigateTab('designer_screen');
-    else if (scope.includes('catalogue') || scope.includes('design')) onNavigateTab('catalog');
-    else if (scope.includes('billing') || scope.includes('invoice')) onNavigateTab('ee_invoices');
-    else if (scope.includes('complain') || scope.includes('complaint')) onNavigateTab('ee_complaints');
+    if (scope.includes('designerscreen') || scope.includes('designer_screen') || scope.includes('designer screen')) {
+      onNavigateTab('designer_screen');
+      return;
+    }
+    if (scope.includes('catalogue') || scope.includes('design')) {
+      onNavigateTab('catalog');
+      return;
+    }
+
+    const isBillingOrPurchase =
+      meta.action === 'SIGNED_COPY_UPLOADED' ||
+      scope.includes('billing') ||
+      scope.includes('invoice') ||
+      scope.includes('purchase') ||
+      Boolean(rawData?.docType);
+
+    if (isBillingOrPurchase) {
+      let docType = rawData?.docType || (scope.includes('purchase') ? 'purchase' : 'invoice');
+      const docId = meta.recordId || rawData?._id || '';
+      let docNumber = rawData?.docNumber || meta.recordRef || rawData?.docLabel || '';
+      let companyEntity = meta.department || rawData?.companyEntity || inferEntityFromDocRef(docNumber) || '';
+      let resolvedDoc = null;
+
+      if (docId) {
+        try {
+          const res = await api.resolveSignedDocument(docType, docId);
+          if (res?.success && res?.doc) {
+            resolvedDoc = res.doc;
+            docType = res.docType || docType;
+            companyEntity = res.companyEntity || companyEntity;
+            docNumber = res.docNumber || docNumber;
+          }
+        } catch (err) {
+          // Graceful fallback to inferred company/docNumber if lookup fails
+        }
+      }
+
+      const target = resolveBillingRouteTarget({ companyEntity, docType, docNumber });
+      dispatchBillingDeepLink({
+        companyEntity: target.companyEntity,
+        department: target.department,
+        subTab: target.subTab,
+        docType,
+        docId,
+        docNumber,
+        doc: resolvedDoc,
+      });
+      onNavigateTab(target.tab, target.department);
+      return;
+    }
+
+    if (scope.includes('complain') || scope.includes('complaint')) onNavigateTab('ee_complaints');
     else if (scope.includes('fabric')) onNavigateTab('jobcards_fabric');
     else if (scope.includes('inventory')) onNavigateTab('inventory');
     else if (scope.includes('stitching')) onNavigateTab('jobcards_stitching_challan');

@@ -28,6 +28,12 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
+import {
+  BILLING_DEEPLINK_EVENT,
+  peekBillingDeepLink,
+  clearBillingDeepLink,
+  normalizeDeepLinkEntity,
+} from '../utils/billingDeepLink';
 
 const fmtINR = (n) => `₹ ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -47,6 +53,21 @@ export default function CorporateDeliveryChallanPanel({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL, PENDING_INVOICE, DELIVERED, INVOICED
   const [convertingId, setConvertingId] = useState(null);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.docType !== 'delivery_challan') return;
+      const targetEntity = normalizeDeepLinkEntity(dl.companyEntity);
+      if (targetEntity && normalizeDeepLinkEntity(companyEntity) !== targetEntity) return;
+      if (dl.docNumber) setSearch(String(dl.docNumber).replace(/^DC\s+/i, '').trim());
+      clearBillingDeepLink(dl.docId || dl.docNumber);
+    };
+    const pending = peekBillingDeepLink();
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekBillingDeepLink());
+    window.addEventListener(BILLING_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(BILLING_DEEPLINK_EVENT, onDeepLink);
+  }, [companyEntity]);
 
   // Modal State for Create / Edit
   const [showModal, setShowModal] = useState(false);

@@ -1688,8 +1688,8 @@ export default function App() {
     }
   }, [currentUser?.role, JSON.stringify(currentUser?.permissions || []), JSON.stringify(currentUser?.allowedCompanies || []), activeDepartment, hasEliteOnlineAccess, hasDigitalPrintAccess, hasStitchingAccess, hasEliteEditionAccess, hasEliteFabtexAccess, hasSobiseAccess, hasEthnoWearAccess, hasYamunajiAccess, hasExedpAccess, hasCommunicationAccess, hasTaskAccess, isMasterOrMainAdmin, isSuperOrAdmin]);
 
-  const handleNavClick = (tab) => {
-    const navDept = getDepartmentForTab(tab);
+  const handleNavClick = (tab, explicitDept = null) => {
+    const navDept = explicitDept || getDepartmentForTab(tab);
     if (navDept) {
       if (navDept !== activeDepartment) setActiveDepartment(navDept);
       try {
@@ -5129,7 +5129,7 @@ export default function App() {
               currentUser={currentUser}
               initialMainTab="chat"
               activeTab={activeTab}
-              onNavigateTab={(tab) => setActiveTab(tab)}
+              onNavigateTab={(tab, explicitDept = null) => handleNavClick(tab, explicitDept)}
               onUnreadChange={(count) => setChatUnreadCount(count)}
             />
           </div>
