@@ -263,21 +263,53 @@ const lookupAwb = async (req, res) => {
       ]
     }).sort({ createdAt: -1 }).lean();
 
+    // 5. Fallback: Search in Inventory / Catalog SKU & Brand Code Barcodes
+    let productMatch = null;
     if (!order && !salesItem && !returnRecord) {
+      const escapedExact = cleanCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const exactRe = new RegExp(`^${escapedExact}$`, 'i');
+      const [invDoc, catalogDoc, prodDoc] = await Promise.all([
+        db.Inventory.findOne({ skuCode: exactRe }).lean(),
+        db.InventoryProduct ? db.InventoryProduct.findOne({
+          $or: [{ skuCode: exactRe }, { sku: exactRe }, { 'brandCodes.code': exactRe }, { brandCodes: exactRe }]
+        }).lean() : null,
+        db.Product ? db.Product.findOne({
+          $or: [{ skuCode: exactRe }, { sku: exactRe }, { barcode: exactRe }, { designNo: exactRe }, { 'brandCodes.code': exactRe }, { brandCodes: exactRe }]
+        }).lean() : null,
+      ]);
+      const matched = catalogDoc || prodDoc || invDoc;
+      if (matched) {
+        productMatch = {
+          skuCode: matched.skuCode || matched.sku || cleanCode,
+          name: matched.title || matched.name || matched.itemTypeName || matched.skuCode || cleanCode,
+          brand: matched.brand || matched.companyEntity || '',
+          category: matched.category || 'Apparel',
+          color: matched.color || '',
+          size: matched.size || '',
+          price: Number(matched.mrp || matched.sellingPrice || matched.purchasePrice || 0),
+          mrp: Number(matched.mrp || 0),
+          productImage: matched.imageUrl || matched.productImage || '',
+          availableStock: invDoc ? (invDoc.currentlyAvailableStock ?? invDoc.qty ?? 0) : null,
+          facility: invDoc?.facility || '',
+        };
+      }
+    }
+
+    if (!order && !salesItem && !returnRecord && !productMatch) {
       return res.status(404).json({
         success: false,
         found: false,
-        error: `Barcode "${cleanCode}" was not found in ERP order records or dispatch queue.`
+        error: `Barcode "${cleanCode}" was not found in ERP order records, dispatch queue, or inventory SKUs.`
       });
     }
 
     // Determine values
-    const displayOrderCode = order?.displayOrderCode || salesItem?.displayOrderCode || cleanCode;
-    const itemSKUCode = order?.itemSKUCode || salesItem?.itemSKUCode || '';
-    const itemName = order?.itemTypeName || salesItem?.skuName || itemSKUCode || 'Garment / Apparel';
+    const displayOrderCode = order?.displayOrderCode || salesItem?.displayOrderCode || returnRecord?.displayOrderId || cleanCode;
+    const itemSKUCode = order?.itemSKUCode || salesItem?.itemSKUCode || returnRecord?.sku || productMatch?.skuCode || '';
+    const itemName = order?.itemTypeName || salesItem?.skuName || productMatch?.name || itemSKUCode || 'Garment / Apparel';
     const courier = order?.shippingCourier || order?.shippingProvider || detectCourier(cleanCode);
-    const channel = order?.channel || salesItem?.channel || 'Myntra';
-    const brand = order?.itemTypeBrand || salesItem?.itemTypeBrand || '';
+    const channel = order?.channel || salesItem?.channel || (productMatch ? 'Warehouse Inventory' : 'Myntra');
+    const brand = order?.itemTypeBrand || salesItem?.itemTypeBrand || productMatch?.brand || '';
     const isCod = order?.cod === true || order?.cod === 'true' || order?.cod === 'COD' ||
       (typeof order?.cod === 'number' && order?.cod > 0) || Number(order?.cod) > 0 ||
       salesItem?.cod === true || salesItem?.cod === 'true' ||
@@ -285,7 +317,7 @@ const lookupAwb = async (req, res) => {
       String(order?.paymentMethod || '').toUpperCase() === 'COD' ||
       String(order?.paymentType || '').toUpperCase() === 'COD';
     const paymentMode = isCod ? 'COD' : 'PREPAID';
-    const priceVal = Number(order?.totalPrice || salesItem?.totalPrice) || 0;
+    const priceVal = Number(order?.totalPrice || salesItem?.totalPrice || productMatch?.price) || 0;
     const codAmount = isCod ? (Number(order?.cod) > 1 ? Number(order.cod) : priceVal) : 0;
     const customerName = order?.shippingAddressName || salesItem?.shippingAddressName || '';
     const customerPhone = order?.shippingAddressPhone || order?.notificationMobile || salesItem?.shippingAddressPhone || '';
@@ -295,7 +327,7 @@ const lookupAwb = async (req, res) => {
     const returnReason = order?.reversePickupReason || order?.returnReason || returnRecord?.notes || '';
 
     // Get product thumbnail from catalog if available
-    let productImage = order?.productImage || salesItem?.productImage || '';
+    let productImage = order?.productImage || salesItem?.productImage || productMatch?.productImage || '';
     if (!productImage && itemSKUCode) {
       productImage = await findProductImageBySku(itemSKUCode);
     }
@@ -332,6 +364,9 @@ const lookupAwb = async (req, res) => {
       orderClassification = 'RETURN_CUSTOMER';
       orderClassificationLabel = 'CUSTOMER RETURN (CIR)';
       isReturn = true;
+    } else if (productMatch && !order && !salesItem) {
+      orderClassification = 'INVENTORY_SKU';
+      orderClassificationLabel = 'WAREHOUSE SKU / CATALOG BARCODE';
     } else if (isDelivered) {
       orderClassification = 'DELIVERED';
       orderClassificationLabel = 'DELIVERED TO CUSTOMER';
@@ -348,6 +383,8 @@ const lookupAwb = async (req, res) => {
     let currentStage = 'PACKED';
     if (isReturn) {
       currentStage = 'RETURNED';
+    } else if (productMatch && !order && !salesItem) {
+      currentStage = 'IN_STOCK';
     } else if (isDelivered) {
       currentStage = 'DELIVERED';
     } else if (isDispatched) {
@@ -362,7 +399,10 @@ const lookupAwb = async (req, res) => {
 
     const orderStatusRaw = String(order?.saleOrderStatus || salesItem?.saleOrderStatus || '').toUpperCase();
 
-    if (orderStatusRaw === 'CANCELLED') {
+    if (productMatch && !order && !salesItem && !returnRecord) {
+      paymentStatus = 'PAID';
+      paymentStatusLabel = 'Warehouse Inventory Item';
+    } else if (orderStatusRaw === 'CANCELLED') {
       paymentStatus = 'CANCELLED';
       paymentStatusLabel = 'Order Cancelled';
     } else if (isReturn) {
@@ -392,11 +432,11 @@ const lookupAwb = async (req, res) => {
       }
     }
 
-    if (!order && !salesItem) {
+    if (!order && !salesItem && !returnRecord && !productMatch) {
       return res.status(404).json({
         success: false,
         found: false,
-        error: `Order or barcode "${cleanCode}" not found in Sales records.`
+        error: `Order or barcode "${cleanCode}" not found in Sales or Inventory records.`
       });
     }
 
@@ -410,11 +450,13 @@ const lookupAwb = async (req, res) => {
         itemName,
         brand,
         channel,
-        category: order?.category || salesItem?.category || 'Apparel',
-        color: order?.itemTypeColor || salesItem?.itemTypeColor || '',
-        size: order?.itemTypeSize || salesItem?.itemTypeSize || '',
+        category: order?.category || salesItem?.category || productMatch?.category || 'Apparel',
+        color: order?.itemTypeColor || salesItem?.itemTypeColor || productMatch?.color || '',
+        size: order?.itemTypeSize || salesItem?.itemTypeSize || productMatch?.size || '',
         price: priceVal,
-        mrp: order?.mrp || salesItem?.mrp || 0,
+        mrp: order?.mrp || salesItem?.mrp || productMatch?.mrp || 0,
+        availableStock: productMatch?.availableStock ?? null,
+        lookupSource: (order || salesItem) ? 'SALES_ORDER' : (returnRecord ? 'RETURN_RECORD' : 'INVENTORY_CATALOG'),
         paymentMode,
         paymentStatus,
         paymentStatusLabel,
@@ -658,6 +700,21 @@ const processReturnScan = async (req, res) => {
     const cleanQty = parseInt(quantity, 10) || 1;
     const returnWeight = Number(weightGrams) || 0;
 
+    // 0. Prevent duplicate return restocking for the same AWB + returnType
+    const escapedAwb = cleanAwb.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const existingReturn = await db.ReturnRecord.findOne({
+      referenceId: { $regex: new RegExp(`^${escapedAwb}$`, 'i') },
+      returnType,
+    }).lean();
+    if (existingReturn) {
+      return res.status(409).json({
+        success: false,
+        duplicate: true,
+        error: `Return AWB "${cleanAwb}" (${returnType}) has already been processed.`,
+        data: existingReturn,
+      });
+    }
+
     let status = 'STOCKED_IN';
     let defaultClaimStatus = 'NOT_APPLICABLE';
     if (condition === 'NEEDS_REFINISHING') {
@@ -717,18 +774,27 @@ const processReturnScan = async (req, res) => {
     // 3. Auto-restock if condition is INTACT
     let stockUpdated = false;
     if (status === 'STOCKED_IN' && sku) {
-      await db.InventoryProduct.updateOne(
-        { skuCode: sku },
-        { $inc: { qty: cleanQty } }
-      );
-      const inv = await db.Inventory.findOne({ skuCode: sku });
+      const cleanSku = String(sku).trim();
+      const escapedSku = cleanSku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const skuRe = new RegExp(`^${escapedSku}$`, 'i');
+      let inv = await db.Inventory.findOne({ skuCode: skuRe });
+      if (!inv && db.InventoryProduct) {
+        const catMatch = await db.InventoryProduct.findOne({
+          $or: [{ skuCode: skuRe }, { 'brandCodes.code': skuRe }, { brandCodes: skuRe }],
+        }).lean();
+        if (catMatch?.skuCode) {
+          const catRe = new RegExp(`^${String(catMatch.skuCode).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+          inv = await db.Inventory.findOne({ skuCode: catRe });
+        }
+      }
       if (inv) {
         await db.Inventory.updateOne(
-          { skuCode: sku },
+          { _id: inv._id },
           { $inc: { qty: cleanQty, currentlyAvailableStock: cleanQty } }
         );
+        try { require('./inventory.controller').invalidateInventoryCache(); } catch (_) {}
+        stockUpdated = true;
       }
-      stockUpdated = true;
     }
 
     // Retrieve order to get financial details

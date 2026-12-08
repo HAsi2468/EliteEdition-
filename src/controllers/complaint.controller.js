@@ -308,7 +308,8 @@ const create = async (req, res) => {
 const update = async (req, res) => {
   try {
     const { id } = req.params;
-    const payload = req.body;
+    const payload = { ...req.body };
+    delete payload._id;
 
     if (payload.expectedAmount != null && Number(payload.expectedAmount) < 0) {
       return res.status(400).json({ error: 'Expected claim amount cannot be negative.' });
@@ -339,6 +340,8 @@ const update = async (req, res) => {
 
     const updated = await db.Complaint.findByIdAndUpdate(id, payload, { new: true, runValidators: true });
     if (!updated) return res.status(404).json({ error: 'Complaint not found' });
+    const io = global.io || (req.app && req.app.get('io'));
+    if (io) io.emit('complaint-updated', updated);
     res.json(updated);
   } catch (err) {
     logger.error('complaint.update error: %o', err);
@@ -385,10 +388,15 @@ const remove = async (req, res) => {
   }
 };
 
-// Clear All Complaints
+// Clear All Complaints (Admin only, scoped cleanly by companyEntity)
 const clearAll = async (req, res) => {
   try {
-    const result = await db.Complaint.deleteMany({});
+    const { companyEntity } = req.query;
+    if (!companyEntity || !String(companyEntity).trim()) {
+      return res.status(400).json({ error: 'companyEntity is required to clear complaint records.' });
+    }
+    const filter = buildComplaintFilter({ companyEntity });
+    const result = await db.Complaint.deleteMany(filter);
     res.json({
       success: true,
       message: `Cleared all ${result.deletedCount} complaint ticket records.`,

@@ -5,7 +5,11 @@ const stockOutItemSchema = z.object({
   party: z.string({ required_error: 'party is required' }).trim().min(1, 'party cannot be empty'),
   qtyOut: z.coerce.number().int().positive().default(1),
   facility: z.string().trim().optional(),
-});
+  challanNo: z.string().trim().optional(),
+  companyEntity: z.string().trim().optional(),
+  notes: z.string().trim().optional(),
+  date: z.string().trim().optional(),
+}).passthrough();
 
 const stockOutPayloadSchema = z.union([
   stockOutItemSchema,

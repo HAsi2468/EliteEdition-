@@ -553,35 +553,30 @@ export default function InventoryGrid({
     }
   }, [outwardDateStart, outwardDateEnd, facilityFilter]);
 
-  const initialStockLoadRef = useRef({ mounted: false, lastFac: facilityFilter });
-
-  // Initial load on mount / facility change — only fetch unfiltered logs if not already on a filtered tab
+  // Lazy load Inward/Outward report data only when the user actually visits those subtabs
+  const loadedStockTabsRef = useRef({ inward: false, outward: false, lastFac: facilityFilter });
   useEffect(() => {
-    const prev = initialStockLoadRef.current;
-    if (!prev.mounted || prev.lastFac !== facilityFilter) {
-      prev.mounted = true;
-      prev.lastFac = facilityFilter;
-      if (activeSubTab === 'inward') {
-        fetchInwardData(inwardDateStart, inwardDateEnd, facilityFilter);
-        fetchOutwardData('', '', facilityFilter);
-      } else if (activeSubTab === 'outward') {
-        fetchOutwardData(outwardDateStart, outwardDateEnd, facilityFilter);
-        fetchInwardData('', '', facilityFilter);
-      } else {
-        fetchInwardData('', '', facilityFilter);
-        fetchOutwardData('', '', facilityFilter);
-      }
+    if (loadedStockTabsRef.current.lastFac !== facilityFilter) {
+      loadedStockTabsRef.current = { inward: false, outward: false, lastFac: facilityFilter };
     }
-  }, [facilityFilter]);
+    if (activeSubTab === 'inward' && !loadedStockTabsRef.current.inward) {
+      loadedStockTabsRef.current.inward = true;
+      fetchInwardData(inwardDateStart, inwardDateEnd, facilityFilter);
+    } else if (activeSubTab === 'outward' && !loadedStockTabsRef.current.outward) {
+      loadedStockTabsRef.current.outward = true;
+      fetchOutwardData(outwardDateStart, outwardDateEnd, facilityFilter);
+    }
+  }, [activeSubTab, facilityFilter]);
 
-  // Trigger data fetch when switching to Inward/Outward tab with active date filters
   const prevSubTabRef = useRef(activeSubTab);
   useEffect(() => {
     if (prevSubTabRef.current === activeSubTab) return;
     prevSubTabRef.current = activeSubTab;
     if (activeSubTab === 'inward' && (inwardDateStart || inwardDateEnd)) {
+      loadedStockTabsRef.current.inward = true;
       fetchInwardData(inwardDateStart, inwardDateEnd, facilityFilter);
     } else if (activeSubTab === 'outward' && (outwardDateStart || outwardDateEnd)) {
+      loadedStockTabsRef.current.outward = true;
       fetchOutwardData(outwardDateStart, outwardDateEnd, facilityFilter);
     }
   }, [activeSubTab, facilityFilter]);
@@ -1113,19 +1108,21 @@ export default function InventoryGrid({
     if (!editingChallan || !editItems || !editItems.length) return;
     try {
       setIsUpdatingChallan(true);
-      await Promise.all(
+      const results = await Promise.all(
         editItems.map(item => {
           const itemId = item._id;
-          if (!itemId) return Promise.resolve();
+          if (!itemId) return Promise.resolve(null);
           const payload = {
             challanNo: (editChallanNo || '').trim(),
             party: (editParty || '').trim(),
             qty: Number(item.qty) || 0,
-            currentlyAvailableStock: Number(item.qty) || 0,
             purchasePrice: Number(item.purchasePrice) || 0,
             salePrice: Number(item.salePrice) || 0,
             size: (item.size || '').trim()
           };
+          if (item.currentlyAvailableStock !== undefined) {
+            payload.currentlyAvailableStock = Number(item.currentlyAvailableStock);
+          }
           if (editDate) {
             payload.inwardDate = new Date(editDate);
           }
@@ -1133,7 +1130,11 @@ export default function InventoryGrid({
         })
       );
       setEditingChallan(null);
-      await fetchInwardData();
+      if (results.some(r => r?.requiresApproval)) {
+        alert('⏳ Inward update submitted for Admin Approval.');
+      } else {
+        await fetchInwardData();
+      }
     } catch (err) {
       alert('Failed to update Inward details: ' + (err.message || err));
     } finally {
@@ -1516,7 +1517,26 @@ export default function InventoryGrid({
       chosenSize = availableSizes[0];
     }
 
-    const { barcodeSku, size } = resolveBarcodeSkuAndSize(item, chosenSize);
+    const resolvedResult = resolveBarcodeSkuAndSize(item, chosenSize);
+    let barcodeSku = resolvedResult.barcodeSku;
+    const size = resolvedResult.size;
+    const catMatch = (enrichedCatalogItems || []).find(
+      (c) => (c.skuCode || '').trim().toUpperCase() === String(rawSku).trim().toUpperCase()
+    );
+    const brandCodeList = (Array.isArray(item.brandCodes) && item.brandCodes.length > 0
+      ? item.brandCodes
+      : Array.isArray(catMatch?.brandCodes) ? catMatch.brandCodes : []
+    )
+      .map((bc) => (typeof bc === 'string' ? bc : bc?.code ? `${bc.platform ? `${bc.platform}: ` : ''}${bc.code}` : ''))
+      .filter(Boolean);
+    if (brandCodeList.length > 0) {
+      const codePrompt = window.prompt(
+        `Encode SKU "${barcodeSku}" or enter a Brand Code:\n[ ${brandCodeList.join(', ')} ]\nLeave as default for internal SKU:`,
+        barcodeSku
+      );
+      if (codePrompt === null) return;
+      if (codePrompt.trim()) barcodeSku = codePrompt.trim();
+    }
     const companyTitle = resolveBarcodeTitle(item);
     const barcodeSvg = generateCode128Svg(barcodeSku, 40);
 
@@ -1530,6 +1550,10 @@ export default function InventoryGrid({
     }
 
     const printWindow = window.open('', '_blank', 'width=800,height=600');
+    if (!printWindow) {
+      alert("Popup blocked! Please allow popups in your browser to print barcode stickers.");
+      return;
+    }
     const totalSheets = Math.ceil(count / 2);
     let sheetsHtml = '';
     
@@ -2086,6 +2110,7 @@ export default function InventoryGrid({
                       <ErpTh columnKey="size" sortState={overviewSortState} onSortChange={handleOverviewSortChange}>Size</ErpTh>
                       <ErpTh columnKey="purchasePrice" sortState={overviewSortState} onSortChange={handleOverviewSortChange} align="right">Buy Price</ErpTh>
                       <ErpTh columnKey="currentlyAvailableStock" sortState={overviewSortState} onSortChange={handleOverviewSortChange} align="center">Available Stock</ErpTh>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'center', fontSize: '0.78rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2209,6 +2234,48 @@ export default function InventoryGrid({
                             }}>
                               {stockLabel}
                             </span>
+                          </td>
+                          <td style={{ padding: '0.75rem 1rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              <button
+                                type="button"
+                                title="Print Barcode Stickers"
+                                onClick={() => printBarcode(item)}
+                                style={{ padding: '6px', borderRadius: '8px', border: '1px solid rgba(56, 189, 248, 0.35)', background: 'rgba(14, 165, 233, 0.14)', color: '#7dd3fc', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                              >
+                                <Printer size={14} />
+                              </button>
+                              {onStockOut && (
+                                <button
+                                  type="button"
+                                  title="Dispatch / Stock Out"
+                                  onClick={() => onStockOut(item)}
+                                  style={{ padding: '6px', borderRadius: '8px', border: '1px solid rgba(251, 191, 36, 0.35)', background: 'rgba(245, 158, 11, 0.14)', color: '#fcd34d', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                >
+                                  <ArrowUpRight size={14} />
+                                </button>
+                              )}
+                              {onEdit && (
+                                <button
+                                  type="button"
+                                  title="Edit Item"
+                                  onClick={() => onEdit(item)}
+                                  style={{ padding: '6px', borderRadius: '8px', border: '1px solid rgba(167, 139, 250, 0.35)', background: 'rgba(139, 92, 246, 0.14)', color: '#c4b5fd', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                >
+                                  <Edit2 size={14} />
+                                </button>
+                              )}
+                              {onDelete && (
+                                <button
+                                  type="button"
+                                  title="Delete Item"
+                                  onClick={() => onDelete(item._id)}
+                                  style={{ padding: '6px', borderRadius: '8px', border: '1px solid rgba(248, 113, 113, 0.35)', background: 'rgba(239, 68, 68, 0.14)', color: '#fca5a5', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );

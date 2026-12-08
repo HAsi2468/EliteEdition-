@@ -581,7 +581,11 @@ const updateDesignerTask = async (req, res) => {
       body.notes = cleanComment;
     }
 
-    Object.assign(task, body);
+    const safeBody = { ...body };
+    delete safeBody._id;
+    delete safeBody.stageHistory;
+    delete safeBody.comments;
+    Object.assign(task, safeBody);
     const fnUpper = String(task.finalDesignStatus || '').trim().toUpperCase();
     if (fnUpper === 'APPROVED' || fnUpper === 'APPROVED SAMPLE') {
       task.status = 'Approved';
@@ -859,12 +863,15 @@ const updateTaskStage = async (req, res) => {
 const deleteDesignerTask = async (req, res) => {
   try {
     const { id } = req.params;
-    const deleted = await db.DesignerTask.findByIdAndDelete(id);
+    const isObjId = mongoose.Types.ObjectId.isValid(id);
+    const deleted = isObjId
+      ? await db.DesignerTask.findByIdAndDelete(id)
+      : await db.DesignerTask.findOneAndDelete({ taskNo: id });
     if (!deleted) {
       return res.status(404).json({ error: 'Designer task not found' });
     }
 
-    emitSocketEvent(req, 'designer-task-deleted', { id });
+    emitSocketEvent(req, 'designer-task-deleted', { id: String(deleted._id), taskNo: deleted.taskNo });
 
     return res.status(200).json({ success: true, message: 'Designer task deleted successfully' });
   } catch (err) {

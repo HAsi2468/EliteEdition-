@@ -40,6 +40,7 @@ const complaintSchema = new mongoose.Schema(
 );
 
 complaintSchema.index({ companyEntity: 1, complaintNo: 1 });
+complaintSchema.index({ companyEntity: 1, createdAt: -1 });
 complaintSchema.index({ partyName: 1 });
 complaintSchema.index({ status: 1 });
 

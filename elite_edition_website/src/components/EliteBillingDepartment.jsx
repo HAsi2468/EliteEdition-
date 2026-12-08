@@ -1606,6 +1606,12 @@ export default function EliteBillingDepartment({
         const isMongoId = /^[0-9a-fA-F]{24}$/.test(editingPurchaseId);
         if (isMongoId) {
           const res = await api.updateBillingPurchase(editingPurchaseId, payload);
+          if (res?.requiresApproval) {
+            setShowPurchaseModal(false);
+            setEditingPurchaseId(null);
+            triggerPushNotification('Sent for Approval ⏳', `Purchase #${payload.purchaseNo} edit sent for Admin approval.`, 'info');
+            return;
+          }
           if (res && res.data) {
             setPurchases(prev => prev.map(p => ((p._id === editingPurchaseId || p.id === editingPurchaseId) ? res.data : p)));
           } else {
@@ -1677,7 +1683,11 @@ export default function EliteBillingDepartment({
     });
     if (!ok) return;
     try {
-      await api.deleteBillingPurchase(id, { purchaseNo, vendorName });
+      const delRes = await api.deleteBillingPurchase(id, { purchaseNo, vendorName });
+      if (delRes?.requiresApproval) {
+        triggerPushNotification('Sent for Approval ⏳', `Delete request for Purchase #${purchaseNo || ''} sent for Admin approval.`, 'info');
+        return;
+      }
 
       const cleanFilter = p => {
         const matchId = (p._id && (p._id === id || p._id === String(id))) || (p.id && (p.id === id || p.id === String(id)));
@@ -3753,7 +3763,11 @@ export default function EliteBillingDepartment({
     });
     if (!ok) return;
     try {
-      await api.deleteBillingCustomer(id);
+      const delRes = await api.deleteBillingCustomer(id);
+      if (delRes?.requiresApproval) {
+        triggerPushNotification('Sent for Approval ⏳', `Delete request for "${name}" sent for Admin approval.`, 'info');
+        return;
+      }
       setCustomers(prev => prev.filter(c => c._id !== id));
       triggerPushNotification('🗑️ Customer Deleted', `Customer "${name}" deleted.`, 'info');
     } catch (err) {
@@ -3772,7 +3786,11 @@ export default function EliteBillingDepartment({
     });
     if (!ok) return;
     try {
-      await api.deleteBillingVendor(id);
+      const delRes = await api.deleteBillingVendor(id);
+      if (delRes?.requiresApproval) {
+        triggerPushNotification('Sent for Approval ⏳', `Delete request for "${name}" sent for Admin approval.`, 'info');
+        return;
+      }
       setVendorsList(prev => prev.filter(v => (v._id || v.id) !== id));
       triggerPushNotification('🗑️ Vendor Deleted', `Vendor "${name}" deleted.`, 'info');
     } catch (err) {
@@ -3791,7 +3809,11 @@ export default function EliteBillingDepartment({
     });
     if (!ok) return;
     try {
-      await api.deleteBillingItem(id);
+      const delRes = await api.deleteBillingItem(id);
+      if (delRes?.requiresApproval) {
+        triggerPushNotification('Sent for Approval ⏳', `Delete request for "${name}" sent for Admin approval.`, 'info');
+        return;
+      }
       setItemsList(prev => prev.filter(i => i._id !== id));
       triggerPushNotification('🗑️ Product Deleted', `Product "${name}" deleted.`, 'info');
     } catch (err) {
@@ -4738,7 +4760,11 @@ export default function EliteBillingDepartment({
     });
     if (!ok) return;
     try {
-      await api.deleteBillingInvoice(id);
+      const delRes = await api.deleteBillingInvoice(id);
+      if (delRes?.requiresApproval) {
+        triggerPushNotification('Sent for Approval ⏳', `Delete request for Invoice "${invNo}" sent for Admin approval.`, 'info');
+        return;
+      }
       await loadData();
       triggerPushNotification('🗑️ Invoice Deleted', `Invoice "${invNo}" deleted successfully.`, 'info');
     } catch (err) {
@@ -5168,8 +5194,12 @@ export default function EliteBillingDepartment({
     try {
       if (editingCustomerId) {
         const res = await api.updateBillingCustomer(editingCustomerId, custForm);
-        setCustomers(prev => prev.map(c => c._id === editingCustomerId ? res.data : c));
-        triggerPushNotification('✏️ Customer Updated', `Customer "${custForm.name}" updated.`, 'success');
+        if (res?.requiresApproval) {
+          triggerPushNotification('Sent for Approval ⏳', `Customer "${custForm.name}" edit sent for Admin approval.`, 'info');
+        } else {
+          setCustomers(prev => prev.map(c => c._id === editingCustomerId ? res.data : c));
+          triggerPushNotification('✏️ Customer Updated', `Customer "${custForm.name}" updated.`, 'success');
+        }
       } else {
         const res = await api.createBillingCustomer({ ...custForm, companyEntity: invoiceForm.issuingCompany || companyEntity });
         setCustomers(prev => [...prev, res.data]);
@@ -5221,8 +5251,12 @@ export default function EliteBillingDepartment({
     try {
       if (editingVendorId) {
         const res = await api.updateBillingVendor(editingVendorId, vendorPayload);
-        setVendorsList(prev => prev.map(v => ((v._id || v.id) === editingVendorId ? res.data : v)));
-        triggerPushNotification('✏️ Vendor Updated', `Vendor "${vendorForm.name}" updated.`, 'success');
+        if (res?.requiresApproval) {
+          triggerPushNotification('Sent for Approval ⏳', `Vendor "${vendorForm.name}" edit sent for Admin approval.`, 'info');
+        } else {
+          setVendorsList(prev => prev.map(v => ((v._id || v.id) === editingVendorId ? res.data : v)));
+          triggerPushNotification('✏️ Vendor Updated', `Vendor "${vendorForm.name}" updated.`, 'success');
+        }
       } else {
         const res = await api.createBillingVendor({ ...vendorPayload, companyEntity });
         setVendorsList(prev => [...prev, res.data]);
@@ -5269,8 +5303,12 @@ export default function EliteBillingDepartment({
     try {
       if (editingItemId) {
         const res = await api.updateBillingItem(editingItemId, itemForm);
-        setItemsList(prev => prev.map(i => i._id === editingItemId ? res.data : i));
-        triggerPushNotification('✏️ Product Updated', `Product "${itemForm.itemName}" updated.`, 'success');
+        if (res?.requiresApproval) {
+          triggerPushNotification('Sent for Approval ⏳', `Product "${itemForm.itemName}" edit sent for Admin approval.`, 'info');
+        } else {
+          setItemsList(prev => prev.map(i => i._id === editingItemId ? res.data : i));
+          triggerPushNotification('✏️ Product Updated', `Product "${itemForm.itemName}" updated.`, 'success');
+        }
       } else {
         const res = await api.createBillingItem({ ...itemForm, companyEntity: invoiceForm.issuingCompany || companyEntity });
         const savedItem = res.data;
@@ -10119,6 +10157,10 @@ export default function EliteBillingDepartment({
                         paymentStatus: nextBal <= 0 ? 'PAID' : (Number(p.paidAmount || 0) > 0 ? 'PARTIALLY_PAID' : 'UNPAID'),
                         notes: `${p.notes ? p.notes + ' | ' : ''}Debit Note ${dnNo}: -₹${amt} (${reason})`
                       });
+                      if (res?.requiresApproval) {
+                        triggerPushNotification('Sent for Approval ⏳', `Debit Note ${dnNo} submitted for Admin approval.`, 'info');
+                        return;
+                      }
                       const updated = res?.data || { ...p, debitNotes: nextDebitNotes, grandTotal: nextGrand, totalAmount: nextGrand, balanceDue: nextBal };
                       setPurchases(prev => prev.map(x => ((x._id || x.id) === (p._id || p.id) ? updated : x)));
                       setViewPurchaseModal(updated);

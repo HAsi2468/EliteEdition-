@@ -201,7 +201,10 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
     setLoading(true);
     try {
       const currentUser = api.getCurrentUser();
-      const isAdmin = !currentUser || currentUser.role === 'admin';
+      const isAdmin = Boolean(
+        currentUser &&
+        (currentUser.role === 'admin' || currentUser.role === 'super_admin' || currentUser.isAdmin || currentUser.isMainAdmin)
+      );
       const currentUserName = currentUser ? (currentUser.name || currentUser.fullName || currentUser.username || '') : '';
 
       const effectiveStatus = complaintFilters.status && complaintFilters.status.length > 0 ? complaintFilters.status.join(',') : 'All';
@@ -252,7 +255,10 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
   const fetchAnalytics = async () => {
     try {
       const currentUser = api.getCurrentUser();
-      const isAdmin = !currentUser || currentUser.role === 'admin';
+      const isAdmin = Boolean(
+        currentUser &&
+        (currentUser.role === 'admin' || currentUser.role === 'super_admin' || currentUser.isAdmin || currentUser.isMainAdmin)
+      );
       const currentUserName = currentUser ? (currentUser.name || currentUser.fullName || currentUser.username || '') : '';
 
       const params = { companyEntity, dateStart, dateEnd };
@@ -381,6 +387,7 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
       : (item.responsiblePerson ? item.responsiblePerson.split(',').map(s => s.trim()).filter(Boolean) : []);
 
     setFormVal({
+      companyEntity: item.companyEntity || companyEntity,
       complaintNo: item.complaintNo || '',
       date: item.date || toLocalYMD(new Date()),
       partyName: item.partyName || '',
@@ -495,8 +502,12 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
     setSaving(true);
     try {
       if (editingItem) {
-        await api.updateComplaint(editingItem._id, payload);
-        triggerEliteAlert('Complaint Updated', `Ticket ${formVal.complaintNo} updated.`, 'success');
+        const res = await api.updateComplaint(editingItem._id, payload);
+        if (res?.requiresApproval) {
+          triggerEliteAlert('Sent for Approval', `Update for ${formVal.complaintNo} is awaiting Admin approval.`, 'info');
+        } else {
+          triggerEliteAlert('Complaint Updated', `Ticket ${formVal.complaintNo} updated.`, 'success');
+        }
       } else {
         await api.createComplaint(payload);
         triggerEliteAlert('Complaint Logged', `New ticket ${formVal.complaintNo} created.`, 'success');
@@ -521,7 +532,10 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
     if (!confirmed) return;
 
     try {
-      await api.deleteComplaint(id);
+      const res = await api.deleteComplaint(id);
+      if (res?.requiresApproval) {
+        triggerEliteAlert('Sent for Approval', `Delete request for "${no}" is awaiting Admin approval.`, 'info');
+      }
       fetchComplaints();
       fetchAnalytics();
     } catch (err) {
@@ -539,7 +553,7 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
     if (!confirmed) return;
 
     try {
-      const res = await api.clearAllComplaints();
+      const res = await api.clearAllComplaints({ companyEntity });
       triggerEliteAlert('Complaints Cleared', res.message || 'All complaint records have been cleared.', 'success');
       fetchComplaints();
       fetchAnalytics();
@@ -553,6 +567,10 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
       const currentUser = api.getCurrentUser();
       const currentUserName = currentUser ? (currentUser.name || currentUser.fullName || currentUser.username || 'User') : 'User';
       const res = await api.updateComplaint(item._id, { status: newStatus, updatedBy: currentUserName });
+      if (res?.requiresApproval) {
+        triggerEliteAlert('Sent for Approval', `Status change to "${newStatus}" is awaiting Admin approval.`, 'info');
+        return;
+      }
       fetchComplaints();
       fetchAnalytics();
       if (showViewModal && showViewModal._id === item._id) {
@@ -576,6 +594,10 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
         text: newCommentText.trim(),
         userName: currentUserName
       });
+      if (updated?.requiresApproval) {
+        triggerEliteAlert('Sent for Approval', 'Comment submitted for Admin approval.', 'info');
+        return;
+      }
       setNewCommentText('');
       fetchComplaints();
       if (showViewModal && showViewModal._id === complaintId) {

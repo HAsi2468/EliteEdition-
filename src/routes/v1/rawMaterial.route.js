@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const rawMaterialController = require('../../controllers/rawMaterial.controller');
+const { requireAdmin } = require('../../middlewares/auth.middleware');
 
 // Get stock overview on root and /stock
 router.get('/', rawMaterialController.getStockOverview);
@@ -27,8 +28,8 @@ router.get('/report/pdf', rawMaterialController.downloadLedgerPdf);
 router.get('/sister-transfers', rawMaterialController.getSisterTransfers);
 router.put('/sister-transfers/:id/verify', rawMaterialController.verifySisterTransfer);
 
-// Delete an entire raw material and its transactions by name
-router.delete('/material', rawMaterialController.deleteMaterialByName);
+// Delete an entire raw material and its transactions by name (Admin only)
+router.delete('/material', requireAdmin, rawMaterialController.deleteMaterialByName);
 
 // Update a transaction by ID
 router.put('/:id', rawMaterialController.updateTransaction);

@@ -162,6 +162,7 @@ const executeApprovedAction = async (approval, adminUser) => {
         'Content-Type': 'application/json',
         'Authorization': adminToken ? `Bearer ${adminToken}` : '',
         'Cookie': adminToken ? `accessToken=${adminToken}` : '',
+        'X-Company-Entity': approval.companyEntity || 'Elite Digital Print',
         'X-Approval-Execution': 'true',
         'X-User-Id': String(adminUser?._id || adminUser?.id || 'admin'),
         'X-User-Name': adminUser?.name || 'Admin',
@@ -213,6 +214,24 @@ const executeApprovedAction = async (approval, adminUser) => {
         targetModel = models.ReturnRecord;
       } else if (approval.module === 'SaleOrder' || approval.module === 'SalesList') {
         targetModel = models.SaleOrder || models.SalesList;
+      } else if (approval.module === 'DeliveryChallan' || approval.module === 'Delivery-challan' || approval.module === 'Delivery-challans') {
+        targetModel = models.DeliveryChallan;
+      } else if (approval.module === 'Expense' || approval.module === 'Expenses') {
+        targetModel = models.Expense;
+      } else if (approval.module === 'Complaint' || approval.module === 'Complaints') {
+        targetModel = models.Complaint;
+      } else if (approval.module === 'BillingPurchase') {
+        targetModel = models.BillingPurchase;
+      } else if (approval.module === 'BillingInvoice') {
+        targetModel = models.BillingInvoice;
+      } else if (approval.module === 'BillingCustomer') {
+        targetModel = models.BillingCustomer;
+      } else if (approval.module === 'BillingVendor') {
+        targetModel = models.BillingVendor;
+      } else if (approval.module === 'BillingItem') {
+        targetModel = models.BillingItem;
+      } else if (approval.module === 'DesignerTask') {
+        targetModel = models.DesignerTask;
       }
     }
 
@@ -349,7 +368,7 @@ const executeApprovedAction = async (approval, adminUser) => {
     throw new Error(`Failed to apply changes: ${modelErr.message}`);
   }
 
-  return { success: true, method: 'ACKNOWLEDGED' };
+  return { success: false, method: 'UNMAPPED', error: `No execution handler mapped for ${approval.module}` };
 };
 
 /**
@@ -510,21 +529,40 @@ const approveRequest = async (req, res) => {
       });
     }
 
-    // Role check: Company Admin can only approve requests for their company
-    const requesterEmail = (req.user?.email || '').toLowerCase();
-    const isMasterAdmin = requesterEmail === MASTER_ADMIN_EMAIL;
-    const isMainAdmin = req.user?.isMainAdmin === true || isMasterAdmin;
-    const isCompanyAdmin = req.user?.role === 'admin' && !isMainAdmin;
+    // Role check: Company Admin can only approve requests for their company (with alias & wildcard normalization)
+    const normalizeApprovalCo = (val) => {
+      const k = String(val || '').trim().toLowerCase().replace(/[^a-z0-9*]/g, '');
+      if (k === '*' || k === 'all') return '*';
+      if (k === 'edp' || k === 'digitalprint' || k === 'elitedigitalprint' || k === 'elitedigitalprints') return 'elitedigitalprint';
+      if (k === 'eo' || k === 'eliteonline') return 'eliteonline';
+      if (k === 'stitching' || k === 'elitestitching') return 'elitestitching';
+      if (k === 'fabtex' || k === 'elitefabtex') return 'elitefabtex';
+      if (k === 'eliteedition' || k === 'ee') return 'eliteedition';
+      return k;
+    };
+    const canActOnApprovalCompany = (user, companyEntity) => {
+      const email = (user?.email || '').toLowerCase();
+      if (user?.isMainAdmin === true || email === MASTER_ADMIN_EMAIL) return true;
+      if (user?.role !== 'admin') return true;
+      const targetNorm = normalizeApprovalCo(companyEntity);
+      if (!targetNorm) return true;
+      const allowedRaw = Array.isArray(user?.allowedCompanies) ? user.allowedCompanies : [];
+      const allowedNorm = new Set(allowedRaw.map(normalizeApprovalCo));
+      return allowedNorm.has('*') || allowedNorm.has(targetNorm);
+    };
 
-    if (isCompanyAdmin) {
-      const allowed = Array.isArray(req.user?.allowedCompanies) ? req.user.allowedCompanies : [];
-      if (approval.companyEntity && !allowed.includes(approval.companyEntity)) {
-        return res.status(403).json({ success: false, message: 'You can only approve changes for your assigned company.' });
-      }
+    if (!canActOnApprovalCompany(req.user, approval.companyEntity)) {
+      return res.status(403).json({ success: false, message: 'You can only approve changes for your assigned company.' });
     }
 
     // Execute the approved changes
     const executionResult = await executeApprovedAction(approval, req.user);
+    if (executionResult && executionResult.success === false) {
+      return res.status(422).json({
+        success: false,
+        message: executionResult.error || 'Could not apply approved change to database.',
+      });
+    }
 
     approval.status = 'APPROVED';
     approval.reviewedBy = {
@@ -572,15 +610,22 @@ const rejectRequest = async (req, res) => {
       });
     }
 
-    // Role check: Company Admin can only reject requests for their company
+    // Role check: Company Admin can only reject requests for their company (with alias & wildcard normalization)
     const requesterEmail = (req.user?.email || '').toLowerCase();
     const isMasterAdmin = requesterEmail === MASTER_ADMIN_EMAIL;
     const isMainAdmin = req.user?.isMainAdmin === true || isMasterAdmin;
     const isCompanyAdmin = req.user?.role === 'admin' && !isMainAdmin;
 
-    if (isCompanyAdmin) {
-      const allowed = Array.isArray(req.user?.allowedCompanies) ? req.user.allowedCompanies : [];
-      if (approval.companyEntity && !allowed.includes(approval.companyEntity)) {
+    if (isCompanyAdmin && approval.companyEntity) {
+      const normCo = (val) => {
+        const k = String(val || '').trim().toLowerCase().replace(/[^a-z0-9*]/g, '');
+        if (k === '*' || k === 'all') return '*';
+        if (k === 'edp' || k === 'digitalprint' || k === 'elitedigitalprint' || k === 'elitedigitalprints') return 'elitedigitalprint';
+        if (k === 'eo' || k === 'eliteonline') return 'eliteonline';
+        return k;
+      };
+      const allowed = new Set((Array.isArray(req.user?.allowedCompanies) ? req.user.allowedCompanies : []).map(normCo));
+      if (!allowed.has('*') && !allowed.has(normCo(approval.companyEntity))) {
         return res.status(403).json({ success: false, message: 'You can only reject changes for your assigned company.' });
       }
     }
@@ -730,6 +775,12 @@ const getSettings = async (req, res) => {
       }
       return res.status(200).json({ success: true, data: policy });
     }
+    if (models.CompanyApprovalPolicy) {
+      const dbGlobal = await models.CompanyApprovalPolicy.findOne({ companyEntity: '__GLOBAL__' }).lean();
+      if (dbGlobal) {
+        return res.status(200).json({ success: true, data: dbGlobal });
+      }
+    }
     const settings = getApprovalSettings();
     return res.status(200).json({ success: true, data: settings });
   } catch (err) {
@@ -758,6 +809,21 @@ const updateSettings = async (req, res) => {
     }
 
     const updated = setApprovalSettings(req.body);
+    if (models.CompanyApprovalPolicy) {
+      await models.CompanyApprovalPolicy.findOneAndUpdate(
+        { companyEntity: '__GLOBAL__' },
+        {
+          $set: {
+            enabled: updated.enabled !== false,
+            interceptEdit: updated.interceptEdit !== false,
+            interceptDelete: updated.interceptDelete !== false,
+            updatedBy: req.user?.name || req.user?.username || 'Admin',
+            updatedByEmail: req.user?.email || '',
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+    }
     return res.status(200).json({ success: true, message: 'Approval settings updated', data: updated });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });

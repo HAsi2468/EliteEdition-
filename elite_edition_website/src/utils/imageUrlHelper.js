@@ -346,19 +346,22 @@ export function getImageCandidates(rawUrl, designName, options = {}) {
   }
 
   // 4. Direct absolute HTTP/HTTPS URL (API product image link / Marketplace CDN / Cloudflare R2)
-  // Load directly from Cloudflare R2 Edge CDN (zero EC2 bottleneck); only use /v1/upload/preview for TIFFs.
+  // Always try the direct CDN/image URL FIRST before any backend preview proxy to avoid EC2 bottlenecks & 400 log spam.
   if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    const isHeic = /\.heic$/i.test(raw) || /\.heif$/i.test(raw);
     if (isExternalCdnUrl(raw)) {
       const httpsRaw = raw.startsWith('http://') ? raw.replace(/^http:\/\//i, 'https://') : raw;
       add(httpsRaw);
-      add(`/v1/upload/preview?url=${encodeURIComponent(httpsRaw)}&w=${width}`);
+      if (!isHeic && !isTiffFile(raw)) {
+        add(`/v1/upload/preview?url=${encodeURIComponent(httpsRaw)}&w=${width}`);
+      }
       if (raw !== httpsRaw) add(raw);
       return candidates;
     }
-    if (isThumb) {
+    add(raw);
+    if (isThumb && !isHeic) {
       add(`/v1/upload/preview?url=${encodeURIComponent(raw)}&w=${width}`);
     }
-    add(raw);
     if (raw.includes('/designs/')) {
       add(raw.replace('/designs/', '/sample_reference/'));
     } else if (raw.includes('/sample_reference/')) {

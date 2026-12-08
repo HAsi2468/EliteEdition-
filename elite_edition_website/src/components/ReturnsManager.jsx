@@ -67,8 +67,9 @@ export default function ReturnsManager() {
       multi: true,
       options: [
         { value: 'INTACT', label: 'Intact' },
-        { value: 'DAMAGED', label: 'Damaged' },
-        { value: 'DEFECTIVE', label: 'Defective' }
+        { value: 'NEEDS_REFINISHING', label: 'Needs Refinishing' },
+        { value: 'WRONG_ITEM', label: 'Wrong Item' },
+        { value: 'DAMAGED', label: 'Damaged' }
       ]
     },
     {

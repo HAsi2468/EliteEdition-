@@ -741,8 +741,13 @@ export const api = {
     });
   },
 
-  async getParties() {
-    return request('/party');
+  async getParties(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.append(k, v);
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/party${suffix}`);
   },
 
   // Get party by SKU for Returns UI
@@ -1576,13 +1581,13 @@ export const api = {
     },
 
     getMyntraShippingLabelUrl(packetId) {
-      const base = typeof window !== 'undefined' && window.location.origin ? window.location.origin : '';
-      return `${base}/api/v1/myntra/packet/${packetId}/shippingLabel`;
+      const base = getBaseUrl() || '/v1';
+      return `${base}/myntra/packet/${packetId}/shippingLabel`;
     },
 
     getMyntraInvoiceUrl(packetId) {
-      const base = typeof window !== 'undefined' && window.location.origin ? window.location.origin : '';
-      return `${base}/api/v1/myntra/packet/${packetId}/getDocument?type=invoice`;
+      const base = getBaseUrl() || '/v1';
+      return `${base}/myntra/packet/${packetId}/getDocument?type=invoice`;
     },
 
   async getMyntraCatalog() {
@@ -1798,7 +1803,7 @@ export const api = {
       return request('/workspace/upload', {
         method: 'POST',
         body: formData,
-      }, true);
+      });
     },
 
   async uploadChatImage(file) {
@@ -3244,10 +3249,11 @@ export const api = {
     },
 
   async downloadAuthenticatedFile(endpoint, fallbackFilename) {
-      const token = localStorage.getItem('elite_auth_token') || localStorage.getItem('token') || '';
+      const token = inMemoryAccessToken || localStorage.getItem('elite_auth_token') || localStorage.getItem('token') || '';
       const base = getBaseUrl() || '/v1';
       const url = `${base}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
       const res = await fetch(url, {
+        credentials: 'include',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {

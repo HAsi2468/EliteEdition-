@@ -618,7 +618,7 @@ const getLotLedger = async (req, res) => {
       matchStage.fabricQuality = new RegExp(`^${fabricQuality.trim()}$`, 'i');
     }
     // Fetch all transactions sorted by lot and date
-    const transactions = await FabricTransaction.find(matchStage).sort({ lotNo: 1, date: 1 });
+    const transactions = await FabricTransaction.find(matchStage).sort({ lotNo: 1, date: 1 }).lean();
     res.status(200).json({ success: true, data: transactions });
   } catch (error) {
     console.error('Error fetching lot ledger:', error);
@@ -4723,7 +4723,7 @@ const getWhiteFabricLogs = async (req, res) => {
   try {
     const { department = 'digital_print' } = req.query;
     const filter = department === 'all' ? {} : { department };
-    const logs = await WhiteFabricLog.find(filter).sort({ createdAt: -1, date: -1 });
+    const logs = await WhiteFabricLog.find(filter).sort({ createdAt: -1, date: -1 }).lean();
     res.json({ success: true, data: logs });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

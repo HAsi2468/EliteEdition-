@@ -17,4 +17,6 @@ const billingItemSchema = new mongoose.Schema(
   }
 );
 
+billingItemSchema.index({ companyEntity: 1, itemName: 1 });
+
 module.exports = mongoose.model('BillingItem', billingItemSchema);

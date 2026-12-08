@@ -26,7 +26,7 @@ const userSchema = new mongoose.Schema(
 		},
 		allowedCompanies: {
 			type: [String],
-			default: ['Elite Online', 'Elite Digital Print', 'Elite Stitching', 'Elite Edition', 'Elite Fabtex'],
+			default: ['Elite Online', 'Elite Digital Print', 'Elite Stitching', 'Elite Edition', 'Elite Fabtex', 'Sobise', 'Ethno wear', 'Yamunaji', 'EXEDP'],
 		},
 		permissions: {
 			type: [String],

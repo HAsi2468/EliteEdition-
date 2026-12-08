@@ -1323,6 +1323,7 @@ const createInvoice = async (req, res) => {
       console.warn('[billing.createInvoice] Sister company raw material sync warning:', syncErr.message);
     }
 
+    _billingStatsCache.clear();
     res.status(201).json({ success: true, data: invoice });
   } catch (error) {
     if (error.name === 'CastError' || (error.message && error.message.includes('Cast to ObjectId failed'))) {
@@ -1613,7 +1614,7 @@ const invalidateInvoicePdfCache = (invoiceId) => {
 
 const updateInvoice = async (req, res) => {
   try {
-    const invoiceData = req.body;
+    const invoiceData = { ...req.body };
 
     // Strict multi-tenant authorization
     if (invoiceData.companyEntity && !checkCompanyTenantAccess(req, invoiceData.companyEntity)) {
@@ -1624,9 +1625,21 @@ const updateInvoice = async (req, res) => {
       });
     }
 
-    // Due Date Validation (BUG-069)
+    // Due Date Validation (BUG-069) & Partial-Update Safe Loading
     const { checkBooksLock } = require('../utils/booksLockGuard');
-    const existingInvForLock = await BillingInvoice.findById(req.params.id).select('invoiceDate').lean();
+    const existingInvForLock = await BillingInvoice.findById(req.params.id)
+      .select('invoiceDate companyEntity grandTotal subtotal paidAmount enableTds tdsRate tdsAmount paymentStatus')
+      .lean();
+    if (!existingInvForLock) {
+      return res.status(404).json({ success: false, error: 'Invoice not found' });
+    }
+    if (existingInvForLock.companyEntity && !checkCompanyTenantAccess(req, existingInvForLock.companyEntity)) {
+      return res.status(403).json({
+        success: false,
+        code: 'COMPANY_FORBIDDEN',
+        error: `Access denied: You do not have permission to edit invoices for '${existingInvForLock.companyEntity}'.`
+      });
+    }
     const lockRes = await checkBooksLock(invoiceData.invoiceDate || existingInvForLock?.invoiceDate, req.user);
     if (lockRes.locked) {
       return res.status(403).json({ success: false, code: 'BOOKS_LOCKED', error: lockRes.message });
@@ -1734,26 +1747,39 @@ const updateInvoice = async (req, res) => {
       invoiceData.grandTotal = updGrand;
     }
 
-    const grandTotal = parseFloat(invoiceData.grandTotal) || 0;
-    const paidAmount = parseFloat(invoiceData.paidAmount) || 0;
-    const updBaseForTds = parseFloat(invoiceData.subtotal) || 0;
-    const rawTdsUpd = invoiceData.enableTds
-      ? ((invoiceData.tdsAmount != null && Number(invoiceData.tdsAmount) > 0)
-        ? Number(invoiceData.tdsAmount)
-        : ((updBaseForTds * (parseFloat(invoiceData.tdsRate) || 0)) / 100))
-      : 0;
-    const tdsAmount = invoiceData.enableTds ? roundHalfUpRupeeUpd(rawTdsUpd) : 0;
-    invoiceData.tdsAmount = tdsAmount;
-    const balanceDue = Math.max(0, parseFloat((grandTotal - tdsAmount - paidAmount).toFixed(2)));
+    const hasFinancialPatch =
+      (Array.isArray(invoiceData.items) && invoiceData.items.length > 0) ||
+      invoiceData.grandTotal !== undefined ||
+      invoiceData.paidAmount !== undefined ||
+      invoiceData.enableTds !== undefined ||
+      invoiceData.tdsAmount !== undefined ||
+      invoiceData.tdsRate !== undefined;
 
-    invoiceData.balanceDue = balanceDue;
+    if (hasFinancialPatch) {
+      const grandTotal = invoiceData.grandTotal !== undefined ? (parseFloat(invoiceData.grandTotal) || 0) : (parseFloat(existingInvForLock.grandTotal) || 0);
+      const paidAmount = invoiceData.paidAmount !== undefined ? (parseFloat(invoiceData.paidAmount) || 0) : (parseFloat(existingInvForLock.paidAmount) || 0);
+      const enableTds = invoiceData.enableTds !== undefined ? Boolean(invoiceData.enableTds) : Boolean(existingInvForLock.enableTds);
+      const tdsRateVal = invoiceData.tdsRate !== undefined ? (parseFloat(invoiceData.tdsRate) || 0) : (parseFloat(existingInvForLock.tdsRate) || 0);
+      const updBaseForTds = invoiceData.subtotal !== undefined ? (parseFloat(invoiceData.subtotal) || 0) : (parseFloat(existingInvForLock.subtotal) || 0);
+      const rawTdsUpd = enableTds
+        ? ((invoiceData.tdsAmount != null && Number(invoiceData.tdsAmount) > 0)
+          ? Number(invoiceData.tdsAmount)
+          : (invoiceData.tdsAmount === undefined && existingInvForLock.tdsAmount > 0 && invoiceData.items === undefined
+            ? Number(existingInvForLock.tdsAmount)
+            : ((updBaseForTds * tdsRateVal) / 100)))
+        : 0;
+      const tdsAmount = enableTds ? roundHalfUpRupeeUpd(rawTdsUpd) : 0;
+      invoiceData.tdsAmount = tdsAmount;
+      const balanceDue = Math.max(0, parseFloat((grandTotal - tdsAmount - paidAmount).toFixed(2)));
+      invoiceData.balanceDue = balanceDue;
 
-    if (balanceDue === 0 && grandTotal > 0) {
-      invoiceData.paymentStatus = 'PAID';
-    } else if (paidAmount > 0 && balanceDue > 0) {
-      invoiceData.paymentStatus = 'PARTIALLY_PAID';
-    } else {
-      invoiceData.paymentStatus = 'UNPAID';
+      if (balanceDue === 0 && grandTotal > 0) {
+        invoiceData.paymentStatus = 'PAID';
+      } else if (paidAmount > 0 && balanceDue > 0) {
+        invoiceData.paymentStatus = 'PARTIALLY_PAID';
+      } else {
+        invoiceData.paymentStatus = 'UNPAID';
+      }
     }
 
     // Strict Guard: Prevent duplicate billing of delivery challans in another invoice
@@ -1805,6 +1831,7 @@ const updateInvoice = async (req, res) => {
       console.warn('[billing.updateInvoice] Sister company raw material sync warning:', syncErr.message);
     }
 
+    _billingStatsCache.clear();
     res.json({ success: true, data: invoice });
   } catch (error) {
     if (error.statusCode === 409 || error.code === 'STALE_RECORD_CONFLICT') {
@@ -2083,6 +2110,7 @@ const deleteInvoice = async (req, res) => {
     }
 
     invalidateInvoicePdfCache(req.params.id);
+    _billingStatsCache.clear();
     res.json({ success: true, message: 'Invoice deleted successfully' });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
@@ -2137,6 +2165,7 @@ const recordPayment = async (req, res) => {
 
     await invoice.save();
     invalidateInvoicePdfCache(req.params.id);
+    _billingStatsCache.clear();
     res.json({ success: true, data: invoice });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
@@ -4241,16 +4270,22 @@ const updateCustomer = async (req, res) => {
       req.body.gstin = cleanGstin;
     }
     const customer = await BillingCustomer.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    if (!customer) {
+      return res.status(404).json({ success: false, error: 'Customer not found' });
+    }
     res.json({ success: true, data: customer });
   } catch (error) {
-    logger.error('Error creating billing purchase: %s', error.stack || error.message);
+    logger.error('Error updating billing customer: %s', error.stack || error.message);
     res.status(500).json({ success: false, error: error.message });
   }
 };
 
 const deleteCustomer = async (req, res) => {
   try {
-    await BillingCustomer.findByIdAndDelete(req.params.id);
+    const deleted = await BillingCustomer.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Customer not found' });
+    }
     res.json({ success: true, message: 'Customer deleted successfully' });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
@@ -4259,6 +4294,10 @@ const deleteCustomer = async (req, res) => {
 };
 
 // ── 10B. VENDOR CRUD (Billing Vendors Collection) ──────────────────────────
+const _vendorBackfillTs = new Map();
+const _purchaseBackfillTs = new Map();
+const BACKFILL_COOLDOWN_MS = 5 * 60 * 1000;
+
 const getVendors = async (req, res) => {
   try {
     let { companyEntity } = req.query;
@@ -4280,9 +4319,13 @@ const getVendors = async (req, res) => {
 
     const filter = buildPurchaseCompanyFilter(activeCompany);
 
-    // Auto-backfill any Weavers, Mills, or Purchase Vendors for this company that are not yet in BillingVendor
-    try {
-      const PrintConfig = require('../db/models/printConfig.model');
+    // Auto-backfill at most once every 5 minutes per company (or when ?forceSync=true) so GET stays fast
+    const vBackfillKey = String(activeCompany || 'default').toLowerCase();
+    const shouldBackfillVendors = req.query.forceSync === 'true' || (Date.now() - (_vendorBackfillTs.get(vBackfillKey) || 0) > BACKFILL_COOLDOWN_MS);
+    if (shouldBackfillVendors) {
+      _vendorBackfillTs.set(vBackfillKey, Date.now());
+      try {
+        const PrintConfig = require('../db/models/printConfig.model');
       const [pConfig, existingVendors, companyPurchases] = await Promise.all([
         PrintConfig.findOne({ companyEntity: activeCompany }).lean().catch(() => null),
         BillingVendor.find(filter, 'name businessName gstin phone billingAddress').lean(),
@@ -4395,8 +4438,9 @@ const getVendors = async (req, res) => {
       if (ops.length > 0) {
         await BillingVendor.bulkWrite(ops, { ordered: false }).catch(() => {});
       }
-    } catch (syncErr) {
-      // Non-blocking sync
+      } catch (syncErr) {
+        // Non-blocking sync
+      }
     }
 
     const vendors = await BillingVendor.find(filter).sort({ name: 1 }).lean();
@@ -4592,7 +4636,10 @@ const updateItem = async (req, res) => {
 
 const deleteItem = async (req, res) => {
   try {
-    await BillingItem.findByIdAndDelete(req.params.id);
+    const deleted = await BillingItem.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Billing item not found' });
+    }
     res.json({ success: true, message: 'Billing item deleted successfully' });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
@@ -4912,8 +4959,11 @@ const getPurchases = async (req, res) => {
     const query = andConditions.length === 1 ? andConditions[0] : (andConditions.length > 1 ? { $and: andConditions } : {});
     const purchases = await BillingPurchase.find(query).sort({ date: -1, createdAt: -1 }).lean();
 
-    // Auto-backfill missing vendor snapshots or missing 5% GST on historical Mill Jobwork / Gray Fabric purchases
-    if (purchases.length > 0 && activeCompany && activeCompany !== 'ALL') {
+    // Auto-backfill missing vendor snapshots / 5% GST at most once every 5 minutes per company (or ?forceSync=true)
+    const pBackfillKey = String(activeCompany || 'default').toLowerCase();
+    const shouldBackfillPurchases = req.query.forceSync === 'true' || (Date.now() - (_purchaseBackfillTs.get(pBackfillKey) || 0) > BACKFILL_COOLDOWN_MS);
+    if (shouldBackfillPurchases && purchases.length > 0 && activeCompany && activeCompany !== 'ALL') {
+      _purchaseBackfillTs.set(pBackfillKey, Date.now());
       try {
         const PrintConfig = require('../db/models/printConfig.model');
         const pConfig = await PrintConfig.findOne({ companyEntity: activeCompany }).lean().catch(() => null);
@@ -5064,9 +5114,11 @@ const getNextPurchaseNo = async (req, res) => {
     const isContra = entryType === 'contra';
     const prefix = isContra ? 'CNTR-' : getPurchasePrefix(companyEntity);
     const regex = isContra ? /^CNTR[-_]?(\d+)/i : getPurchaseRegex(prefix);
+    const resolvedComp = resolveCompanyEntity(companyEntity) || companyEntity;
 
     const purchases = await BillingPurchase.find({
       $or: [
+        { companyEntity: resolvedComp },
         { companyEntity },
         { purchaseNo: { $regex: `^${prefix}`, $options: 'i' } }
       ]
@@ -5491,6 +5543,7 @@ const createPurchase = async (req, res) => {
 const updatePurchase = async (req, res) => {
   try {
     const purchaseData = { ...req.body };
+    const isContra = purchaseData.entryType === 'contra' || purchaseData.purchaseType === 'contra';
     if (purchaseData.date) {
       purchaseData.date = new Date(purchaseData.date);
     }
@@ -5797,7 +5850,7 @@ const updatePurchase = async (req, res) => {
 const deletePurchase = async (req, res) => {
   try {
     const { id } = req.params;
-    const { purchaseNo, vendorName } = req.query;
+    const { purchaseNo, companyEntity } = req.query;
 
     const filter = { $or: [] };
     if (mongoose.Types.ObjectId.isValid(id)) {
@@ -5818,8 +5871,27 @@ const deletePurchase = async (req, res) => {
       return res.status(400).json({ success: false, error: 'Valid purchase identifier required' });
     }
 
-    // Atomic purge of all duplicate/alias records matching this purchase across all entity aliases
-    const result = await BillingPurchase.deleteMany(filter);
+    // When deleting by purchaseNo across non-ObjectId requests, constrain by companyEntity if provided
+    const targetComp = companyEntity || req.headers['x-company-entity'];
+    const scopedFilter = (!mongoose.Types.ObjectId.isValid(id) && targetComp)
+      ? { $and: [filter, { companyEntity: resolveCompanyEntity(targetComp) || targetComp }] }
+      : filter;
+
+    const toDelete = await BillingPurchase.find(scopedFilter).select('_id').lean();
+    if (!toDelete.length) {
+      return res.status(404).json({ success: false, error: 'Purchase record not found' });
+    }
+    const deletedIds = toDelete.map((d) => d._id);
+    const result = await BillingPurchase.deleteMany({ _id: { $in: deletedIds } });
+
+    try {
+      const RawMaterialTransaction = require('../db/models/rawMaterialTransaction.model');
+      await RawMaterialTransaction.deleteMany({ sourceDocId: { $in: deletedIds }, sourceDocType: 'PURCHASE' });
+    } catch (rmErr) {
+      console.warn('[billing.deletePurchase] RawMaterialTransaction cleanup warning:', rmErr.message);
+    }
+
+    _billingStatsCache.clear();
     res.json({
       success: true,
       message: 'Purchase record deleted successfully',

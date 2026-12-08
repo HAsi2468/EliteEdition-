@@ -168,6 +168,8 @@ const rawMaterialTransactionSchema = new mongoose.Schema(
 );
 
 // ── Indexes for query optimization ──
+rawMaterialTransactionSchema.index({ companyEntity: 1, date: -1, createdAt: -1 });
+rawMaterialTransactionSchema.index({ companyEntity: 1, isSisterTransfer: 1, verificationStatus: 1 });
 // Stock overview aggregation
 rawMaterialTransactionSchema.index({ materialName: 1, type: 1 });
 // Date range queries

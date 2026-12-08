@@ -54,32 +54,35 @@ async function allocateInventoryBatch(items, context = {}) {
 
   try {
     for (const item of sortedItems) {
-      const { skuCode, party, qtyOut, facility } = item;
+      const { skuCode, party, qtyOut, facility, challanNo, companyEntity, notes, date } = item;
       if (!skuCode || !party) continue;
 
       const qty = parseInt(qtyOut, 10) || 1;
       const cleanSku = (skuCode || '').trim();
-      const facilityQuery = facility && facility !== 'All' ? { facility } : {};
+      const escSku = cleanSku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hasSpecificFacility = Boolean(facility && facility !== 'All');
+      const facilityQuery = hasSpecificFacility ? { facility } : {};
 
-      // Find inventory matching exact SKU or brand code (prioritize highest available stock)
+      // Find inventory matching exact SKU or brand code (strictly scoped to requested facility when provided)
       const queryOpts = session ? { session } : {};
 
       let inventoryItem = await db.Inventory.findOne({
-        skuCode: { $regex: new RegExp(`^${cleanSku}$`, 'i') },
+        skuCode: { $regex: new RegExp(`^${escSku}$`, 'i') },
         ...facilityQuery
       }, null, queryOpts).sort({ currentlyAvailableStock: -1 });
 
       if (!inventoryItem) {
-        const matchedProd = await db.Product.findOne({
+        const matchedProd = await db.InventoryProduct.findOne({
           $or: [{ 'brandCodes': cleanSku }, { 'brandCodes.code': cleanSku }]
-        }, null, queryOpts).lean() || await db.InventoryProduct.findOne({
+        }, null, queryOpts).lean() || await db.Product.findOne({
           $or: [{ 'brandCodes': cleanSku }, { 'brandCodes.code': cleanSku }]
         }, null, queryOpts).lean();
 
         if (matchedProd && matchedProd.skuCode) {
           const masterSku = matchedProd.skuCode.trim();
+          const escMaster = masterSku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           inventoryItem = await db.Inventory.findOne({
-            skuCode: { $regex: new RegExp(`^${masterSku}$`, 'i') },
+            skuCode: { $regex: new RegExp(`^${escMaster}$`, 'i') },
             ...facilityQuery
           }, null, queryOpts).sort({ currentlyAvailableStock: -1 });
         }
@@ -92,16 +95,12 @@ async function allocateInventoryBatch(items, context = {}) {
         }, null, queryOpts).sort({ currentlyAvailableStock: -1 });
       }
 
-      if (!inventoryItem && facility) {
-        inventoryItem = await db.Inventory.findOne({
-          skuCode: { $regex: new RegExp(`^${cleanSku}$`, 'i') }
-        }, null, queryOpts).sort({ currentlyAvailableStock: -1 });
-      }
-
       if (!inventoryItem) {
         throw new ApiError(
           httpStatus.NOT_FOUND,
-          `Inventory item not found for SKU: ${cleanSku}`
+          hasSpecificFacility
+            ? `Inventory item not found for SKU "${cleanSku}" in facility "${facility}"`
+            : `Inventory item not found for SKU: ${cleanSku}`
         );
       }
 
@@ -148,6 +147,10 @@ async function allocateInventoryBatch(items, context = {}) {
         party,
         qtyOut: qty,
         facility: facility || updatedInventory.facility || 'Pankhudi',
+        ...(challanNo ? { challanNo: String(challanNo).trim() } : {}),
+        ...(companyEntity ? { companyEntity: String(companyEntity).trim() } : {}),
+        ...(notes ? { notes: String(notes).trim() } : {}),
+        ...(date ? { date } : {}),
       });
 
       if (session) {
@@ -162,6 +165,10 @@ async function allocateInventoryBatch(items, context = {}) {
     if (useTransaction && session) {
       await session.commitTransaction();
       await session.endSession();
+    }
+
+    if (stockOutRecords.length > 0) {
+      try { require('../controllers/inventory.controller').invalidateInventoryCache(); } catch (_) {}
     }
 
     return {

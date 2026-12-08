@@ -103,20 +103,26 @@ const getAll = async (req, res) => {
       if (minMs) dateQuery.$gte = new Date(minMs);
       if (maxMs) dateQuery.$lte = new Date(maxMs);
 
-      filter.$or = [
-        { date: dateQuery },
-        { date: { $gte: dsStr, $lte: deStr } },
-        { created_at: dateQuery }
-      ];
+      filter.$and = filter.$and || [];
+      filter.$and.push({
+        $or: [
+          { date: dateQuery },
+          { date: { $gte: dsStr, $lte: deStr } },
+          { created_at: dateQuery }
+        ]
+      });
     }
 
     if (search) {
-      filter.$or = [
-        { job_number: { $regex: search, $options: 'i' } },
-        { design_number: { $regex: search, $options: 'i' } },
-        { label: { $regex: search, $options: 'i' } },
-        { finishing: { $regex: search, $options: 'i' } },
-      ];
+      filter.$and = filter.$and || [];
+      filter.$and.push({
+        $or: [
+          { job_number: { $regex: search, $options: 'i' } },
+          { design_number: { $regex: search, $options: 'i' } },
+          { label: { $regex: search, $options: 'i' } },
+          { finishing: { $regex: search, $options: 'i' } },
+        ]
+      });
     }
 
     const skip = (Number(page) - 1) * Number(limit);
@@ -162,7 +168,20 @@ const create = async (req, res) => {
 
 const update = async (req, res) => {
   try {
-    const payload = recalculateCard({ ...req.body });
+    const existing = await db.GarmentJobCard.findById(req.params.id).lean();
+    if (!existing) return res.status(404).json({ success: false, error: 'Garment job card not found' });
+
+    const incoming = { ...req.body };
+    delete incoming._id;
+    const mergedForCalc = { ...existing, ...incoming };
+    const hasQtyOrCostFields =
+      incoming.size_ratios !== undefined ||
+      incoming.fabric_details !== undefined ||
+      incoming.vendor_details !== undefined ||
+      incoming.total_pieces !== undefined;
+    const payload = hasQtyOrCostFields ? recalculateCard(mergedForCalc) : incoming;
+    delete payload._id;
+
     const clientVersion = req.body.version ?? req.body.clientVersion ?? req.headers['if-match-version'] ?? req.headers['if-match'];
     let card;
     if (clientVersion !== undefined && clientVersion !== null && clientVersion !== '') {

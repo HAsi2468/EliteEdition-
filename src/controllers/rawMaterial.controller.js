@@ -29,7 +29,8 @@ const formatMaterialDetails = (t) => {
 // Create a new INWARD transaction
 const createInward = async (req, res) => {
   try {
-    const compEntity = (req.body && !Array.isArray(req.body) ? req.body.companyEntity : null) || req.query.companyEntity || 'Elite Digital Print';
+    const rawComp = (req.body && !Array.isArray(req.body) ? req.body.companyEntity : null) || req.query.companyEntity || '';
+    const compEntity = resolveRawCompany({ query: { companyEntity: rawComp || req.query.companyEntity }, headers: req.headers });
     if (Array.isArray(req.body)) {
       const docs = req.body.map((item) => {
         const {
@@ -47,9 +48,12 @@ const createInward = async (req, res) => {
         if (isNaN(effectiveQty) || effectiveQty <= 0 || effectiveQty > 1000000) {
           throw new Error('Quantity must be greater than 0 and not exceed 1,000,000.');
         }
+        const resolvedItemComp = companyEntity
+          ? resolveRawCompany({ query: { companyEntity }, headers: req.headers })
+          : compEntity;
         return {
           type: 'INWARD',
-          companyEntity: companyEntity || req.query.companyEntity || compEntity,
+          companyEntity: resolvedItemComp,
           challanNo,
           vendorName,
           materialName: String(materialName).trim(),
@@ -263,7 +267,8 @@ const checkRawMaterialStockSufficiency = async (companyEntity, items) => {
 // Create a new OUTWARD transaction
 const createOutward = async (req, res) => {
   try {
-    const compEntity = (req.body && !Array.isArray(req.body) ? req.body.companyEntity : null) || req.query.companyEntity || 'Elite Digital Print';
+    const rawComp = (req.body && !Array.isArray(req.body) ? req.body.companyEntity : null) || req.query.companyEntity || '';
+    const compEntity = resolveRawCompany({ query: { companyEntity: rawComp || req.query.companyEntity }, headers: req.headers });
     if (Array.isArray(req.body)) {
       if (req.body.length === 0) {
         return res.status(400).json({ success: false, error: 'At least one outward item is required.' });
@@ -288,9 +293,12 @@ const createOutward = async (req, res) => {
           throw new Error('Quantity must be greater than 0 and not exceed 1,000,000.');
         }
 
+        const resolvedItemComp = companyEntity
+          ? resolveRawCompany({ query: { companyEntity }, headers: req.headers })
+          : compEntity;
         const doc = {
           type: 'OUTWARD',
-          companyEntity: companyEntity || req.query.companyEntity || compEntity,
+          companyEntity: resolvedItemComp,
           jobNo,
           partyName,
           materialName: String(materialName).trim(),
@@ -435,7 +443,10 @@ const getTransactions = async (req, res) => {
         filter.date.$lte = end;
       }
     }
-    const transactions = await RawMaterialTransaction.find(filter).sort({ date: -1, createdAt: -1 });
+    const transactions = await RawMaterialTransaction.find(filter)
+      .sort({ date: -1, createdAt: -1 })
+      .limit(Number(req.query.limit) > 0 ? Math.min(Number(req.query.limit), 2000) : 1000)
+      .lean();
     res.status(200).json({ success: true, data: transactions });
   } catch (error) {
     console.error('Error fetching raw material transactions:', error);
@@ -755,7 +766,8 @@ const deleteMaterialByName = async (req, res) => {
     if (!materialName || !String(materialName).trim()) {
       return res.status(400).json({ success: false, error: 'Material Name is required to delete.' });
     }
-    const filter = buildRawCompFilter(companyEntity);
+    const resolvedComp = resolveRawCompany({ query: { companyEntity }, headers: req.headers });
+    const filter = buildRawCompFilter(resolvedComp);
     filter.materialName = { $regex: new RegExp(`^${materialName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
 
     const deleteRes = await RawMaterialTransaction.deleteMany(filter);
@@ -1186,7 +1198,11 @@ const importStock = async (req, res) => {
 const updateTransaction = async (req, res) => {
   try {
     const { id } = req.params;
-    const { challanNo, vendorName, materialName, panna, qty, date, notes, jobNo, partyName, paperQuality, color, canSize, metersPerRoll, unit } = req.body;
+    const {
+      challanNo, vendorName, materialName, panna, qty, date, notes, jobNo, partyName,
+      paperQuality, color, canSize, metersPerRoll, unit, category, shade, hsnCode,
+      location, reorderLevel, unitPrice, totalAmount, companyEntity
+    } = req.body;
 
     const RawMaterialTransaction = require('../db/models/rawMaterialTransaction.model');
     const transaction = await RawMaterialTransaction.findById(id);
@@ -1194,12 +1210,19 @@ const updateTransaction = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Transaction not found.' });
     }
 
+    if (qty !== undefined) {
+      const numQty = Number(qty);
+      if (isNaN(numQty) || numQty <= 0 || numQty > 1000000) {
+        return res.status(400).json({ success: false, error: 'Quantity must be greater than 0 and not exceed 1,000,000.' });
+      }
+      transaction.qty = numQty;
+    }
+
     // Update fields
     if (challanNo !== undefined) transaction.challanNo = challanNo;
     if (vendorName !== undefined) transaction.vendorName = vendorName;
-    if (materialName !== undefined) transaction.materialName = materialName;
+    if (materialName !== undefined) transaction.materialName = String(materialName).trim();
     if (panna !== undefined) transaction.panna = panna;
-    if (qty !== undefined) transaction.qty = qty;
     if (date !== undefined) transaction.date = new Date(date);
     if (notes !== undefined) transaction.notes = notes;
     if (jobNo !== undefined) transaction.jobNo = jobNo;
@@ -1209,6 +1232,14 @@ const updateTransaction = async (req, res) => {
     if (canSize !== undefined) transaction.canSize = canSize ? Number(canSize) : undefined;
     if (metersPerRoll !== undefined) transaction.metersPerRoll = metersPerRoll ? Number(metersPerRoll) : undefined;
     if (unit !== undefined) transaction.unit = unit;
+    if (category !== undefined) transaction.category = category;
+    if (shade !== undefined) transaction.shade = shade;
+    if (hsnCode !== undefined) transaction.hsnCode = hsnCode;
+    if (location !== undefined) transaction.location = location;
+    if (reorderLevel !== undefined) transaction.reorderLevel = Number(reorderLevel) || 0;
+    if (unitPrice !== undefined) transaction.unitPrice = Number(unitPrice) || 0;
+    if (totalAmount !== undefined) transaction.totalAmount = Number(totalAmount) || 0;
+    if (companyEntity !== undefined) transaction.companyEntity = resolveRawCompany({ query: { companyEntity }, headers: req.headers });
 
     await transaction.save();
     res.status(200).json({ success: true, data: transaction });

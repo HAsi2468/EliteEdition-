@@ -330,7 +330,10 @@ export default function BulkInwardModal({ onSubmit, onClose }) {
     playSuccessBeep();
 
     setFormRows(prev => {
-      const matchedInventory = storeInventory.find(item => matchSkuOrBrandCode(item, cleanSku));
+      const targetFacility = (bulkFacility || prev[0]?.facility || 'Pankhudi').trim().toLowerCase();
+      const matchedInventory = storeInventory.find(
+        item => (item.facility || 'Pankhudi').trim().toLowerCase() === targetFacility && matchSkuOrBrandCode(item, cleanSku)
+      );
       const matchedCatalog = catalogItems.find(item => matchSkuOrBrandCode(item, cleanSku));
       const size = resolveEffectiveSize(matchedInventory || matchedCatalog, cleanSku);
       const masterSku = resolveMasterSku(matchedInventory, matchedCatalog, cleanSku, size);

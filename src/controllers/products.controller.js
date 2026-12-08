@@ -560,15 +560,14 @@ const readFile = async (url, accesstoken) => {
 
   const allProductsMap = new Map();
 
-  // Gather unique SKU codes
+  // Gather unique SKU codes and fetch cleanly with bounded concurrency (avoids 429 Uniware rate limit)
   const skuCodes = new Set(formattedData.map((item) => item.itemSKUCode));
-  const skuChunks = splitData(Array.from(skuCodes), CHUNK_SIZE);
+  const UNIWARE_SKU_CHUNK = 6;
+  const skuChunks = splitData(Array.from(skuCodes), UNIWARE_SKU_CHUNK);
 
-  logger.info(`Fetching product data for ${skuCodes.size} SKUs in ${skuChunks.length} chunks.`);
+  logger.info(`Fetching product data for ${skuCodes.size} SKUs in ${skuChunks.length} rate-limited chunks.`);
 
-  // Fetch product data in chunks
   for (const [index, chunk] of skuChunks.entries()) {
-    logger.info(`Fetching SKU chunk ${index + 1}/${skuChunks.length}`);
     const productDataPromises = chunk.map(async (skuCode) => {
       try {
         const { elements } = await fetchProductData(skuCode, accesstoken);
@@ -578,7 +577,6 @@ const readFile = async (url, accesstoken) => {
           elements[0].orderDate = orderDate;
           allProductsMap.set(skuCode, elements[0]);
         }
-        logger.info('Fetched data for SKU: %s', skuCode);
       } catch (error) {
         logger.error(
           'Error fetching data for SKU: %s (%s: %s)',
@@ -589,6 +587,9 @@ const readFile = async (url, accesstoken) => {
       }
     });
     await Promise.all(productDataPromises);
+    if (index < skuChunks.length - 1) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
   }
 
   logger.info(`Total fetched products: ${allProductsMap.size}`);

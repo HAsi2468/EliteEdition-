@@ -112,6 +112,17 @@ const processReturn = async (req, res) => {
       status = 'DISPUTED';
     }
 
+    const existingDup = await db.ReturnRecord.findOne({
+      referenceId,
+      returnType,
+    }).lean();
+    if (existingDup) {
+      return res.status(httpStatus.CONFLICT).send({
+        error: `Return already processed for referenceId "${referenceId}" (${returnType})`,
+        record: existingDup,
+      });
+    }
+
     // 1. Create the history record
     const returnRecord = await db.ReturnRecord.create({
       party,
@@ -127,16 +138,20 @@ const processReturn = async (req, res) => {
 
     // 2. Increment stock if it is immediately STOCKED_IN (like RTO)
     if (status === 'STOCKED_IN') {
-      await db.InventoryProduct.updateOne(
-        { skuCode: sku },
-        { $inc: { qty: quantity } }
+      const escRetSku = String(sku || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const incRes = await db.Inventory.findOneAndUpdate(
+        {
+          $or: [
+            { skuCode: { $regex: new RegExp(`^${escRetSku}$`, 'i') } },
+            { brandCodes: sku },
+            { 'brandCodes.code': sku }
+          ]
+        },
+        { $inc: { qty: quantity, currentlyAvailableStock: quantity, version: 1 } },
+        { returnDocument: 'after' }
       );
-      const inventoryExists = await db.Inventory.findOne({ skuCode: sku });
-      if (inventoryExists) {
-        await db.Inventory.updateOne(
-          { skuCode: sku },
-          { $inc: { qty: quantity, currentlyAvailableStock: quantity } }
-        );
+      if (incRes) {
+        try { require('./inventory.controller').invalidateInventoryCache(); } catch (_) {}
       }
     }
 
@@ -180,16 +195,20 @@ const markRefinished = async (req, res) => {
     await record.save();
 
     // Increment inventory since it's now repacked and fresh
-    await db.InventoryProduct.updateOne(
-      { skuCode: record.sku },
-      { $inc: { qty: record.quantity } }
+    const escRefinishSku = String(record.sku || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const incRes = await db.Inventory.findOneAndUpdate(
+      {
+        $or: [
+          { skuCode: { $regex: new RegExp(`^${escRefinishSku}$`, 'i') } },
+          { brandCodes: record.sku },
+          { 'brandCodes.code': record.sku }
+        ]
+      },
+      { $inc: { qty: record.quantity, currentlyAvailableStock: record.quantity, version: 1 } },
+      { returnDocument: 'after' }
     );
-    const inventoryExists = await db.Inventory.findOne({ skuCode: record.sku });
-    if (inventoryExists) {
-      await db.Inventory.updateOne(
-        { skuCode: record.sku },
-        { $inc: { qty: record.quantity, currentlyAvailableStock: record.quantity } }
-      );
+    if (incRes) {
+      try { require('./inventory.controller').invalidateInventoryCache(); } catch (_) {}
     }
 
     res.status(httpStatus.OK).send({

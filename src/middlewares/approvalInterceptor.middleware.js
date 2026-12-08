@@ -151,6 +151,9 @@ const getModuleAndModel = (urlPath) => {
   if (lower.includes('/infra-bills')) {
     return { name: 'InfrastructureBill', model: models.InfrastructureBill };
   }
+  if (lower.includes('/delivery-challans') || lower.includes('/delivery-challan')) {
+    return { name: 'DeliveryChallan', model: models.DeliveryChallan };
+  }
   if (lower.includes('/returns')) {
     return { name: 'ReturnRecord', model: models.ReturnRecord };
   }
@@ -257,8 +260,34 @@ const approvalInterceptor = async (req, res, next) => {
     }
 
     // 4. Check if the route is excluded (Tasks, Chat/Communication, Auth, Uploads, etc.)
-    const isExcluded = EXCLUDED_PREFIXES.some((prefix) => originalUrl.startsWith(prefix));
+    const normalizedPath = originalUrl.replace(/^\/api(?=\/v\d+)/i, '');
+    const isExcluded = EXCLUDED_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix));
     if (isExcluded) {
+      return next();
+    }
+
+    // Check global Edit / Delete flags (syncs across PM2 workers if __GLOBAL__ DB policy exists)
+    let globalPolicy = approvalSettings;
+    try {
+      if (models.CompanyApprovalPolicy) {
+        const dbGlobal = await models.CompanyApprovalPolicy.findOne({ companyEntity: '__GLOBAL__' }).lean();
+        if (dbGlobal) {
+          globalPolicy = {
+            enabled: dbGlobal.enabled !== false,
+            interceptEdit: dbGlobal.interceptEdit !== false,
+            interceptDelete: dbGlobal.interceptDelete !== false,
+          };
+        }
+      }
+    } catch (_) {}
+
+    if (!globalPolicy.enabled) {
+      return next();
+    }
+    if (isEdit && !isDelete && !globalPolicy.interceptEdit) {
+      return next();
+    }
+    if (isDelete && !globalPolicy.interceptDelete) {
       return next();
     }
 
@@ -365,13 +394,19 @@ const approvalInterceptor = async (req, res, next) => {
     // Resolve company entity for decentralized company admin control
     const resolvedCompany = resolveCompanyEntity(req, beforeData);
 
-    // Check company-specific approval policy
+    // Check company-specific approval policy (enabled + interceptEdit + interceptDelete)
     let isApprovalEnabledForCompany = true;
     try {
       if (models.CompanyApprovalPolicy) {
         const policy = await models.CompanyApprovalPolicy.findOne({ companyEntity: resolvedCompany }).lean();
-        if (policy && policy.enabled === false) {
-          isApprovalEnabledForCompany = false;
+        if (policy) {
+          if (policy.enabled === false) {
+            isApprovalEnabledForCompany = false;
+          } else if (isDelete && policy.interceptDelete === false) {
+            isApprovalEnabledForCompany = false;
+          } else if (isEdit && !isDelete && policy.interceptEdit === false) {
+            isApprovalEnabledForCompany = false;
+          }
         }
       }
     } catch (polErr) {

@@ -63,8 +63,8 @@ const getChallans = async (req, res) => {
       const norm = String(companyEntity).trim().toLowerCase();
       if (norm === 'exedp' || norm === 'ex-edp' || norm === 'ex_edp') {
         query.companyEntity = { $in: ['EXEDP', 'EX-EDP', 'exedp'] };
-      } else if (norm === 'edp' || norm.includes('digitalprint')) {
-        query.companyEntity = { $nin: ['EXEDP', 'EX-EDP', 'exedp'] };
+      } else if (norm === 'edp' || norm.includes('digitalprint') || norm === 'elite digital print') {
+        query.companyEntity = { $in: ['Elite Digital Print', 'Elite Digital Prints', 'EDP', 'edp'] };
       } else {
         query.companyEntity = companyEntity;
       }
@@ -107,8 +107,9 @@ const getChallans = async (req, res) => {
       .sort({ challanDate: -1, challanSeq: -1 })
       .lean();
 
-    // Compute stats
-    const allForCompany = await DeliveryChallan.find(companyEntity ? { companyEntity } : {}).lean();
+    // Compute stats scoped to same company query
+    const statsQuery = query.companyEntity ? { companyEntity: query.companyEntity } : {};
+    const allForCompany = await DeliveryChallan.find(statsQuery).lean();
     let totalChallans = allForCompany.length;
     let totalDelivered = 0;
     let pendingInvoice = 0;
@@ -323,11 +324,14 @@ const updateChallan = async (req, res) => {
     }
 
     const body = { ...req.body };
+    delete body._id;
     const { checkBooksLock } = require('../utils/booksLockGuard');
     const lockRes = await checkBooksLock(body.challanDate || existing.challanDate, req.user);
     if (lockRes.locked) return res.status(403).json({ success: false, code: 'BOOKS_LOCKED', error: lockRes.message });
-    const computed = calculateChallanTotals(body);
-    Object.assign(body, computed);
+    if (body.items !== undefined) {
+      const computed = calculateChallanTotals(body);
+      Object.assign(body, computed);
+    }
 
     const editorName = req.user?.name || req.body.updatedBy || req.headers['x-user-name'] || 'Staff User';
     const editorId = req.user?._id || req.body.updatedById || req.headers['x-user-id'] || '';
@@ -433,6 +437,10 @@ const convertToInvoice = async (req, res) => {
       }
     }
 
+    const { checkBooksLock } = require('../utils/booksLockGuard');
+    const lockRes = await checkBooksLock(challan.challanDate || new Date(), req.user);
+    if (lockRes.locked) return res.status(403).json({ success: false, code: 'BOOKS_LOCKED', error: lockRes.message });
+
     const companyEntity = challan.companyEntity || 'Sobise';
 
     // Generate Next Sequential Invoice No for the company
@@ -440,6 +448,11 @@ const convertToInvoice = async (req, res) => {
     if (companyEntity === 'Elite Edition') invPrefix = 'EE/26-27/';
     else if (companyEntity === 'Elite Fabtex') invPrefix = 'EF/26-27/';
     else if (companyEntity === 'Elite Digital Print' || companyEntity === 'Elite Digital Prints') invPrefix = 'EDP/26-27/';
+    else if (companyEntity === 'Ethno wear') invPrefix = 'EW/26-27/';
+    else if (companyEntity === 'Yamunaji') invPrefix = 'YJ/26-27/';
+    else if (companyEntity === 'Elite Stitching') invPrefix = 'ES/26-27/';
+    else if (companyEntity === 'Elite Online') invPrefix = 'EO/26-27/';
+    else if (companyEntity === 'EXEDP') invPrefix = 'EXEDP/26-27/';
 
     const lastInv = await BillingInvoice.findOne({
       companyEntity,

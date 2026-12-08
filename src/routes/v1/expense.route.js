@@ -1,5 +1,6 @@
 const express = require('express');
 const expenseController = require('../../controllers/expense.controller');
+const { requireAdmin } = require('../../middlewares/auth.middleware');
 
 const router = express.Router();
 
@@ -9,7 +10,7 @@ router.get('/ledger-summary', expenseController.getLedgerSummary);
 router.get('/ledger-settings', expenseController.getLedgerSettings);
 router.post('/ledger-settings', expenseController.saveLedgerSettings);
 router.put('/ledger-settings', expenseController.saveLedgerSettings);
-router.delete('/clear-all', expenseController.clearAll);
+router.delete('/clear-all', requireAdmin, expenseController.clearAll);
 
 router.route('/')
   .get(expenseController.getAll)

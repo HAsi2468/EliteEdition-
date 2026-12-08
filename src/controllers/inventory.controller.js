@@ -61,13 +61,17 @@ const createInventory = async (req, res) => {
         const masterSku = await resolveMasterSkuForBackend(skuCode, size);
         const finalItemName = (itemName === skuCode || !itemName) ? masterSku : itemName;
 
-        // Check if an existing inventory record exists for masterSku and facility to consolidate stock
-        let existingRecord = await db.Inventory.findOne({ skuCode: masterSku, facility: targetFacility });
+        // Consolidate stock additively so historical outward deductions on currentlyAvailableStock are preserved
+        const escapedMasterSku = String(masterSku || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        let existingRecord = await db.Inventory.findOneAndUpdate(
+          { skuCode: { $regex: new RegExp(`^${escapedMasterSku}$`, 'i') }, facility: targetFacility },
+          {
+            $inc: { qty: numQty, currentlyAvailableStock: numQty, version: 1 },
+            ...(imageUrl ? { $set: { imageUrl } } : {})
+          },
+          { returnDocument: 'after' }
+        );
         if (existingRecord) {
-          existingRecord.qty = (existingRecord.qty || 0) + numQty;
-          existingRecord.currentlyAvailableStock = existingRecord.qty;
-          if (imageUrl) existingRecord.imageUrl = imageUrl;
-          await existingRecord.save();
           processedItems.push(existingRecord);
         } else {
           const newRecord = await db.Inventory.create({
@@ -89,6 +93,7 @@ const createInventory = async (req, res) => {
         }
       }
 
+      invalidateInventoryCache();
       logger.info(`[INVENTORY] ✅ Bulk created/updated ${processedItems.length} items successfully`);
       emitSocketEvent(req, 'inventory-created', { count: processedItems.length });
       return res.status(201).json(processedItems);
@@ -111,13 +116,18 @@ const createInventory = async (req, res) => {
     const masterSku = await resolveMasterSkuForBackend(skuCode, size);
     const finalItemName = (itemName === skuCode || !itemName) ? masterSku : itemName;
 
-    let existingRecord = await db.Inventory.findOne({ skuCode: masterSku, facility: targetFacility });
+    const escapedSingleSku = String(masterSku || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let existingRecord = await db.Inventory.findOneAndUpdate(
+      { skuCode: { $regex: new RegExp(`^${escapedSingleSku}$`, 'i') }, facility: targetFacility },
+      {
+        $inc: { qty: numQty, currentlyAvailableStock: numQty, version: 1 },
+        ...(imageUrl ? { $set: { imageUrl } } : {})
+      },
+      { returnDocument: 'after' }
+    );
     if (existingRecord) {
-      existingRecord.qty = (existingRecord.qty || 0) + numQty;
-      existingRecord.currentlyAvailableStock = existingRecord.qty;
-      if (imageUrl) existingRecord.imageUrl = imageUrl;
-      await existingRecord.save();
-      logger.info(`[INVENTORY] ✅ Consolidated into existing Master SKU — ID: ${existingRecord._id} | SKU: ${masterSku} | Facility: ${targetFacility} | Total Qty: ${existingRecord.qty}`);
+      invalidateInventoryCache();
+      logger.info(`[INVENTORY] ✅ Consolidated into existing Master SKU — ID: ${existingRecord._id} | SKU: ${masterSku} | Facility: ${targetFacility} | Available: ${existingRecord.currentlyAvailableStock}`);
       emitSocketEvent(req, 'inventory-updated', existingRecord);
       return res.status(200).json(existingRecord);
     }
@@ -411,7 +421,11 @@ const getInventory = async (req, res) => {
 const updateInventory = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid inventory item ID' });
+    }
+    const updates = { ...req.body };
+    delete updates._id;
     logger.info(`[INVENTORY] Update request — ID: ${id} | Fields: ${Object.keys(updates).join(', ')}`);
 
     const updatedItem = await db.Inventory.findByIdAndUpdate(
@@ -737,32 +751,32 @@ const bulkInward = async (req, res) => {
         }
 
         const targetFacility = (facility || 'Pankhudi').trim();
+        const normalizedMasterSku = await resolveMasterSkuForBackend(skuCode.trim(), size);
+        const escBulkSku = String(normalizedMasterSku || skuCode.trim()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-        // 1. Check if SKU exists in db.Inventory for the specified facility
-        let inventoryItem = await db.Inventory.findOne({ skuCode: skuCode.trim(), facility: targetFacility });
+        // 1. Atomically increment if SKU exists in db.Inventory for the specified facility
+        const incSetPatch = { version: 1 };
+        const fieldSetPatch = {};
+        if (purchasePrice !== undefined && purchasePrice !== null && !isNaN(Number(purchasePrice))) {
+          fieldSetPatch.purchasePrice = Number(purchasePrice);
+        }
+        if (salePrice !== undefined && salePrice !== null && !isNaN(Number(salePrice))) {
+          fieldSetPatch.salePrice = Number(salePrice);
+        }
+        if (party) fieldSetPatch.party = party.trim();
+        if (itemName) fieldSetPatch.itemName = itemName.trim();
+        if (size) fieldSetPatch.size = size.trim();
+        if (challanNo) fieldSetPatch.challanNo = challanNo.trim();
+
+        const inventoryItem = await db.Inventory.findOneAndUpdate(
+          { skuCode: { $regex: new RegExp(`^${escBulkSku}$`, 'i') }, facility: targetFacility },
+          {
+            $inc: { qty: inwardQty, currentlyAvailableStock: inwardQty, ...incSetPatch },
+            ...(Object.keys(fieldSetPatch).length > 0 ? { $set: fieldSetPatch } : {})
+          },
+          { returnDocument: 'after' }
+        );
         if (inventoryItem) {
-          // Increment stock
-          inventoryItem.qty += inwardQty;
-          inventoryItem.currentlyAvailableStock += inwardQty;
-          if (purchasePrice !== undefined && purchasePrice !== null && !isNaN(Number(purchasePrice))) {
-            inventoryItem.purchasePrice = Number(purchasePrice);
-          }
-          if (salePrice !== undefined && salePrice !== null && !isNaN(Number(salePrice))) {
-            inventoryItem.salePrice = Number(salePrice);
-          }
-          if (party) {
-            inventoryItem.party = party.trim();
-          }
-          if (itemName) {
-            inventoryItem.itemName = itemName.trim();
-          }
-          if (size) {
-            inventoryItem.size = size.trim();
-          }
-          if (challanNo) {
-            inventoryItem.challanNo = challanNo.trim();
-          }
-          await inventoryItem.save();
           results.updated++;
         } else {
           // Create new record
@@ -774,14 +788,18 @@ const bulkInward = async (req, res) => {
           let resolvedSalePrice = salePrice || 0;
           let resolvedParty = party || 'Bulk Inward';
 
-          const catalogProduct = await db.InventoryProduct.findOne({ skuCode: skuCode.trim() });
+          const cleanBulkRaw = skuCode.trim();
+          const catalogProduct = await db.InventoryProduct.findOne({
+            $or: [{ skuCode: normalizedMasterSku }, { skuCode: cleanBulkRaw }, { 'brandCodes': cleanBulkRaw }, { 'brandCodes.code': cleanBulkRaw }]
+          }).lean();
           const masterProduct = catalogProduct ? null : await db.Product.findOne({
             $or: [
-              { skuCode: skuCode.trim() },
-              { 'brandCodes': skuCode.trim() },
-              { 'brandCodes.code': skuCode.trim() }
+              { skuCode: normalizedMasterSku },
+              { skuCode: cleanBulkRaw },
+              { 'brandCodes': cleanBulkRaw },
+              { 'brandCodes.code': cleanBulkRaw }
             ]
-          });
+          }).lean();
 
           if (!catalogProduct && !masterProduct) {
             throw new Error(`SKU "${skuCode}" was not found in the master product catalog.`);
@@ -804,7 +822,7 @@ const bulkInward = async (req, res) => {
           }
 
           await db.Inventory.create({
-            skuCode: skuCode.trim(),
+            skuCode: normalizedMasterSku || skuCode.trim(),
             itemName: resolvedItemName,
             size: resolvedSize,
             qty: inwardQty,
@@ -819,12 +837,6 @@ const bulkInward = async (req, res) => {
           });
           results.created++;
         }
-
-        // 2. Also increment the Unicommerce/Uniware Product catalog quantity if exists
-        await db.InventoryProduct.updateOne(
-          { skuCode: skuCode.trim() },
-          { $inc: { qty: inwardQty } }
-        );
 
       } catch (err) {
         logger.error(`Error processing bulk inward item: %o`, err);
@@ -841,6 +853,7 @@ const bulkInward = async (req, res) => {
       });
     }
 
+    invalidateInventoryCache();
     emitSocketEvent(req, 'inventory-created', { count: results.created, updated: results.updated });
     emitSocketEvent(req, 'inventory-updated', { count: results.updated });
 
@@ -882,4 +895,5 @@ module.exports = {
   syncInventorySnapshot,
   bulkInward,
   getPartyBySku,
+  invalidateInventoryCache,
 };

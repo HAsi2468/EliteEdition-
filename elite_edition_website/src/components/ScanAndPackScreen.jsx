@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { generateCode128Svg, resolveBarcodeSkuAndSize } from '../utils/barcodeHelper';
 import { 
   PackageCheck, 
   Barcode, 
@@ -658,10 +659,10 @@ export default function ScanAndPackScreen({ currentUser }) {
   useEffect(() => {
     if (!handsFreeMode) return;
     const trimmed = (scanInput || '').trim();
-    if (trimmed.length >= 7 && !loading && !isScanProcessingRef.current) {
+    if (trimmed.length >= 4 && !loading && !isScanProcessingRef.current) {
       if (autoSubmitTimerRef.current) clearTimeout(autoSubmitTimerRef.current);
       autoSubmitTimerRef.current = setTimeout(() => {
-        if (!isScanProcessingRef.current && (scanInput || '').trim().length >= 7) {
+        if (!isScanProcessingRef.current && (scanInput || '').trim().length >= 4) {
           handleProcessScan(scanInput.trim(), 'Hands-Free Rapid Auto-Scan');
         }
       }, 220);
@@ -4706,17 +4707,27 @@ export default function ScanAndPackScreen({ currentUser }) {
                   </span>
                 </div>
 
-                <div style={{ textAlign: 'center', margin: '2px 0' }}>
-                  {/* High Contrast Barcode Representation */}
-                  <div style={{
-                    height: '34px',
-                    background: 'repeating-linear-gradient(90deg, #000 0px, #000 2px, #fff 2px, #fff 4px, #000 4px, #000 7px, #fff 7px, #fff 9px)',
-                    margin: '0 auto',
-                    width: '85%'
-                  }} />
-                  <span style={{ fontSize: '9px', fontWeight: 800, letterSpacing: '0.15em', fontFamily: 'monospace' }}>
-                    {barcodeTagData.barcode || barcodeTagData.sku}
-                  </span>
+                <div style={{ textAlign: 'center', margin: '4px 0' }}>
+                  {(() => {
+                    const encodedCode =
+                      (barcodeTagData.barcode || '').trim() ||
+                      resolveBarcodeSkuAndSize(
+                        { skuCode: barcodeTagData.sku, size: barcodeTagData.size },
+                        barcodeTagData.size
+                      ).barcodeSku;
+                    const barcodeSvg = generateCode128Svg(encodedCode, 36);
+                    return (
+                      <>
+                        <div
+                          style={{ width: '92%', maxWidth: '240px', margin: '0 auto', overflow: 'hidden' }}
+                          dangerouslySetInnerHTML={{ __html: barcodeSvg }}
+                        />
+                        <span style={{ fontSize: '9px', fontWeight: 800, letterSpacing: '0.12em', fontFamily: 'monospace' }}>
+                          {encodedCode}
+                        </span>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: '9.5px', borderTop: '1px solid #000', paddingTop: '3px' }}>
@@ -4769,6 +4780,16 @@ export default function ScanAndPackScreen({ currentUser }) {
                     style={{ width: '100%', padding: '4px 6px', borderRadius: '4px', border: '1px solid #cbd5e1' }}
                   />
                 </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ display: 'block', fontWeight: 700, color: '#475569', marginBottom: '2px' }}>Barcode / Marketplace Alias (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="Leave blank to auto-encode SKU + Size"
+                    value={barcodeTagData.barcode || ''}
+                    onChange={(e) => setBarcodeTagData({ ...barcodeTagData, barcode: e.target.value })}
+                    style={{ width: '100%', padding: '4px 6px', borderRadius: '4px', border: '1px solid #cbd5e1', fontFamily: 'monospace' }}
+                  />
+                </div>
               </div>
 
               <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
@@ -4781,7 +4802,41 @@ export default function ScanAndPackScreen({ currentUser }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => {
+                    const encodedCode =
+                      (barcodeTagData.barcode || '').trim() ||
+                      resolveBarcodeSkuAndSize(
+                        { skuCode: barcodeTagData.sku, size: barcodeTagData.size },
+                        barcodeTagData.size
+                      ).barcodeSku;
+                    const barcodeSvg = generateCode128Svg(encodedCode, 40);
+                    const printWin = window.open('', '_blank', 'width=500,height=400');
+                    if (!printWin) {
+                      alert('Popup blocked! Please allow popups in your browser to print the barcode tag.');
+                      return;
+                    }
+                    const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+                    printWin.document.open();
+                    printWin.document.write(`<!DOCTYPE html><html><head><title>Print Tag - ${esc(encodedCode)}</title><style>
+                      @page { size: 50mm 25mm; margin: 0; }
+                      body { margin: 0; padding: 0; font-family: Arial, sans-serif; color: #000; background: #fff; }
+                      .tag { width: 50mm; height: 25mm; box-sizing: border-box; padding: 1.5mm 2.5mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+                      .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 0.3mm solid #000; padding-bottom: 0.5mm; font-size: 7pt; font-weight: 800; }
+                      .bc { display: flex; align-items: center; justify-content: center; height: 11mm; width: 100%; overflow: hidden; }
+                      .bc svg { width: 100%; height: 100%; display: block; }
+                      .code { text-align: center; font-family: monospace; font-size: 7pt; font-weight: 800; letter-spacing: 0.5px; }
+                      .ftr { display: flex; justify-content: space-between; border-top: 0.3mm solid #000; padding-top: 0.5mm; font-size: 6.5pt; font-weight: 700; }
+                    </style></head><body>
+                      <div class="tag">
+                        <div class="hdr"><span>${esc((barcodeTagData.brand || 'ELITE EDITION').toUpperCase())}</span><span>SZ: ${esc(barcodeTagData.size)}</span></div>
+                        <div class="bc">${barcodeSvg}</div>
+                        <div class="code">${esc(encodedCode)}</div>
+                        <div class="ftr"><span>SKU: ${esc(barcodeTagData.sku)}</span><span>MRP: ₹${esc(barcodeTagData.mrp)}</span></div>
+                      </div>
+                      <script>window.onload=function(){setTimeout(function(){window.print();window.close();},200);};</script>
+                    </body></html>`);
+                    printWin.document.close();
+                  }}
                   style={{ padding: '6px 16px', borderRadius: '6px', background: '#000000', color: '#ffffff', border: 'none', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
                   <Printer size={14} />

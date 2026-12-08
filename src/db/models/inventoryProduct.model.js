@@ -124,5 +124,8 @@ const inventoryProductSchema = new mongoose.Schema(
 	}
 );
 
+inventoryProductSchema.index({ 'brandCodes.code': 1 });
+inventoryProductSchema.index({ brand: 1, categoryName: 1 });
+
 const InventoryProduct = mongoose.model('InventoryProduct', inventoryProductSchema);
 module.exports = InventoryProduct;

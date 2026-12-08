@@ -619,7 +619,10 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
 
   useEffect(() => {
     syncFromBackend(false);
-    const onRefresh = () => syncFromBackend(false);
+    const onRefresh = (e) => {
+      if (e?.detail === 'company-switch' || e?.detail?.source === 'company-switch') return;
+      syncFromBackend(false);
+    };
     window.addEventListener('elite-data-refresh', onRefresh);
     return () => {
       window.removeEventListener('elite-data-refresh', onRefresh);
@@ -732,7 +735,10 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
       } catch (err) {}
     };
     fetchCompanyProfile();
-    const onRefresh = () => fetchCompanyProfile();
+    const onRefresh = (e) => {
+      if (e?.detail === 'company-switch' || e?.detail?.source === 'company-switch') return;
+      fetchCompanyProfile();
+    };
     window.addEventListener('elite-data-refresh', onRefresh);
     window.addEventListener('elite-company-settings-updated', onRefresh);
     return () => {
@@ -1472,19 +1478,21 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
         };
 
         const purRes = await api.createBillingPurchase(purchasePayload);
-        const savedPur = (purRes && purRes.data) ? purRes.data : { ...purchasePayload, id: `pur_${Date.now()}` };
-        createdPurchaseNo = savedPur.purchaseNo || nextPurNo;
-        createdPurchaseId = savedPur._id || savedPur.id || '';
+        const savedPur = (purRes && !purRes.requiresApproval && purRes.data) ? purRes.data : null;
+        if (savedPur) {
+          createdPurchaseNo = savedPur.purchaseNo || nextPurNo;
+          createdPurchaseId = savedPur._id || savedPur.id || '';
 
-        // Sync with local cache for EliteBillingDepartment
-        try {
-          const cacheKey = `elite_purchases_${companyEntity}`;
-          const cached = localStorage.getItem(cacheKey);
-          let currentList = cached ? JSON.parse(cached) : [];
-          if (!Array.isArray(currentList)) currentList = [];
-          currentList.unshift(savedPur);
-          localStorage.setItem(cacheKey, JSON.stringify(currentList));
-        } catch (cErr) {}
+          // Sync with local cache for EliteBillingDepartment
+          try {
+            const cacheKey = `elite_purchases_${companyEntity}`;
+            const cached = localStorage.getItem(cacheKey);
+            let currentList = cached ? JSON.parse(cached) : [];
+            if (!Array.isArray(currentList)) currentList = [];
+            currentList.unshift(savedPur);
+            localStorage.setItem(cacheKey, JSON.stringify(currentList));
+          } catch (cErr) {}
+        }
 
         // Dispatch window event so billing updates live
         window.dispatchEvent(new CustomEvent('elite-data-refresh', { detail: { source: 'billing' } }));
@@ -1739,18 +1747,20 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
         };
 
         const purRes = await api.createBillingPurchase(purchasePayload);
-        const savedPur = (purRes && purRes.data) ? purRes.data : { ...purchasePayload, id: `pur_${Date.now()}` };
-        createdPurchaseNo = savedPur.purchaseNo || nextPurNo;
-        createdPurchaseId = savedPur._id || savedPur.id || '';
+        const savedPur = (purRes && !purRes.requiresApproval && purRes.data) ? purRes.data : null;
+        if (savedPur) {
+          createdPurchaseNo = savedPur.purchaseNo || nextPurNo;
+          createdPurchaseId = savedPur._id || savedPur.id || '';
 
-        try {
-          const cacheKey = `elite_purchases_${companyEntity}`;
-          const cached = localStorage.getItem(cacheKey);
-          let currentList = cached ? JSON.parse(cached) : [];
-          if (!Array.isArray(currentList)) currentList = [];
-          currentList.unshift(savedPur);
-          localStorage.setItem(cacheKey, JSON.stringify(currentList));
-        } catch (cErr) {}
+          try {
+            const cacheKey = `elite_purchases_${companyEntity}`;
+            const cached = localStorage.getItem(cacheKey);
+            let currentList = cached ? JSON.parse(cached) : [];
+            if (!Array.isArray(currentList)) currentList = [];
+            currentList.unshift(savedPur);
+            localStorage.setItem(cacheKey, JSON.stringify(currentList));
+          } catch (cErr) {}
+        }
 
         window.dispatchEvent(new CustomEvent('elite-data-refresh', { detail: { source: 'billing' } }));
       } catch (purErr) {
@@ -3174,18 +3184,20 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
           purRes = await api.createBillingPurchase(purPayload);
         }
 
-        const savedPur = (purRes && purRes.data) ? purRes.data : (existingSameBill || { ...purPayload, id: `pur_${Date.now()}` });
-        createdPurchaseNo = savedPur.purchaseNo || existingSameBill?.purchaseNo || nextPurNo;
-        createdPurchaseId = savedPur._id || savedPur.id || existingSameBill?._id || '';
+        const savedPur = (purRes && !purRes.requiresApproval && purRes.data) ? purRes.data : (existingSameBill || null);
+        if (savedPur) {
+          createdPurchaseNo = savedPur.purchaseNo || existingSameBill?.purchaseNo || nextPurNo;
+          createdPurchaseId = savedPur._id || savedPur.id || existingSameBill?._id || '';
 
-        try {
-          const cacheKey = `elite_purchases_${companyEntity}`;
-          const cached = localStorage.getItem(cacheKey);
-          let currentList = cached ? JSON.parse(cached) : [];
-          if (!Array.isArray(currentList)) currentList = [];
-          currentList.unshift(savedPur);
-          localStorage.setItem(cacheKey, JSON.stringify(currentList));
-        } catch (cErr) {}
+          try {
+            const cacheKey = `elite_purchases_${companyEntity}`;
+            const cached = localStorage.getItem(cacheKey);
+            let currentList = cached ? JSON.parse(cached) : [];
+            if (!Array.isArray(currentList)) currentList = [];
+            currentList.unshift(savedPur);
+            localStorage.setItem(cacheKey, JSON.stringify(currentList));
+          } catch (cErr) {}
+        }
 
         window.dispatchEvent(new CustomEvent('elite-data-refresh', { detail: { source: 'billing' } }));
       } catch (purErr) {

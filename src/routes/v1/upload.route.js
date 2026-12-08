@@ -370,7 +370,14 @@ function isSafeImageUrl(targetUrl) {
       res.setHeader('Cache-Control', 'public, max-age=604800, s-maxage=2592000');
       return res.send(jpegBuffer);
     } catch (err) {
-      console.error('[Upload Preview] Conversion failed:', err.message);
+      const upstreamStatus = err?.response?.status;
+      const isHeic = /\.heic$/i.test(String(req.query.url || '')) || /heif/i.test(err.message || '');
+      if (upstreamStatus === 404 || upstreamStatus === 403) {
+        return res.status(404).json({ error: 'Upstream image not found.' });
+      }
+      if (!isHeic) {
+        console.warn('[Upload Preview] Conversion warning:', err.message);
+      }
       // Never return 500 error; return standardized 400 Bad Request
       return res.status(400).json({
         error: 'Failed to generate image preview: Invalid image format or inaccessible resource.'

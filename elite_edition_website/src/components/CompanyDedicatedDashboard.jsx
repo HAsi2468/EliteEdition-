@@ -52,7 +52,8 @@ export default function CompanyDedicatedDashboard({ companyEntity = 'Elite Editi
   }, [companyEntity]);
 
   useEffect(() => {
-    const handleGlobalRefresh = () => {
+    const handleGlobalRefresh = (e) => {
+      if (e?.detail === 'company-switch' || e?.detail?.source === 'company-switch') return;
       fetchDashboardData();
     };
     window.addEventListener('elite-data-refresh', handleGlobalRefresh);

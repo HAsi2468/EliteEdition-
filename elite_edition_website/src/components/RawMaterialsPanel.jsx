@@ -594,39 +594,42 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
     setLoading(true);
     setError('');
     try {
-      // 1. Fetch PrintConfig to get custom list of raw materials if saved (digital print only)
-      if (isDigitalPrint) {
-        try {
-          const cfg = await api.getPrintConfig();
-          if (activeCompanyRef.current !== requestedCompany) return;
-          if (cfg) {
-            setPrintConfig(cfg);
-            if (Array.isArray(cfg.rawMaterials) && cfg.rawMaterials.length > 0) {
-              setMaterialsList(cfg.rawMaterials);
-            }
-            if (cfg.parties) setPartiesList(cfg.parties);
-          }
-        } catch (e) {
-          console.warn('Failed to fetch print config:', e);
-        }
+      const stockParams = { companyEntity: requestedCompany };
+      if (stockPreset && stockPreset !== 'all') {
+        const range = getDatePresetRange(stockPreset, customStockStart, customStockEnd);
+        if (range.dateStart) stockParams.dateStart = range.dateStart;
+        if (range.dateEnd) stockParams.dateEnd = range.dateEnd;
+      } else {
+        if (stockDateStart) stockParams.dateStart = stockDateStart;
+        if (stockDateEnd) stockParams.dateEnd = stockDateEnd;
       }
 
-      // 2. Fetch vendors list
-      try {
-        const vRes = await api.getFabricVendors();
-        if (activeCompanyRef.current !== requestedCompany) return;
-        if (vRes) setVendorsList(vRes);
-      } catch (e) {
-        console.warn('Failed to fetch vendors:', e);
-      }
+      const [cfgRes, vRes, stockRes, transRes] = await Promise.allSettled([
+        isDigitalPrint ? api.getPrintConfig() : Promise.resolve(null),
+        api.getFabricVendors(),
+        api.getRawMaterialStock(stockParams),
+        api.getRawMaterialTransactions({ companyEntity: requestedCompany })
+      ]);
 
-      // 3. Fetch Stock Overview
-      const stockRes = await api.getRawMaterialStock({ companyEntity: requestedCompany });
       if (activeCompanyRef.current !== requestedCompany) return;
-      if (stockRes.success && Array.isArray(stockRes.data)) {
-        setStock(stockRes.data);
+
+      if (cfgRes.status === 'fulfilled' && cfgRes.value) {
+        const cfg = cfgRes.value;
+        setPrintConfig(cfg);
+        if (Array.isArray(cfg.rawMaterials) && cfg.rawMaterials.length > 0) {
+          setMaterialsList(cfg.rawMaterials);
+        }
+        if (cfg.parties) setPartiesList(cfg.parties);
+      }
+
+      if (vRes.status === 'fulfilled' && vRes.value) {
+        setVendorsList(vRes.value);
+      }
+
+      if (stockRes.status === 'fulfilled' && stockRes.value?.success && Array.isArray(stockRes.value.data)) {
+        setStock(stockRes.value.data);
         if (!isDigitalPrint) {
-          const extraMaterials = [...new Set(stockRes.data.map(s => s.materialName).filter(Boolean))]
+          const extraMaterials = [...new Set(stockRes.value.data.map(s => s.materialName).filter(Boolean))]
             .filter(name => !/(ink|sublimation|butter\s*paper|butterpaper|grando|printdot|cmyk)/i.test(name));
           if (extraMaterials.length > 0) {
             setMaterialsList(prev => [...new Set([...prev, ...extraMaterials])]);
@@ -634,11 +637,9 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
         }
       }
 
-      // 4. Fetch Transactions
-      const transRes = await api.getRawMaterialTransactions({ companyEntity: requestedCompany });
-      if (activeCompanyRef.current !== requestedCompany) return;
-      if (transRes.success) setTransactions(transRes.data);
-
+      if (transRes.status === 'fulfilled' && transRes.value?.success) {
+        setTransactions(transRes.value.data);
+      }
     } catch (err) {
       if (activeCompanyRef.current !== requestedCompany) return;
       setError(err.message || 'Failed to load raw materials inventory.');
@@ -700,7 +701,11 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
         verifiedBy: currentUser?.name || currentUser?.username || 'Staff'
       });
 
-      if (res && res.success) {
+      if (res && res.requiresApproval) {
+        setVerifyModalOpen(false);
+        setSelectedSisterTx(null);
+        alert('⏳ Verification submitted for Admin Approval.');
+      } else if (res && res.success) {
         setVerifyModalOpen(false);
         setSelectedSisterTx(null);
         await fetchSisterTransfers();
@@ -745,7 +750,12 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
     fetchData();
   }, [companyEntity]);
 
+  const initialStockRangeSkipRef = useRef(true);
   useEffect(() => {
+    if (initialStockRangeSkipRef.current) {
+      initialStockRangeSkipRef.current = false;
+      return;
+    }
     let cancelled = false;
     const requestedCompany = companyEntity;
     const fetchStock = async () => {
@@ -1108,7 +1118,10 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
         }];
       }
       if (editingTransaction) {
-        await api.updateRawMaterialTransaction(editingTransaction._id, payload[0]);
+        const res = await api.updateRawMaterialTransaction(editingTransaction._id, payload[0]);
+        if (res?.requiresApproval) {
+          alert('⏳ Update submitted for Admin Approval. It will apply once approved.');
+        }
       } else {
         await api.createRawMaterialInward(payload);
       }
@@ -1169,22 +1182,32 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
       }
 
       // Check available stock in current stock list to prevent negative stock
-      for (const item of payload) {
-        const matchingStock = stock.find(s => {
-          const mMatch = String(s.materialName || '').toLowerCase() === String(item.materialName || '').toLowerCase();
-          const cMatch = !item.color || String(s.color || '').toLowerCase() === String(item.color || '').toLowerCase();
-          const pMatch = !item.panna || String(s.panna || '').trim() === String(item.panna || '').trim();
-          return mMatch && cMatch && pMatch;
-        });
-        const currentAvail = matchingStock ? (matchingStock.currentStock || 0) : 0;
-        if (Number(item.qty) > currentAvail) {
-          alert(`Insufficient stock for "${item.materialName}". Available: ${currentAvail} ${item.unit || ''}, Requested: ${item.qty} ${item.unit || ''}. Outward transaction cancelled.`);
-          setLoading(false);
-          return;
+      if (!editingTransaction) {
+        for (const item of payload) {
+          const matchingStock = stock.find(s => {
+            const mMatch = String(s.materialName || '').toLowerCase() === String(item.materialName || '').toLowerCase();
+            const cMatch = !item.color || String(s.color || '').toLowerCase() === String(item.color || '').toLowerCase();
+            const pMatch = !item.panna || String(s.panna || '').trim() === String(item.panna || '').trim();
+            return mMatch && cMatch && pMatch;
+          });
+          const currentAvail = matchingStock ? (matchingStock.currentStock || 0) : 0;
+          if (Number(item.qty) > currentAvail) {
+            alert(`Insufficient stock for "${item.materialName}". Available: ${currentAvail} ${item.unit || ''}, Requested: ${item.qty} ${item.unit || ''}. Outward transaction cancelled.`);
+            setLoading(false);
+            return;
+          }
         }
       }
-      await api.createRawMaterialOutward(payload);
+      if (editingTransaction) {
+        const res = await api.updateRawMaterialTransaction(editingTransaction._id, payload[0]);
+        if (res?.requiresApproval) {
+          alert('⏳ Outward update submitted for Admin Approval.');
+        }
+      } else {
+        await api.createRawMaterialOutward(payload);
+      }
       setIsOutwardOpen(false);
+      setEditingTransaction(null);
       const firstMat = materialsList[0] || 'Sublimation Paper';
       const defaults = getMaterialDefaults(firstMat, printConfig);
       setOutwardForm({
@@ -1218,6 +1241,26 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
     setIsInwardOpen(true);
   };
 
+  const startEditOutward = (t) => {
+    setEditingTransaction(t);
+    setOutwardTab(t.materialName || 'Sublimation Paper');
+    setOutwardForm({
+      jobNo: t.jobNo || '',
+      partyName: t.partyName || '',
+      materialName: t.materialName || '',
+      qty: t.qty || '',
+      date: t.date ? new Date(t.date).toISOString().split('T')[0] : '',
+      notes: t.notes || '',
+      panna: t.panna || '',
+      paperQuality: t.paperQuality || '',
+      color: t.color || '',
+      canSize: t.canSize || '',
+      metersPerRoll: t.metersPerRoll || '',
+      unit: t.unit || 'Rolls'
+    });
+    setIsOutwardOpen(true);
+  };
+
   const closeInwardModal = () => {
     setIsInwardOpen(false);
     setEditingTransaction(null);
@@ -1232,7 +1275,10 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await api.deleteRawMaterialTransaction(deleteTarget.id);
+      const res = await api.deleteRawMaterialTransaction(deleteTarget.id);
+      if (res?.requiresApproval) {
+        alert('⏳ Delete request sent for Admin Approval. Record stays until approved.');
+      }
       setDeleteTarget(null);
       fetchData();
     } catch (err) {
@@ -1246,7 +1292,10 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
     if (!window.confirm(confirmMsg)) return;
     try {
       setLoading(true);
-      await api.deleteRawMaterial(item.materialName, companyEntity);
+      const res = await api.deleteRawMaterial(item.materialName, companyEntity);
+      if (res?.requiresApproval) {
+        alert('⏳ Material delete request sent for Admin Approval.');
+      }
       fetchData();
     } catch (err) {
       alert('Failed to delete raw material: ' + (err.message || 'Server error'));
@@ -3140,8 +3189,11 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
                         <td className="text-right" style={{ color: 'var(--danger)', fontWeight: 'bold' }}>-{t.qty}</td>
                         <td>{t.unit || 'Rolls'}</td>
                         <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t.notes || '-'}</td>
-                        <td className="text-center">
-                          <button onClick={() => setDeleteTarget({ id: t._id, label: `Outward ${t.qty} ${t.unit} of ${t.materialName}` })} className="btn-icon" style={{ color: 'var(--danger)' }}>
+                        <td className="text-center" style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
+                          <button onClick={() => startEditOutward(t)} className="btn-icon" style={{ color: '#38bdf8' }} title="Edit Outward">
+                            <Edit size={15} />
+                          </button>
+                          <button onClick={() => setDeleteTarget({ id: t._id, label: `Outward ${t.qty} ${t.unit} of ${t.materialName}` })} className="btn-icon" style={{ color: 'var(--danger)' }} title="Delete Outward">
                             <Trash2 size={16} />
                           </button>
                         </td>

@@ -24,4 +24,6 @@ const billingVendorSchema = new mongoose.Schema(
   }
 );
 
+billingVendorSchema.index({ companyEntity: 1, name: 1 });
+
 module.exports = mongoose.model('BillingVendor', billingVendorSchema);

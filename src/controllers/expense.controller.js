@@ -517,13 +517,17 @@ const getAll = async (req, res) => {
     const limitNum = parseInt(limit, 10) || 5000;
     const skip = (pageNum - 1) * limitNum;
 
-    const [data, total, ledgerSummary] = await Promise.all([
+    const [data, total, totalsAgg, ledgerSummary] = await Promise.all([
       db.Expense.find(filter)
         .sort({ date: -1, voucherNo: -1, createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
         .lean(),
       db.Expense.countDocuments(filter),
+      db.Expense.aggregate([
+        { $match: filter },
+        { $group: { _id: '$type', sum: { $sum: '$amount' } } }
+      ]),
       calculateLedgerAggregation({
         businessUnit: effectiveBU,
         companyEntity: effectiveBU,
@@ -532,15 +536,11 @@ const getAll = async (req, res) => {
       })
     ]);
 
-    // Calculate Summary Totals for filtered dataset
-    const allMatching = await db.Expense.find(filter, { type: 1, amount: 1 }).lean();
     let totalIn = 0;
     let totalOut = 0;
-
-    allMatching.forEach(item => {
-      const amt = Number(item.amount) || 0;
-      if (item.type === 'IN') totalIn += amt;
-      else if (item.type === 'OUT') totalOut += amt;
+    (totalsAgg || []).forEach(g => {
+      if (g._id === 'IN') totalIn = Number(g.sum) || 0;
+      else if (g._id === 'OUT') totalOut = Number(g.sum) || 0;
     });
 
     res.json({
@@ -847,6 +847,8 @@ const create = async (req, res) => {
 
     if (!payload.companyEntity) {
       payload.companyEntity = 'Elite Digital Print';
+    } else {
+      payload.companyEntity = normalizeBusinessUnit(payload.companyEntity) || payload.companyEntity;
     }
 
     if (!payload.voucherNo || (await db.Expense.exists({ voucherNo: payload.voucherNo }))) {
@@ -939,27 +941,31 @@ const create = async (req, res) => {
 const update = async (req, res) => {
   try {
     const { id } = req.params;
-    const payload = req.body;
+    const payload = { ...req.body };
+    delete payload._id;
     const { checkBooksLock } = require('../utils/booksLockGuard');
-    const existingDoc = await db.Expense.findById(id).select('date').lean();
-    const lockRes = await checkBooksLock(payload.date || existingDoc?.date, req.user);
+    const existingDoc = await db.Expense.findById(id).lean();
+    if (!existingDoc) return res.status(404).json({ error: 'Expense record not found' });
+    const lockRes = await checkBooksLock(payload.date || existingDoc.date, req.user);
     if (lockRes.locked) return res.status(403).json({ error: lockRes.message, code: 'BOOKS_LOCKED' });
 
-    if (!payload.companyEntity) {
-      payload.companyEntity = 'Elite Digital Print';
-    }
+    const effectiveCompany = payload.companyEntity
+      ? (normalizeBusinessUnit(payload.companyEntity) || payload.companyEntity)
+      : (existingDoc.companyEntity || 'Elite Digital Print');
+    payload.companyEntity = effectiveCompany;
 
-    // Default Bank Account routing & synchronization
-    const rawMode = String(payload.paymentMode || '').trim();
-
+    // Preserve existing bank account / paymentMode on partial updates
+    const rawMode = String(payload.paymentMode !== undefined ? payload.paymentMode : (existingDoc.paymentMode || '')).trim();
     if (rawMode.toLowerCase() === 'cash' || rawMode.toLowerCase().includes('petty cash')) {
       payload.bankAccount = 'Cash in Hand';
     } else if (payload.bankAccount && payload.bankAccount.trim()) {
       payload.bankAccount = payload.bankAccount.trim();
-    } else {
+    } else if (existingDoc.bankAccount && existingDoc.bankAccount.trim() && payload.paymentMode === undefined) {
+      payload.bankAccount = existingDoc.bankAccount;
+    } else if (payload.paymentMode !== undefined || !existingDoc.bankAccount) {
       try {
-        const buCode = getBusinessUnitCode(payload.companyEntity);
-        const normEntity = normalizeBusinessUnit(payload.companyEntity);
+        const buCode = getBusinessUnitCode(effectiveCompany);
+        const normEntity = normalizeBusinessUnit(effectiveCompany);
         const lSettings = await db.LedgerSettings.findOne({
           $or: [{ businessUnit: buCode }, { companyEntity: normEntity }]
         }).lean();
@@ -968,8 +974,27 @@ const update = async (req, res) => {
           : (lSettings?.bankOpenings ? Object.keys(lSettings.bankOpenings) : []);
         payload.bankAccount = available[0] || lSettings?.bankAccountName || (buCode === 'EDP' ? 'KOTAK EDP' : `${buCode} Bank Account`);
       } catch (e) {
-        const buCode = getBusinessUnitCode(payload.companyEntity);
+        const buCode = getBusinessUnitCode(effectiveCompany);
         payload.bankAccount = buCode === 'EDP' ? 'KOTAK EDP' : `${buCode} Bank Account`;
+      }
+    }
+
+    // Recompute GST & ITC cleanly if amount/GST/GSTIN changed
+    if (payload.gstRate !== undefined || payload.gstAmount !== undefined || payload.amount !== undefined || payload.vendorGstin !== undefined) {
+      const effectiveAmount = Number(payload.amount !== undefined ? payload.amount : existingDoc.amount) || 0;
+      const effectiveGstin = String(payload.vendorGstin !== undefined ? payload.vendorGstin : (existingDoc.vendorGstin || '')).trim().toUpperCase();
+      if (payload.vendorGstin !== undefined) payload.vendorGstin = effectiveGstin;
+      const gstRateNum = Math.min(28, Math.max(0, Number(payload.gstRate !== undefined ? payload.gstRate : (existingDoc.gstRate || 0)) || 0));
+      payload.gstRate = gstRateNum;
+      if (gstRateNum > 0) {
+        const explicitGst = payload.gstAmount !== undefined ? Number(payload.gstAmount) : 0;
+        payload.gstAmount = explicitGst > 0
+          ? Math.round(explicitGst * 100) / 100
+          : Math.round(((effectiveAmount * gstRateNum) / (100 + gstRateNum)) * 100) / 100;
+        payload.itcEligible = Boolean(payload.itcEligible !== false && effectiveGstin.length >= 15);
+      } else {
+        payload.gstAmount = 0;
+        payload.itcEligible = false;
       }
     }
 
@@ -1057,11 +1082,14 @@ const getAnalytics = async (req, res) => {
   }
 };
 
-// Clear All Expense Records
+// Clear All Expense Records (scoped cleanly by companyEntity — never wipes all companies when omitted)
 const clearAll = async (req, res) => {
   try {
     const { companyEntity } = req.query;
-    const filter = companyEntity ? { companyEntity } : {};
+    if (!companyEntity || !String(companyEntity).trim()) {
+      return res.status(400).json({ error: 'companyEntity is required to clear expense records.' });
+    }
+    const filter = buildExpenseCompFilter(companyEntity);
     const result = await db.Expense.deleteMany(filter);
     res.json({
       success: true,

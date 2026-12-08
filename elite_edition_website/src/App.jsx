@@ -2613,10 +2613,25 @@ export default function App() {
           hsnCode: formData.hsnCode || '',
           brandCodes: formData.brandCodes || [],
         };
-        await api.updateProductCatalog(editingItem._id, payload);
+        const res = await api.updateProductCatalog(editingItem._id, payload);
+        if (res?.requiresApproval) {
+          setIsFormOpen(false);
+          setEditingItem(null);
+          triggerEliteAlert('Sent for Approval', 'Catalog update sent for Admin approval.', 'info');
+          return;
+        }
       } else {
-        const updatedItem = await api.updateInventory(editingItem._id, formData);
-        setItems(prev => prev.map(item => item._id === editingItem._id ? { ...item, ...updatedItem } : item));
+        const res = await api.updateInventory(editingItem._id, formData);
+        if (res?.requiresApproval) {
+          setIsFormOpen(false);
+          setEditingItem(null);
+          triggerEliteAlert('Sent for Approval', 'Inventory update sent for Admin approval.', 'info');
+          return;
+        }
+        const updatedDoc = res?.data || res;
+        if (updatedDoc && updatedDoc._id) {
+          setItems(prev => prev.map(item => item._id === editingItem._id ? { ...item, ...updatedDoc } : item));
+        }
       }
       setIsFormOpen(false);
       setEditingItem(null);
@@ -2644,7 +2659,11 @@ export default function App() {
 
       setLoading(true);
       try {
-        await api.deleteProductCatalog(id);
+        const res = await api.deleteProductCatalog(id);
+        if (res?.requiresApproval) {
+          triggerEliteAlert('Sent for Approval', 'Catalog delete request sent for Admin approval.', 'info');
+          return;
+        }
         setCatalogItems(prev => prev.filter(item => item._id !== id && item.id !== id));
         triggerGlobalDataRefresh();
         await fetchData();
@@ -2666,9 +2685,14 @@ export default function App() {
 
       setLoading(true);
       try {
-        await api.deleteInventory(id);
+        const res = await api.deleteInventory(id);
+        if (res?.requiresApproval) {
+          triggerEliteAlert('Sent for Approval', 'Inventory delete request sent for Admin approval.', 'info');
+          return;
+        }
         setItems(prev => prev.filter(item => item._id !== id));
         triggerGlobalDataRefresh();
+        await fetchData();
       } catch (err) {
         triggerEliteAlert('Delete Error', err.message || 'Failed to delete inventory item.', 'error');
       } finally {
@@ -2680,8 +2704,12 @@ export default function App() {
 
   const handleQuickStockUpdate = async (id, newStock) => {
     try {
-      await api.updateInventory(id, { currentlyAvailableStock: newStock, qty: newStock });
-      setItems(prev => prev.map(item => item._id === id ? { ...item, currentlyAvailableStock: newStock, qty: newStock } : item));
+      const res = await api.updateInventory(id, { currentlyAvailableStock: newStock });
+      if (res?.requiresApproval) {
+        triggerEliteAlert('Sent for Approval', 'Stock adjustment sent for Admin approval.', 'info');
+        return;
+      }
+      setItems(prev => prev.map(item => item._id === id ? { ...item, currentlyAvailableStock: newStock } : item));
       triggerGlobalDataRefresh();
     } catch (err) {
       console.error('Failed to update stock:', err);
@@ -2692,11 +2720,16 @@ export default function App() {
   const handleBulkInwardSubmit = async (parsedItems) => {
     setLoading(true);
     try {
-      const res = await api.bulkInward(parsedItems);
       if (Array.isArray(parsedItems)) {
         for (const item of parsedItems) {
           await ensureSkuSavedToCatalog(item);
         }
+      }
+      const res = await api.bulkInward(parsedItems);
+      if (res?.requiresApproval) {
+        setIsBulkInwardOpen(false);
+        triggerEliteAlert('Sent for Approval', 'Bulk inward submitted for Admin approval.', 'info');
+        return;
       }
       setIsBulkInwardOpen(false);
       triggerGlobalDataRefresh();
@@ -2713,7 +2746,13 @@ export default function App() {
   const handleStockOutSubmit = async (payload) => {
     setLoading(true);
     try {
-      await api.createStockOut(payload);
+      const res = await api.createStockOut(payload);
+      if (res?.requiresApproval) {
+        setIsStockOutOpen(false);
+        setStockOutItem(null);
+        triggerEliteAlert('Sent for Approval', 'Outward dispatch sent for Admin approval.', 'info');
+        return;
+      }
       setIsStockOutOpen(false);
       setStockOutItem(null);
       triggerGlobalDataRefresh();

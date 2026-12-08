@@ -290,7 +290,14 @@ export default function InventoryForm({ item, isCatalog = true, onSubmit, onClos
       const sku = value;
       setImageError(false);
       
-      const matchedCatalog = catalogItems.find(c => matchSkuOrBrandCode(c, sku));
+      const cleanTyped = sku.trim().toLowerCase();
+      const matchedCatalog = catalogItems.find(c => {
+        const skuMatch = (c.skuCode || '').trim().toLowerCase() === cleanTyped;
+        const bcMatch = Array.isArray(c.brandCodes) && c.brandCodes.some(
+          bc => (typeof bc === 'string' ? bc : bc?.code || '').trim().toLowerCase() === cleanTyped
+        );
+        return skuMatch || bcMatch;
+      });
       const extractedSize = extractSizeFromSku(sku);
 
       let masterSku = sku;

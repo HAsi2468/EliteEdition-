@@ -268,7 +268,20 @@ export default function ProductCatalogGrid({ items, onEdit, onDelete, onAdd, onS
       chosenSize = availableSizes[0];
     }
 
-    const { barcodeSku, size } = resolveBarcodeSkuAndSize(item, chosenSize);
+    const resolvedBarcode = resolveBarcodeSkuAndSize(item, chosenSize);
+    let barcodeSku = resolvedBarcode.barcodeSku;
+    const size = resolvedBarcode.size;
+    const brandCodeList = (Array.isArray(item.brandCodes) ? item.brandCodes : [])
+      .map((bc) => (typeof bc === 'string' ? bc : bc?.code ? `${bc.platform ? `${bc.platform}: ` : ''}${bc.code}` : ''))
+      .filter(Boolean);
+    if (brandCodeList.length > 0) {
+      const codePrompt = window.prompt(
+        `Encode SKU "${barcodeSku}" or enter a Brand Code:\n[ ${brandCodeList.join(', ')} ]\nLeave as default for internal SKU:`,
+        barcodeSku
+      );
+      if (codePrompt === null) return;
+      if (codePrompt.trim()) barcodeSku = codePrompt.trim();
+    }
     const companyTitle = resolveBarcodeTitle(item);
     const barcodeSvg = generateCode128Svg(barcodeSku, 40);
 
@@ -282,6 +295,10 @@ export default function ProductCatalogGrid({ items, onEdit, onDelete, onAdd, onS
     }
 
     const printWindow = window.open('', '_blank', 'width=800,height=600');
+    if (!printWindow) {
+      alert("Popup blocked! Please allow popups in your browser to print barcode stickers.");
+      return;
+    }
     const totalSheets = Math.ceil(count / 2);
     let sheetsHtml = '';
     

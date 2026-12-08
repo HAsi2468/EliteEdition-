@@ -566,7 +566,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
     try {
       const [cRes, iRes, vRes, fvRes] = await Promise.allSettled([
         api.getBillingCustomers(companyEntity),
-        api.getBillingInvoices({ companyEntity, limit: 3000 }),
+        api.getBillingInvoices({ companyEntity, limit: 250 }),
         api.getVendors(),
         api.getFabricVendors()
       ]);
@@ -1458,7 +1458,13 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
       };
 
       if (editingItem) {
-        await api.updateExpense(editingItem._id, payload);
+        const res = await api.updateExpense(editingItem._id, payload);
+        if (res?.requiresApproval) {
+          setShowModal(false);
+          triggerEliteAlert('⏳ Sent for Admin Approval — expense edit will apply once approved.');
+          fetchExpenses();
+          return;
+        }
         triggerEliteAlert('✨ Expense entry updated successfully!');
       } else {
         await api.createExpense(payload);
@@ -1573,13 +1579,17 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
     if (!confirmDelete) return;
 
     try {
-      await api.deleteExpense(id);
-      triggerEliteAlert('Expense record deleted successfully.');
+      const res = await api.deleteExpense(id);
+      if (res?.requiresApproval) {
+        triggerEliteAlert('⏳ Delete request sent for Admin Approval.');
+      } else {
+        triggerEliteAlert('Expense record deleted successfully.');
+      }
       triggerGlobalDataRefresh('expenses');
       fetchExpenses();
     } catch (err) {
       console.error('Failed to delete expense record:', err);
-      triggerEliteAlert('Failed to delete expense entry.');
+      triggerEliteAlert(`Failed to delete expense entry: ${err.message || 'Server error'}`);
     }
   };
 

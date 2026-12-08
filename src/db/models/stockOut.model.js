@@ -21,6 +21,26 @@ const stockOutSchema = new mongoose.Schema(
       trim: true,
       default: 'Pankhudi',
     },
+    challanNo: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    companyEntity: {
+      type: String,
+      trim: true,
+      default: 'Elite Online',
+      index: true,
+    },
+    notes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    date: {
+      type: Date,
+      default: Date.now,
+    },
   },
   {
     timestamps: {
