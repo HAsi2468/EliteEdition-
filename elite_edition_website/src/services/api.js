@@ -216,7 +216,7 @@ const request = async (path, options = {}) => {
 
     const inflightPromise = _executeRequest(path, options, method, isMutating)
       .then((json) => {
-        if (!options.noCache && json && typeof json === 'object') {
+        if (!options.noCache && json && typeof json === 'object' && json.success !== false) {
           try {
             const serialized = JSON.stringify(json);
             if (serialized.length <= 2 * 1024 * 1024) {
@@ -2902,11 +2902,11 @@ export const api = {
       return request(`/communication/groups${qs}`);
     },
 
-  async getCommunicationMessages(groupId, params = {}) {
+  async getCommunicationMessages(groupId, params = {}, options = {}) {
       const queryParams = new URLSearchParams();
       Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') queryParams.append(k, v); });
       const qs = queryParams.toString() ? `?${queryParams.toString()}` : '';
-      return request(`/communication/groups/${groupId}/messages${qs}`);
+      return request(`/communication/groups/${groupId}/messages${qs}`, { noCache: true, ...options });
     },
 
   async sendCommunicationMessage(groupId, data, options = {}) {

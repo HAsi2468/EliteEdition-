@@ -293,7 +293,7 @@ const getGroupMessages = async (req, res) => {
     const limitNum = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
     const skip = (beforeSeq || before || afterSeq || after) ? 0 : (pageNum - 1) * limitNum;
 
-    const room = await ChatRoom.findById(groupId).select('_id type members');
+    const room = await ChatRoom.findById(groupId).select('_id type isPrivate permissionScope members');
     if (!room) {
       return res.status(404).json({ success: false, message: 'Group not found' });
     }
@@ -378,23 +378,10 @@ const getGroupMessages = async (req, res) => {
       }
     }
 
-    const isDefaultFirstPage = pageNum === 1 && !searchTerm && !before && !beforeSeq && !after && !afterSeq && !msgType && reqUserMembers.length === 0;
-    const cacheKey = `${String(groupId)}_${limitNum}`;
-
-    if (isDefaultFirstPage) {
-      const cached = groupMessagesCache.get(cacheKey);
-      if (cached && (Date.now() - cached.time < 8000)) {
-        return res.json({
-          success: true,
-          data: cached.data,
-          pagination: cached.pagination,
-          cached: true
-        });
-      }
-    }
+    const isDefaultFirstPage = pageNum === 1 && !searchTerm && !before && !beforeSeq && !after && !afterSeq && !msgType;
 
     query.isScheduled = { $ne: true };
-    const messagesPromise = ChatMessage.find(query)
+    const messages = await ChatMessage.find(query)
       .populate({ path: 'senderId', select: 'name username email role', options: { strictPopulate: false } })
       .populate({ path: 'mentions', select: 'name username email', options: { strictPopulate: false } })
       .populate({ path: 'pinnedBy', select: 'name username email', options: { strictPopulate: false } })
@@ -412,15 +399,13 @@ const getGroupMessages = async (req, res) => {
       .sort({ _id: -1 })
       .skip(skip)
       .limit(limitNum)
-      .maxTimeMS(3000)
+      .maxTimeMS(8000)
       .lean();
 
-    // Avoid expensive collection-wide count on default first-page load:
-    const countPromise = isDefaultFirstPage
-      ? ChatMessage.countDocuments(query).maxTimeMS(600).catch(() => 50)
-      : ChatMessage.countDocuments(query).maxTimeMS(1200).catch(() => 100);
-
-    const [total, messages] = await Promise.all([countPromise, messagesPromise]);
+    // Avoid redundant countDocuments on page 1 when fewer than a full page are returned
+    const total = (isDefaultFirstPage && messages.length < limitNum)
+      ? messages.length
+      : await ChatMessage.countDocuments(query).maxTimeMS(1500).catch(() => messages.length || limitNum);
 
     // Return in monotonic chronological order (ascending by timestamp and _id)
     messages.sort((a, b) => {
@@ -431,23 +416,11 @@ const getGroupMessages = async (req, res) => {
     });
 
     const paginationData = {
-      total: total || messages.length,
+      total: total ?? messages.length,
       page: pageNum,
       limit: limitNum,
-      totalPages: Math.ceil((total || messages.length) / limitNum)
+      totalPages: Math.ceil((total ?? messages.length) / limitNum)
     };
-
-    if (isDefaultFirstPage) {
-      groupMessagesCache.set(cacheKey, {
-        time: Date.now(),
-        data: messages,
-        pagination: paginationData
-      });
-      if (groupMessagesCache.size > 200) {
-        const firstKey = groupMessagesCache.keys().next().value;
-        groupMessagesCache.delete(firstKey);
-      }
-    }
 
     res.json({
       success: true,

@@ -1004,6 +1004,8 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
   useEffect(() => {
     setShowInRoomSearch(false);
     setInRoomQuery('');
+    setShowPinnedOnly(false);
+    setMsgFilter('all');
   }, [activeGroup?._id]);
   const [showPinnedOnly, setShowPinnedOnly] = useState(false);
   const [chatSoundMuted, setChatSoundMuted] = useState(() => typeof localStorage !== 'undefined' ? localStorage.getItem('elite_chat_sound_muted') === 'true' : false);
@@ -1430,6 +1432,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
   const hasMoreMessagesRef = useRef(true);
   const chatScrollRef = useRef(null);
   const fetchAbortControllerRef = useRef(null);
+  const msgFetchSeqRef = useRef(0);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [unreadBelowCount, setUnreadBelowCount] = useState(0);
 
@@ -2874,6 +2877,9 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     socket.on('messages-delivered', handleMessagesDelivered);
     socket.on('poll-updated', handlePollUpdated);
     const handleChatCleared = (data) => {
+      if (data?.roomId) {
+        delete messagesCacheRef.current[data.roomId];
+      }
       if (data && activeGroupRef.current && String(activeGroupRef.current._id) === String(data.roomId)) {
         setMessages([]);
       }
@@ -3070,15 +3076,22 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
   useEffect(() => {
     if (!activeGroup?._id) return;
 
+    activeGroupIdRef.current = activeGroup._id;
     if (socket) {
       socket.emit('join-room', activeGroup._id);
     }
 
     const cached = messagesCacheRef.current[activeGroup._id];
+    const hasSameRoomMessages = messages.some((m) => m && String(m.roomId) === String(activeGroup._id));
     if (cached && cached.length > 0) {
-      setMessages(cached);
+      if (!hasSameRoomMessages) {
+        setMessages(cached);
+      }
       setLoadingMessages(false);
       // Background sync without blocking user interaction
+      fetchGroupMessages(activeGroup._id, msgFilter, false);
+    } else if (hasSameRoomMessages) {
+      setLoadingMessages(false);
       fetchGroupMessages(activeGroup._id, msgFilter, false);
     } else {
       // First time loading this conversation
@@ -3186,8 +3199,9 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
           if (String(activeGroupIdRef.current) !== String(targetGroup._id)) return;
           if (Array.isArray(idbList) && idbList.length > 0) {
             setMessages((prev) => (prev.length === 0 ? idbList : prev));
-            messagesCacheRef.current[targetGroup._id] = idbList;
-            setLoadingMessages(false);
+            if (!(messagesCacheRef.current[targetGroup._id]?.length > 0)) {
+              messagesCacheRef.current[targetGroup._id] = idbList;
+            }
           }
         }).catch(() => { });
       }
@@ -3199,6 +3213,8 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     setActiveGroup(targetGroup);
     setShowInRoomSearch(false);
     setInRoomQuery('');
+    setShowPinnedOnly(false);
+    setMsgFilter('all');
     if (typeof localStorage !== 'undefined' && targetGroup._id) {
       localStorage.setItem('elite_active_chat_room_id', targetGroup._id);
     }
@@ -3380,6 +3396,16 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
         const savedRoomId = typeof localStorage !== 'undefined' ? localStorage.getItem('elite_active_chat_room_id') : null;
         const persistentId = activeGroupIdRef.current || (activeGroupRef.current ? activeGroupRef.current._id : null) || savedRoomId;
+        const isMobileView = typeof window !== 'undefined' && (window.innerWidth < 768 || isMobileScreen);
+        if (!isMobileView && !activeGroupIdRef.current && persistentId) {
+          const matchedPersistent = res.data.find((g) => String(g._id) === String(persistentId));
+          if (matchedPersistent) {
+            activeGroupIdRef.current = matchedPersistent._id;
+            if (!(messagesCacheRef.current[matchedPersistent._id]?.length > 0)) {
+              setLoadingMessages(true);
+            }
+          }
+        }
 
         setActiveGroup((prev) => {
           const currentId = prev?._id || persistentId;
@@ -3390,8 +3416,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
           }
 
           // CRITICAL: On mobile screens, NEVER auto-select or open any room! Always show the Chats list inbox screen!
-          const isMobile = typeof window !== 'undefined' && (window.innerWidth < 768 || isMobileScreen);
-          if (isMobile) {
+          if (isMobileView) {
             return null;
           }
           if (savedRoomId) {
@@ -3419,22 +3444,36 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
   const fetchGroupMessages = async (groupId, filter, showLoader = false) => {
     if (!groupId) return;
+    const fetchSeq = ++msgFetchSeqRef.current;
     const myIdForCache = currentUser?._id || currentUser?.id;
     let hasCachedLocal = Boolean(messagesCacheRef.current[groupId]?.length);
+
+    if (showLoader && !hasCachedLocal) {
+      setLoadingMessages(true);
+      setStreamHistoryError(null);
+    }
+
     if (!hasCachedLocal && myIdForCache && (!filter || filter === 'all')) {
       try {
         const idbCached = await idbLoadMessages(`${myIdForCache}_${groupId}`, 50);
-        if (Array.isArray(idbCached) && idbCached.length > 0 && (!activeGroupIdRef.current || String(activeGroupIdRef.current) === String(groupId))) {
-          messagesCacheRef.current[groupId] = idbCached;
+        if (
+          Array.isArray(idbCached) &&
+          idbCached.length > 0 &&
+          (!activeGroupIdRef.current || String(activeGroupIdRef.current) === String(groupId))
+        ) {
+          if (!(messagesCacheRef.current[groupId]?.length > 0)) {
+            messagesCacheRef.current[groupId] = idbCached;
+          }
           setMessages((prev) => (prev.length === 0 ? idbCached : prev));
           hasCachedLocal = true;
         }
       } catch (_) { }
     }
-    if (showLoader && !hasCachedLocal) {
-      setLoadingMessages(true);
-      setStreamHistoryError(null);
+
+    if (activeGroupIdRef.current && String(activeGroupIdRef.current) !== String(groupId)) {
+      return;
     }
+
     try {
       const params = { limit: 50 };
       if (filter === 'human' || filter === 'system_activity') {
@@ -3446,7 +3485,12 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         const timeoutPromise = new Promise((_, reject) =>
           setTimeout(() => reject(new Error('Network timeout loading stream history')), 18000)
         );
-        const fetchPromise = api.getCommunicationMessages(groupId, params);
+        const signal = fetchAbortControllerRef.current?.signal;
+        const fetchPromise = api.getCommunicationMessages(
+          groupId,
+          params,
+          signal && !signal.aborted ? { signal } : {}
+        );
         return Promise.race([fetchPromise, timeoutPromise]);
       };
 
@@ -3454,9 +3498,13 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       try {
         res = await executeFetch();
       } catch (firstErr) {
+        if (firstErr?.name === 'AbortError' || firstErr?.isCanceled) return;
         // Quick 600ms automatic retry before giving up
         console.warn('First attempt to load stream history timed out or failed, retrying once...', firstErr);
         await new Promise((r) => setTimeout(r, 600));
+        if (activeGroupIdRef.current && String(activeGroupIdRef.current) !== String(groupId)) {
+          return;
+        }
         res = await executeFetch();
       }
 
@@ -3465,14 +3513,22 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         return;
       }
 
-      if (res && res.success && res.data) {
+      if (res && res.success && Array.isArray(res.data)) {
         let list = res.data;
         if (filter === 'urgent') {
           list = list.filter((m) => m.priority === 'urgent');
         } else if (filter === 'media') {
           list = list.filter((m) => m.attachment && m.attachment.fileUrl);
         }
-        setMessages(list);
+        setMessages((prev) => {
+          const sameRoomOptimistic = (prev || []).filter(
+            (m) => m && String(m.roomId || groupId) === String(groupId) && (m.isOptimistic || String(m._id || '').startsWith('temp_'))
+          );
+          if (sameRoomOptimistic.length > 0 && (!filter || filter === 'all')) {
+            return mergeMessages(list, sameRoomOptimistic);
+          }
+          return list;
+        });
         setPage(1);
         setHasMoreMessages(list.length >= 50);
         hasMoreMessagesRef.current = list.length >= 50;
@@ -3509,6 +3565,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         }
       }
     } catch (err) {
+      if (err?.name === 'AbortError' || err?.isCanceled) return;
       console.error('Failed to fetch group messages:', err);
       if (!activeGroupIdRef.current || String(activeGroupIdRef.current) === String(groupId)) {
         const cached = messagesCacheRef.current[groupId];
@@ -3520,7 +3577,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         }
       }
     } finally {
-      if (!activeGroupIdRef.current || String(activeGroupIdRef.current) === String(groupId)) {
+      if (fetchSeq === msgFetchSeqRef.current && (!activeGroupIdRef.current || String(activeGroupIdRef.current) === String(groupId))) {
         setLoadingMessages(false);
       }
     }
@@ -3587,6 +3644,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     try {
       const res = await api.clearCommunicationMessages(groupToClear._id);
       if (res.success) {
+        delete messagesCacheRef.current[groupToClear._id];
         setMessages([]);
       }
     } catch (err) {
@@ -3619,6 +3677,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         const dmRoom = res.data;
         setShowNewDmModal(false);
         setRosterTab('all');
+        activeGroupIdRef.current = dmRoom._id;
         setActiveGroup(dmRoom);
         setGroups((prev) => {
           const exists = prev.some((g) => String(g._id) === String(dmRoom._id));
@@ -7455,10 +7514,59 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                         }
 
                         if (chatFilteredCount === 0) {
+                          const hasActiveFilter = showPinnedOnly || msgFilter !== 'all' || Boolean(inRoomQuery?.trim());
                           return (
-                            <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                            <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem', padding: '1rem' }}>
                               <MessageSquare size={32} style={{ marginBottom: '0.5rem', opacity: 0.4 }} />
-                              <div>{inRoomQuery ? `No messages found matching "${inRoomQuery}"` : 'No messages in this stream yet. Start the conversation below!'}</div>
+                              <div>
+                                {inRoomQuery
+                                  ? `No messages found matching "${inRoomQuery}"`
+                                  : hasActiveFilter
+                                    ? 'No messages match the active filter.'
+                                    : 'No messages in this stream yet. Start the conversation below!'}
+                              </div>
+                              <div style={{ marginTop: '0.65rem', display: 'flex', justifyContent: 'center', gap: '0.5rem' }}>
+                                {hasActiveFilter && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInRoomQuery('');
+                                      setShowPinnedOnly(false);
+                                      setMsgFilter('all');
+                                    }}
+                                    style={{
+                                      padding: '5px 12px',
+                                      background: '#2563eb',
+                                      color: '#fff',
+                                      border: 'none',
+                                      borderRadius: '6px',
+                                      fontSize: '0.75rem',
+                                      fontWeight: 600,
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    Show All Messages
+                                  </button>
+                                )}
+                                {activeGroup?._id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => fetchGroupMessages(activeGroup._id, msgFilter, true)}
+                                    style={{
+                                      padding: '5px 12px',
+                                      background: 'rgba(148, 163, 184, 0.15)',
+                                      color: 'inherit',
+                                      border: '1px solid rgba(148, 163, 184, 0.35)',
+                                      borderRadius: '6px',
+                                      fontSize: '0.75rem',
+                                      fontWeight: 600,
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    Refresh
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           );
                         }
