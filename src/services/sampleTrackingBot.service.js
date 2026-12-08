@@ -219,11 +219,78 @@ function isFilenameOnlyCaption(text, fileName = '') {
 }
 
 /**
- * Resolve a free-text designer token (e.g. "DEV", "@Dev Patel", "Jay") to canonical designer label & User object.
+ * Damerau-Levenshtein edit distance (adjacent character swaps count as 1 edit) for spelling tolerance.
+ */
+function damerauDistance(a, b) {
+  const s = String(a || '').toLowerCase();
+  const t = String(b || '').toLowerCase();
+  if (s === t) return 0;
+  const m = s.length;
+  const n = t.length;
+  if (!m) return n;
+  if (!n) return m;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && s[i - 1] === t[j - 2] && s[i - 2] === t[j - 1]) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return dp[m][n];
+}
+
+/**
+ * Fuzzy-match a phrase/token against a master vocabulary to tolerate spelling mistakes.
+ * Guards against short 3-letter names colliding (e.g. RAJ vs RAM).
+ */
+function findFuzzyCandidate(rawQuery, candidates = [], minScore = 0.72) {
+  const clean = String(rawQuery || '').replace(/^@/, '').replace(/[^a-z0-9\s]/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean || !Array.isArray(candidates) || candidates.length === 0) return '';
+  const low = clean.toLowerCase();
+
+  const normalizedList = candidates
+    .map((c) => String(c || '').trim())
+    .filter((c) => c.length >= 2);
+
+  for (const item of normalizedList) {
+    if (item.toLowerCase() === low) return item;
+  }
+
+  let best = '';
+  let bestScore = 0;
+  for (const item of normalizedList) {
+    const cLow = item.toLowerCase().replace(/[^a-z0-9\s]/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (!cLow) continue;
+    const minLen = Math.min(low.length, cLow.length);
+    const maxLen = Math.max(low.length, cLow.length);
+    if (minLen <= 3 && maxLen <= 3) continue; // Exact-only for <=3-char tokens (e.g. RAJ vs RAM)
+    if (minLen <= 3 && !low.includes(cLow) && !cLow.includes(low)) continue;
+
+    const dist = damerauDistance(low, cLow);
+    const maxAllowedDist = maxLen >= 10 ? 3 : maxLen >= 5 ? 2 : 1;
+    if (dist > maxAllowedDist) continue;
+
+    const score = 1 - dist / maxLen;
+    if (score >= minScore && score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+  return best;
+}
+
+/**
+ * Resolve a free-text designer token (e.g. "DEV", "@Dev Patel", "Jay", or typos like "RUSHAB", "DHURV", "MONLI")
+ * to canonical designer label & User object.
  */
 function resolveDesignerAndUsers(rawToken, refData) {
   const clean = String(rawToken || '').replace(/^@/, '').trim();
-  if (!clean) return { canonicalName: '', userDoc: null };
+  if (!clean) return { canonicalName: '', userDoc: null, matchedKnown: false };
   const low = clean.toLowerCase();
 
   let matchedUser = null;
@@ -251,17 +318,42 @@ function resolveDesignerAndUsers(rawToken, refData) {
       break;
     }
   }
+
+  // Fuzzy fallback on designer names & active user first names/usernames when exact match fails
+  if (!canonicalName) {
+    const fuzzyDes = findFuzzyCandidate(clean, refData.designers || [], 0.72);
+    if (fuzzyDes) {
+      canonicalName = fuzzyDes;
+    }
+  }
+
+  if (!matchedUser && clean.length >= 4) {
+    const targetLow = (canonicalName || clean).toLowerCase();
+    for (const u of refData.users || []) {
+      const uTokens = [u.designerName, u.name, u.username, String(u.name || '').split(/\s+/)[0]]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      const fuzzyUserTok = findFuzzyCandidate(targetLow, uTokens, 0.75);
+      if (fuzzyUserTok) {
+        matchedUser = u;
+        break;
+      }
+    }
+  }
+
   if (!canonicalName && matchedUser) {
     canonicalName = matchedUser.designerName || matchedUser.name;
   }
+
+  const matchedKnown = Boolean(canonicalName || matchedUser);
   if (!canonicalName) {
     canonicalName = clean;
   }
-  return { canonicalName, userDoc: matchedUser };
+  return { canonicalName, userDoc: matchedUser, matchedKnown };
 }
 
 /**
- * Match a list of candidate strings against a master vocabulary (case-insensitive, prefers longest match).
+ * Match a list of candidate strings against a master vocabulary (exact phrase first, then fuzzy spelling match).
  */
 function findLongestMatch(haystack, candidates = []) {
   if (!haystack || !candidates.length) return '';
@@ -277,6 +369,17 @@ function findLongestMatch(haystack, candidates = []) {
       return item;
     }
   }
+
+  // Segment/n-gram fuzzy fallback for typos in multi-word fabric/party names
+  const rawSegments = String(haystack)
+    .split(/[,|\n;/]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4);
+  for (const seg of rawSegments) {
+    const fuzzy = findFuzzyCandidate(seg, sorted, 0.76);
+    if (fuzzy) return fuzzy;
+  }
+
   return '';
 }
 
@@ -406,6 +509,86 @@ function parseSampleDesignDetails(rawText, refData) {
 
   res.targetDueDate = parseTargetDueDate(text);
 
+  const modifierRe = /^(?:urgent|priority\s*high|emergency|asap|high|force|reupload|duplicate\s*ok|overwrite|today|tomorrow|tmrw|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i;
+  const duePhraseRe = /(?:due(?:\s*(?:date|on|by))?|deadline)\s*[:=-]?\s*[A-Za-z0-9\-\/\s]{2,25}|\bby\s+(?:today|tomorrow|tmrw|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
+  const keyValPhraseRe = /(?:design(?:\s*(?:no|name))?|d\.?\s*no\.?|designer|drow(?:ing)?|des|colour\s*match(?:ing)?|color\s*match(?:ing)?|cm|fabric|fab|cloth|party|client|customer|category|cat|due(?:\s*(?:date|on|by))?|deadline|note|notes|remark|remarks)\s*[:=-]\s*[^\n|,;/]+/gi;
+
+  let slotBase = text.replace(keyValPhraseRe, ' ').replace(duePhraseRe, ' ');
+  if (res.designName) {
+    slotBase = slotBase.replace(new RegExp(res.designName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ');
+  }
+
+  const rawSlots = slotBase
+    .split(/[,|\n;/]+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !modifierRe.test(s));
+
+  if (rawSlots.length >= 2) {
+    const consumed = new Set();
+
+    // 1. Slot 0 / Slot 1: Positional Designer & Colour Match (allows same person in both slots!)
+    const s0 = resolveDesignerAndUsers(rawSlots[0], refData);
+    if (!res.designerName && s0.matchedKnown) {
+      res.designerName = s0.canonicalName;
+      consumed.add(0);
+    }
+
+    if (rawSlots.length >= 2) {
+      const s1 = resolveDesignerAndUsers(rawSlots[1], refData);
+      if (!res.colourMatching && s1.matchedKnown) {
+        res.colourMatching = s1.canonicalName;
+        consumed.add(1);
+      }
+    }
+
+    // 2. Match remaining slots against master lists (Category, Fabric, Party — exact + fuzzy spelling)
+    for (let i = 0; i < rawSlots.length; i++) {
+      if (consumed.has(i)) continue;
+      const seg = rawSlots[i];
+      if (!res.category) {
+        const matchedCat = findLongestMatch(seg, refData.categories) || findFuzzyCandidate(seg, refData.categories, 0.74);
+        if (matchedCat) {
+          res.category = matchedCat;
+          consumed.add(i);
+          continue;
+        }
+      }
+      if (!res.fabricName) {
+        const matchedFab = findLongestMatch(seg, refData.fabrics) || findFuzzyCandidate(seg, refData.fabrics, 0.74);
+        if (matchedFab) {
+          res.fabricName = matchedFab;
+          consumed.add(i);
+          continue;
+        }
+      }
+      if (!res.party) {
+        const matchedParty = findLongestMatch(seg, refData.parties) || findFuzzyCandidate(seg, refData.parties, 0.74);
+        if (matchedParty) {
+          res.party = matchedParty;
+          consumed.add(i);
+          continue;
+        }
+      }
+    }
+
+    // 3. Fallback for unconfigured/misspelled Fabric & Party in positional comma order
+    // (Designer, CM, Fabric, Party) when at least Designer or Party matched so free sentences don't leak in.
+    const unconsumed = rawSlots
+      .map((seg, idx) => ({ seg, idx }))
+      .filter(({ idx }) => !consumed.has(idx));
+
+    if ((res.designerName || res.party) && unconsumed.length > 0) {
+      if (!res.fabricName && unconsumed.length > 0) {
+        const firstUnconsumed = unconsumed.shift();
+        res.fabricName = firstUnconsumed.seg;
+      }
+      if (!res.party && unconsumed.length > 0) {
+        const nextUnconsumed = unconsumed.shift();
+        res.party = nextUnconsumed.seg;
+      }
+    }
+  }
+
   if (!res.fabricName) {
     res.fabricName = findLongestMatch(text, refData.fabrics);
   }
@@ -417,8 +600,7 @@ function parseSampleDesignDetails(rawText, refData) {
   }
 
   if (!res.designerName || !res.colourMatching) {
-    let working = text
-      .replace(/(?:design(?:\s*(?:no|name))?|d\.?\s*no\.?|fabric|fab|cloth|party|client|customer|category|cat|due(?:\s*(?:date|on|by))?|deadline|note|notes|remark|remarks)\s*[:=-]\s*[^\n|,;/]+/gi, ' ');
+    let working = text.replace(keyValPhraseRe, ' ').replace(duePhraseRe, ' ');
     if (res.designName) working = working.replace(new RegExp(res.designName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ');
     if (res.fabricName) working = working.replace(new RegExp(res.fabricName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ');
     if (res.party) working = working.replace(new RegExp(res.party.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ');
@@ -426,14 +608,20 @@ function parseSampleDesignDetails(rawText, refData) {
 
     const candidateChunks = working.split(/[\s,|/\n]+/).map((s) => s.replace(/^@/, '').trim()).filter((s) => s.length >= 2);
     const knownPeople = [];
+    let lastUserFullName = '';
     for (const tok of candidateChunks) {
-      if (/^(?:urgent|high|today|tomorrow|tmrw|due|monday|tuesday|wednesday|thursday|friday|saturday|sunday|force)$/i.test(tok)) continue;
+      if (modifierRe.test(tok) || /^(?:due|in|by)$/i.test(tok)) continue;
+      // Skip trailing surname token belonging to the immediately preceding matched user (e.g. "@Dev Patel")
+      if (lastUserFullName && lastUserFullName.split(/\s+/).slice(1).some((p) => p.toLowerCase() === tok.toLowerCase())) {
+        lastUserFullName = '';
+        continue;
+      }
       const resolved = resolveDesignerAndUsers(tok, refData);
-      const isKnown =
-        refData.designers.some((d) => d.toLowerCase() === tok.toLowerCase()) ||
-        Boolean(resolved.userDoc);
-      if (isKnown && !knownPeople.some((k) => k.toLowerCase() === resolved.canonicalName.toLowerCase())) {
+      if (resolved.matchedKnown && knownPeople.length < 2) {
         knownPeople.push(resolved.canonicalName);
+        lastUserFullName = resolved.userDoc?.name || '';
+      } else {
+        lastUserFullName = '';
       }
     }
 
@@ -734,20 +922,20 @@ function parseStageIntent(rawText, hasImages, currentTask) {
   const clean = String(rawText || '').trim();
   const low = clean.toLowerCase();
 
-  if (/\b(?:approved|approve|approv|catalog|catalogue|push\s*catalog|add\s*catalog)\b/i.test(low)) {
+  if (/\b(?:approv(?:e|ed|d)?|aprove|aprved|catalog|catalogue|push\s*catalog|add\s*catalog)\b/i.test(low)) {
     return { category: 'final_design', statusType: '4. FINAL APPROVAL STATUS', targetStage: 'Approved', note: clean };
   }
-  if (/\b(?:reject|rejected|rework|revision)\b/i.test(low)) {
+  if (/\b(?:reject(?:ed)?|rejet|rejct|rework|revision)\b/i.test(low)) {
     return { category: 'final_design', statusType: '4. FINAL APPROVAL STATUS', targetStage: 'Reject', note: clean };
   }
   if (/\b(?:hold|pause|stop|wait(?:ing)?)\b/i.test(low)) {
     return { category: 'stage_3', statusType: '3. STAGE 3 STATUS', targetStage: 'Hold', note: clean };
   }
-  if (/\b(?:continue|resume|unhold)\b/i.test(low)) {
+  if (/\b(?:continu(?:e)?|resum(?:e)?|unhold)\b/i.test(low)) {
     return { category: 'stage_3', statusType: '3. STAGE 3 STATUS', targetStage: 'Continue', note: clean };
   }
-  if (/\b(?:cm|colour|color|pantone|match(?:ing)?)\b/i.test(low)) {
-    const isDone = /\b(?:done|final|complete|ready|ok)\b/i.test(low);
+  if (/\b(?:cm|colou?r|pantone|match(?:ing)?|maching)\b/i.test(low)) {
+    const isDone = /\b(?:don(?:e)?|final|complet(?:e)?|redy|ready|ok)\b/i.test(low);
     return {
       category: 'colour_matching',
       statusType: 'COLOUR MATCHING STATUS',
@@ -755,8 +943,8 @@ function parseStageIntent(rawText, hasImages, currentTask) {
       note: clean,
     };
   }
-  if (/\b(?:drow|draw|drawing|start)\b/i.test(low)) {
-    const isDone = /\b(?:done|final|complete|ready|ok)\b/i.test(low);
+  if (/\b(?:drow(?:ing)?|draw(?:ing)?|drowing|start)\b/i.test(low)) {
+    const isDone = /\b(?:don(?:e)?|final|complet(?:e)?|redy|ready|ok)\b/i.test(low);
     return {
       category: 'drow_design',
       statusType: 'DROW DESIGN STATUS',
