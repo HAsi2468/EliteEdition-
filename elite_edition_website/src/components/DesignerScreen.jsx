@@ -347,6 +347,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
   // Operational Stage Tabs & Status Dropdowns (Table View is the primary high-density view)
   const [viewMode, setViewMode] = useState('table'); // 'table' view
   const [stageTab, setStageTab] = useState('DROW'); // 'DROW' | 'CM' | 'STAGE_3' | 'APPROVED' | 'REVISION' | 'ALL'
+  const [selectedWorkloadUser, setSelectedWorkloadUser] = useState(''); // '' = all users
   const [openStatusDropdownId, setOpenStatusDropdownId] = useState(null);
 
   // Comment & Image Upload states
@@ -704,7 +705,61 @@ const DesignerScreen = forwardRef(function DesignerScreen(
     primaryDesignerIdentifier,
   ]);
 
-  // Stage tab statistics based on current active list
+  // Per-User Workload & Task Tracker Summary (for Admin / View-All overview)
+  const userWorkloadSummary = useMemo(() => {
+    const map = {};
+    const nowMs = Date.now();
+    const parsePeople = (t) => {
+      const seen = new Set();
+      const list = [];
+      const addAll = (arrOrStr) => {
+        const items = Array.isArray(arrOrStr)
+          ? arrOrStr
+          : (typeof arrOrStr === 'string' ? arrOrStr.split(',') : []);
+        items.forEach((raw) => {
+          const clean = String(raw || '').trim();
+          if (!clean) return;
+          const k = clean.toUpperCase();
+          if (!seen.has(k)) {
+            seen.add(k);
+            list.push({ key: k, label: clean });
+          }
+        });
+      };
+      addAll(t.designers);
+      addAll(t.designerName);
+      addAll(t.colourMatches);
+      addAll(t.colourMatching);
+      return list;
+    };
+
+    tasks.forEach((t) => {
+      const people = parsePeople(t);
+      if (people.length === 0) return;
+
+      const isApproved = t.finalDesignStatus === 'Approved' || t.finalDesignStatus === 'APPROVED SAMPLE' || t.status === 'Approved';
+      const isRevision = String(t.finalDesignStatus || '').toLowerCase().startsWith('reject');
+      const bucket = isApproved ? 'approved' : isRevision ? 'revision' : t.stage3Status ? 'stage3' : t.colourMatchingStatus ? 'cm' : 'drow';
+      const isPending = !isApproved && !isRevision;
+      const ageRef = new Date(t.updatedAt || t.createdAt || Date.now()).getTime();
+      const isStale = isPending && Number.isFinite(ageRef) && (nowMs - ageRef) > 24 * 60 * 60 * 1000;
+
+      people.forEach(({ key, label }) => {
+        if (!map[key]) {
+          map[key] = { key, name: label, total: 0, pending: 0, drow: 0, cm: 0, stage3: 0, approved: 0, revision: 0, overdue: 0 };
+        }
+        const entry = map[key];
+        entry.total++;
+        entry[bucket]++;
+        if (isPending) entry.pending++;
+        if (isStale) entry.overdue++;
+      });
+    });
+
+    return Object.values(map).sort((a, b) => (b.pending - a.pending) || (b.approved - a.approved) || a.name.localeCompare(b.name));
+  }, [tasks]);
+
+  // Stage tab statistics based on current active list (and selected workload user if active)
   const stageCounts = useMemo(() => {
     let drow = 0, cm = 0, stage3 = 0, approved = 0, revision = 0;
     let base = tasks;
@@ -720,6 +775,15 @@ const DesignerScreen = forwardRef(function DesignerScreen(
         return checkMatch(t.designerName) || (Array.isArray(t.designers) && t.designers.some(checkMatch)) ||
                checkMatch(t.colourMatching) || (Array.isArray(t.colourMatches) && t.colourMatches.some(checkMatch)) ||
                isCreator;
+      });
+    } else if (selectedWorkloadUser) {
+      const targetLow = selectedWorkloadUser.toLowerCase();
+      base = base.filter(t => {
+        const matchField = (arrVal, strVal) => {
+          const items = Array.isArray(arrVal) ? arrVal : String(strVal || '').split(',');
+          return items.some(x => String(x || '').trim().toLowerCase() === targetLow);
+        };
+        return matchField(t.designers, t.designerName) || matchField(t.colourMatches, t.colourMatching);
       });
     }
 
@@ -739,7 +803,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       }
     });
     return { all: base.length, drow, cm, stage3, approved, revision };
-  }, [tasks, isUserRestricted, effectiveDesignerTokens]);
+  }, [tasks, isUserRestricted, effectiveDesignerTokens, selectedWorkloadUser]);
 
   // Unified Filter Popover Categories Definition
   const sampleDesignFilters = useMemo(() => [
@@ -834,6 +898,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
 
   const handleClearAllFilters = () => {
     setStageTab('DROW');
+    setSelectedWorkloadUser('');
     setSelectedDesigner([]);
     setSelectedColourMatcher([]);
     setSelectedFabric([]);
@@ -866,6 +931,18 @@ const DesignerScreen = forwardRef(function DesignerScreen(
 
         // Design is ONLY visible if user is named in Designer OR Colour Matching OR is Creator
         return isDesigner || isColourMatcher || isCreator;
+      });
+    }
+
+    // Filter by selected Per-User Workload card (matches designer OR colour matcher)
+    if (selectedWorkloadUser) {
+      const targetLow = selectedWorkloadUser.toLowerCase();
+      result = result.filter(t => {
+        const matchField = (arrVal, strVal) => {
+          const items = Array.isArray(arrVal) ? arrVal : String(strVal || '').split(',');
+          return items.some(x => String(x || '').trim().toLowerCase() === targetLow);
+        };
+        return matchField(t.designers, t.designerName) || matchField(t.colourMatches, t.colourMatching);
       });
     }
 
@@ -1020,7 +1097,8 @@ const DesignerScreen = forwardRef(function DesignerScreen(
     selectedCreatedBy,
     sortBy,
     sortOrder,
-    partyFilter
+    partyFilter,
+    selectedWorkloadUser
   ]);
 
   // Create & Edit Task Handlers
@@ -1412,20 +1490,36 @@ const DesignerScreen = forwardRef(function DesignerScreen(
         note: `Status updated to ${opt.value}`,
         outputLink: '',
       };
-      await api.updateDesignerTaskStage(task._id, payload);
-      triggerPushNotification(
-        '🎨 Status Updated',
-        `${task.designName}: Status updated to "${opt.value}"`,
-        'success'
-      );
+      const res = await api.updateDesignerTaskStage(task._id, payload);
+      const isApprovedAction = opt.category === 'final_design' && String(opt.value || '').toUpperCase().startsWith('APPROVED');
+      const updatedTask = res?.data || null;
+      if (isApprovedAction && (res?.catalogSynced || updatedTask?.isCatalogUploaded)) {
+        triggerPushNotification(
+          'Approved & Added to Design Catalog',
+          `${task.designName} is approved and synced to Design Catalogue!`,
+          'success'
+        );
+        triggerGlobalDataRefresh('catalog');
+        window.dispatchEvent(new CustomEvent('elite-data-refresh', { detail: { source: 'catalog', designName: task.designName } }));
+      } else {
+        triggerPushNotification(
+          '🎨 Status Updated',
+          `${task.designName}: Status updated to "${opt.value}"`,
+          'success'
+        );
+      }
       // Optimistically update local task state to reflect immediately
       setTasks(prev => prev.map(t => {
         if (t._id !== task._id) return t;
+        if (updatedTask) return updatedTask;
         const updated = { ...t };
         if (opt.category === 'drow_design') updated.drowDesignStatus = opt.value;
         else if (opt.category === 'colour_matching') updated.colourMatchingStatus = opt.value;
         else if (opt.category === 'stage_3') updated.stage3Status = opt.value;
-        else if (opt.category === 'final_design') updated.finalDesignStatus = opt.value;
+        else if (opt.category === 'final_design') {
+          updated.finalDesignStatus = opt.value;
+          if (isApprovedAction) updated.status = 'Approved';
+        }
         return updated;
       }));
       loadData(true);
@@ -1919,12 +2013,57 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       });
     }
 
+    // Last stage updater for accountability badge
+    const lastStageActor = stageEntries.length > 0
+      ? (stageEntries[stageEntries.length - 1].updatedByName || '')
+      : (task.createdByName || '');
+
     return {
       currentDurationStr,
       totalDurationStr,
       currentDurationMs,
       totalDurationMs,
+      lastUpdatedBy: String(lastStageActor || '').trim(),
       stageBreakdown,
+    };
+  };
+
+  // Next natural 1-click stage progression for active tasks
+  const getTaskNextQuickAction = (task) => {
+    const isApproved = task.finalDesignStatus === 'Approved' || task.finalDesignStatus === 'APPROVED SAMPLE' || task.status === 'Approved';
+    const isRejected = String(task.finalDesignStatus || '').toLowerCase().startsWith('reject');
+    if (isApproved || isRejected) return null;
+
+    if (!task.drowDesignStatus && !task.colourMatchingStatus && !task.stage3Status) {
+      return {
+        category: 'drow_design',
+        statusType: 'DROW DESIGN STATUS',
+        value: 'Start Design',
+        label: 'Start Drow',
+        color: '#0369a1',
+        bg: '#eff6ff',
+        border: '#93c5fd',
+      };
+    }
+    if (task.drowDesignStatus && !task.colourMatchingStatus && !task.stage3Status) {
+      return {
+        category: 'colour_matching',
+        statusType: 'COLOUR MATCHING STATUS',
+        value: 'Start Design',
+        label: 'Colour Match',
+        color: '#be185d',
+        bg: '#fdf2f8',
+        border: '#f9a8d4',
+      };
+    }
+    return {
+      category: 'final_design',
+      statusType: 'FINAL DESIGN STATUS',
+      value: 'Approved',
+      label: 'Approve -> Catalog',
+      color: '#15803d',
+      bg: '#f0fdf4',
+      border: '#86efac',
     };
   };
 
@@ -2052,14 +2191,24 @@ const DesignerScreen = forwardRef(function DesignerScreen(
         outputLink: uploadLink.trim(),
       };
 
-      await api.updateDesignerTaskStage(task._id, payload);
+      const modalRes = await api.updateDesignerTaskStage(task._id, payload);
       setUploadProgress(100);
 
-      triggerPushNotification(
-        '🎨 Status Updated',
-        `${task.taskNo}: ${statusType} set to "${targetStatus || 'Image Upload'}" with ${uploadedUrls.length} image(s) stored in R2.`,
-        'success'
-      );
+      if (modalRes?.catalogSynced || modalRes?.data?.isCatalogUploaded) {
+        triggerPushNotification(
+          'Approved & Added to Design Catalog',
+          `${task.taskNo} (${task.designName}) approved and synced to Design Catalogue!`,
+          'success'
+        );
+        triggerGlobalDataRefresh('catalog');
+        window.dispatchEvent(new CustomEvent('elite-data-refresh', { detail: { source: 'catalog', designName: task.designName } }));
+      } else {
+        triggerPushNotification(
+          '🎨 Status Updated',
+          `${task.taskNo}: ${statusType} set to "${targetStatus || 'Image Upload'}" with ${uploadedUrls.length} image(s) stored in R2.`,
+          'success'
+        );
+      }
 
       setActiveModalData(null);
       loadData(true);
@@ -2120,6 +2269,90 @@ const DesignerScreen = forwardRef(function DesignerScreen(
             <span className="glass-screen-title">Designer Screen</span>
             <EntityBrandBadge entityId="EDP" />
           </div>
+        </div>
+      )}
+
+      {/* ─── PER-USER WORKLOAD & TASK TRACKER STRIP (Admin / View-All) ── */}
+      {!isUserRestricted && userWorkloadSummary.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            gap: '0.5rem',
+            overflowX: 'auto',
+            padding: '0.2rem 0.1rem 0.65rem',
+            marginBottom: '0.35rem',
+            alignItems: 'stretch',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedWorkloadUser('')}
+            style={{
+              flex: '0 0 auto',
+              padding: '0.45rem 0.8rem',
+              borderRadius: '10px',
+              border: !selectedWorkloadUser ? '1.5px solid #38bdf8' : '1px solid rgba(255,255,255,0.14)',
+              background: !selectedWorkloadUser ? 'rgba(14, 165, 233, 0.22)' : 'rgba(15, 23, 42, 0.55)',
+              color: '#f8fafc',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              alignItems: 'flex-start',
+              minWidth: '92px',
+            }}
+          >
+            <span style={{ fontSize: '0.72rem', fontWeight: 800, color: !selectedWorkloadUser ? '#7dd3fc' : '#cbd5e1' }}>ALL USERS</span>
+            <span style={{ fontSize: '0.88rem', fontWeight: 900 }}>{tasks.length} Tasks</span>
+          </button>
+
+          {userWorkloadSummary.map((u) => {
+            const isSelected = selectedWorkloadUser.toLowerCase() === u.name.toLowerCase();
+            return (
+              <button
+                key={u.key}
+                type="button"
+                onClick={() => setSelectedWorkloadUser(isSelected ? '' : u.name)}
+                style={{
+                  flex: '0 0 auto',
+                  padding: '0.45rem 0.75rem',
+                  borderRadius: '10px',
+                  border: isSelected ? '1.5px solid #60a5fa' : u.overdue > 0 ? '1px solid rgba(245, 158, 11, 0.45)' : '1px solid rgba(255,255,255,0.14)',
+                  background: isSelected ? 'rgba(37, 99, 235, 0.28)' : 'rgba(15, 23, 42, 0.55)',
+                  color: '#f8fafc',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.2rem',
+                  alignItems: 'flex-start',
+                  minWidth: '132px',
+                  textAlign: 'left',
+                }}
+                title={`Click to filter tasks assigned to ${u.name}`}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '0.4rem' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#f8fafc' }}>{u.name}</span>
+                  <span
+                    style={{
+                      fontSize: '0.66rem',
+                      fontWeight: 800,
+                      padding: '1px 6px',
+                      borderRadius: '999px',
+                      background: u.overdue > 0 ? 'rgba(239, 68, 68, 0.22)' : u.pending > 0 ? 'rgba(245, 158, 11, 0.22)' : 'rgba(16, 185, 129, 0.22)',
+                      color: u.overdue > 0 ? '#fca5a5' : u.pending > 0 ? '#fcd34d' : '#6ee7b7',
+                    }}
+                  >
+                    {u.pending > 0 ? `${u.pending} Pending` : 'All Done'}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.67rem', color: '#cbd5e1', display: 'flex', gap: '0.4rem', whiteSpace: 'nowrap' }}>
+                  <span>Drow: <strong style={{ color: '#7dd3fc' }}>{u.drow}</strong></span>
+                  <span>CM: <strong style={{ color: '#f9a8d4' }}>{u.cm}</strong></span>
+                  <span>App: <strong style={{ color: '#6ee7b7' }}>{u.approved}</strong></span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -2318,6 +2551,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
             selectedMachine !== 'All' ||
             selectedCreatedBy !== 'All' ||
             stageTab !== 'DROW' ||
+            selectedWorkloadUser ||
             searchQuery) && (
             <button
               type="button"
@@ -2329,6 +2563,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                 setSelectedPriority('All');
                 setSelectedMachine('All');
                 setSelectedCreatedBy('All');
+                setSelectedWorkloadUser('');
                 setStageTab('DROW');
                 setSearchQuery('');
               }}
@@ -3244,10 +3479,11 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                           const isOpen = openStatusDropdownId === task._id;
                           const CurrentIcon = currentBadge.icon;
                           const timeInfo = getTaskStatusTimeInfo(task);
+                          const nextQuickOpt = getTaskNextQuickAction(task);
 
                           return (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.32rem', alignItems: 'flex-start' }}>
-                              {/* Status Dropdown Trigger + Proof Counters */}
+                              {/* Status Dropdown Trigger + 1-Click Quick Advance + Proof Counters */}
                               <div className="status-dropdown-container" style={{ position: 'relative', display: 'inline-block' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                                   <button
@@ -3274,6 +3510,45 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                                     <span>{currentBadge.label}</span>
                                     <ChevronDown size={12} style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
                                   </button>
+
+                                  {nextQuickOpt && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDirectStatusChange(task, nextQuickOpt)}
+                                      style={{
+                                        padding: '0.3rem 0.55rem',
+                                        borderRadius: '6px',
+                                        fontSize: '0.68rem',
+                                        fontWeight: 800,
+                                        cursor: 'pointer',
+                                        border: `1px solid ${nextQuickOpt.border}`,
+                                        background: nextQuickOpt.bg,
+                                        color: nextQuickOpt.color,
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                      title={`1-click advance to ${nextQuickOpt.label}`}
+                                    >
+                                      {nextQuickOpt.label}
+                                    </button>
+                                  )}
+
+                                  {task.isCatalogUploaded && (
+                                    <span
+                                      style={{
+                                        padding: '2px 6px',
+                                        borderRadius: '5px',
+                                        fontSize: '0.66rem',
+                                        fontWeight: 800,
+                                        background: '#dcfce7',
+                                        border: '1px solid #86efac',
+                                        color: '#166534',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                      title="Synced to Design Catalogue"
+                                    >
+                                      ✓ In Catalog
+                                    </span>
+                                  )}
 
                                 {/* Proof thumbnails / count if available */}
                                 {drowImgs.length > 0 && (
@@ -3392,6 +3667,12 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                               >
                                 <Clock size={11} color="#2563eb" />
                                 <span style={{ color: '#1e40af', fontWeight: 800 }}>{timeInfo.currentDurationStr} taken</span>
+                                {timeInfo.lastUpdatedBy && (
+                                  <>
+                                    <span style={{ color: '#cbd5e1' }}>•</span>
+                                    <span style={{ color: '#0f172a', fontWeight: 700 }}>by {timeInfo.lastUpdatedBy}</span>
+                                  </>
+                                )}
                                 <span style={{ color: '#cbd5e1' }}>•</span>
                                 <span style={{ color: '#64748b' }}>Total: {timeInfo.totalDurationStr}</span>
                               </div>

@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const db = require('../db/models');
 const logger = require('../config/logger');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
+const { isTaskApproved, syncApprovedTaskToCatalog } = require('../services/designerCatalogSync.service');
 
 /**
  * Notify assigned designers / colour matchers via their personal socket rooms.
@@ -250,12 +251,21 @@ const createDesignerTask = async (req, res) => {
 
     const task = await db.DesignerTask.create(body);
 
+    const catalogSync = isTaskApproved(task)
+      ? await syncApprovedTaskToCatalog({ req, task, source: 'task_create_approved' })
+      : { synced: false };
+
     emitSocketEvent(req, 'designer-task-created', task);
 
     // Notify each assigned designer / colour matcher individually
     notifyAssignedUsers(req, task, true);
 
-    return res.status(201).json({ success: true, data: task });
+    return res.status(201).json({
+      success: true,
+      data: task,
+      catalogSynced: Boolean(catalogSync?.synced),
+      catalogDesignId: task.catalogDesignId || '',
+    });
   } catch (err) {
     logger.error('createDesignerTask error: %o', err);
     return res.status(500).json({ error: err.message || 'Failed to create designer task' });
@@ -572,7 +582,17 @@ const updateDesignerTask = async (req, res) => {
     }
 
     Object.assign(task, body);
+    const fnUpper = String(task.finalDesignStatus || '').trim().toUpperCase();
+    if (fnUpper === 'APPROVED' || fnUpper === 'APPROVED SAMPLE') {
+      task.status = 'Approved';
+    } else if (fnUpper.startsWith('REJECT')) {
+      task.status = 'Revision Requested';
+    }
     await task.save();
+
+    const catalogSync = isTaskApproved(task)
+      ? await syncApprovedTaskToCatalog({ req, task, source: 'task_update_approved' })
+      : { synced: false };
 
     emitSocketEvent(req, 'designer-task-updated', task);
 
@@ -594,7 +614,13 @@ const updateDesignerTask = async (req, res) => {
       notifyAssignedUsers(req, notifyTask, false);
     }
 
-    return res.status(200).json({ success: true, data: task });
+    return res.status(200).json({
+      success: true,
+      data: task,
+      catalogSynced: Boolean(catalogSync?.synced),
+      catalogCreated: Boolean(catalogSync?.created),
+      catalogDesignId: task.catalogDesignId || '',
+    });
   } catch (err) {
     logger.error('updateDesignerTask error: %o', err);
     return res.status(500).json({ error: err.message || 'Failed to update designer task' });
@@ -808,9 +834,19 @@ const updateTaskStage = async (req, res) => {
 
     await task.save();
 
+    const catalogSync = isTaskApproved(task)
+      ? await syncApprovedTaskToCatalog({ req, task, source: 'task_stage_approved' })
+      : { synced: false };
+
     emitSocketEvent(req, 'designer-task-updated', task);
 
-    return res.status(200).json({ success: true, data: task });
+    return res.status(200).json({
+      success: true,
+      data: task,
+      catalogSynced: Boolean(catalogSync?.synced),
+      catalogCreated: Boolean(catalogSync?.created),
+      catalogDesignId: task.catalogDesignId || '',
+    });
   } catch (err) {
     logger.error('updateTaskStage error: %o', err);
     return res.status(500).json({ error: err.message || 'Failed to update task stage' });
