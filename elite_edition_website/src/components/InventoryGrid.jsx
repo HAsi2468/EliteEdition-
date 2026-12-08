@@ -21,6 +21,11 @@ import QuickActionMenu from './common/QuickActionMenu';
 import { extractApiProductImage } from '../utils/imageUrlHelper';
 import { extractBaseSku } from '../utils/skuHelper';
 import DesignImage from './DesignImage';
+import {
+  ERP_DEEPLINK_EVENT,
+  peekErpDeepLink,
+  clearErpDeepLink,
+} from '../utils/erpDeepLink';
 
 const R2_PUBLIC_BASE = 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev';
 
@@ -225,6 +230,19 @@ export default function InventoryGrid({
   const [facilities, setFacilities] = useState([]);
   const [facilityFilter, setFacilityFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.moduleKey !== 'inventory') return;
+      if (dl.recordRef || dl.docNumber) setSearchTerm(String(dl.recordRef || dl.docNumber));
+      clearErpDeepLink(dl.recordId || dl.recordRef);
+    };
+    const pending = peekErpDeepLink('inventory');
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekErpDeepLink('inventory'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+  }, []);
   const [sizeFilter, setSizeFilter] = useState('All');
   const [overviewDateStart, setOverviewDateStart] = useState('');
   const [overviewDateEnd, setOverviewDateEnd] = useState('');

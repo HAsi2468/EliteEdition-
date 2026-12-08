@@ -30,6 +30,11 @@ import JobPrintingLog from './JobPrintingLog';
 import FusingDepartment from './FusingDepartment';
 import GarmentJobCardDashboard from './GarmentJobCardDashboard';
 import StitchingChallanPanel from './StitchingChallanPanel';
+import {
+  ERP_DEEPLINK_EVENT,
+  peekErpDeepLink,
+  clearErpDeepLink,
+} from '../utils/erpDeepLink';
 import StitchingSettings from './StitchingSettings';
 import QADepartment from './QADepartment';
 import JobCardStatusDashboard from './JobCardStatusDashboard';
@@ -4015,6 +4020,30 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
   const [showForm, setShowForm] = useState(false);
   const [historyModalCard, setHistoryModalCard] = useState(null);
   const [previewCard, setPreviewCard] = useState(null);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.moduleKey !== 'jobcards') return;
+      const cleanRef = String(dl.recordRef || dl.docNumber || '').replace(/^JC-/i, '').trim();
+      if (cleanRef) setSearch(cleanRef);
+      const targetId = String(dl.recordId || dl.docId || '');
+      const match = (cards || []).find(
+        (c) => (targetId && String(c._id) === targetId) || (cleanRef && String(c.jobNo) === cleanRef)
+      );
+      if (match) {
+        setPreviewCard(match);
+        clearErpDeepLink(dl.recordId || dl.docId || dl.recordRef);
+      } else if (dl.doc && dl.doc._id) {
+        setPreviewCard(dl.doc);
+        clearErpDeepLink(dl.recordId || dl.docId || dl.recordRef);
+      }
+    };
+    const pending = peekErpDeepLink('jobcards');
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekErpDeepLink('jobcards'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+  }, [cards]);
   const [viewMode, setViewMode] = useState('grid');
   const [billingChallanData, setBillingChallanData] = useState(null);
   const [overrideSubTab, setOverrideSubTab] = useState(null);

@@ -12,6 +12,12 @@ import { toLocalYMD } from '../utils/dateUtils';
 import UnifiedFilterPopover from './common/UnifiedFilterPopover';
 import QuickActionMenu from './common/QuickActionMenu';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
+import {
+  ERP_DEEPLINK_EVENT,
+  peekErpDeepLink,
+  clearErpDeepLink,
+  normalizeDeepLinkEntity,
+} from '../utils/erpDeepLink';
 
 const CATEGORIES = [
   'Printing Defect',
@@ -66,6 +72,31 @@ export default function DigitalPrintComplainModule({ companyEntity = 'Elite Digi
   // Filters
   const [search, setSearch] = useState('');
   const [complaintFilters, setComplaintFilters] = useState({ status: [], priority: [], category: [] });
+  const pendingDeepLinkRef = React.useRef(null);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.moduleKey !== 'complaints') return;
+      const targetEntity = normalizeDeepLinkEntity(dl.companyEntity);
+      if (targetEntity && normalizeDeepLinkEntity(companyEntity) !== targetEntity) return;
+      if (dl.recordRef || dl.docNumber) setSearch(String(dl.recordRef || dl.docNumber));
+      pendingDeepLinkRef.current = dl;
+      const targetId = String(dl.recordId || dl.docId || '');
+      const match = (complaints || []).find(
+        (c) => (targetId && String(c._id) === targetId) || (dl.recordRef && c.complaintNo === dl.recordRef)
+      );
+      if (match) {
+        handleOpenEdit(match);
+        pendingDeepLinkRef.current = null;
+        clearErpDeepLink(dl.recordId || dl.recordRef);
+      }
+    };
+    const pending = peekErpDeepLink('complaints');
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekErpDeepLink('complaints'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+  }, [companyEntity, complaints]);
 
   const complaintFilterCategories = React.useMemo(() => [
     {

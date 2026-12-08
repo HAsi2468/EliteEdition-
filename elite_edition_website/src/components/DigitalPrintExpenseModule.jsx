@@ -18,6 +18,12 @@ import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY, toLocalYMD } from '../utils
 import { ErpTh, MasterCheckboxTh, RowCheckboxTd, getRowHighlightStyle } from './common/ErpTableParts';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
 import QuickActionMenu from './common/QuickActionMenu';
+import {
+  ERP_DEEPLINK_EVENT,
+  peekErpDeepLink,
+  clearErpDeepLink,
+  normalizeDeepLinkEntity,
+} from '../utils/erpDeepLink';
 
 const DEFAULT_IN_CATEGORIES = [
   'Petty Cash Top-up',
@@ -502,6 +508,29 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
   const [editingItem, setEditingItem] = useState(null); // null = create
   const [showViewModal, setShowViewModal] = useState(null);
   const [zoomImg, setZoomImg] = useState(null);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.moduleKey !== 'expenses') return;
+      const targetEntity = normalizeDeepLinkEntity(dl.companyEntity);
+      if (targetEntity && normalizeDeepLinkEntity(companyEntity) !== targetEntity) return;
+      setDatePreset('all');
+      if (dl.recordRef || dl.docNumber) setSearch(String(dl.recordRef || dl.docNumber));
+      const targetId = String(dl.recordId || dl.docId || '');
+      const match = (expenses || []).find(
+        (it) => (targetId && String(it._id) === targetId) || (dl.recordRef && it.voucherNo === dl.recordRef)
+      );
+      if (match) {
+        setShowViewModal(match);
+        clearErpDeepLink(dl.recordId || dl.recordRef);
+      }
+    };
+    const pending = peekErpDeepLink('expenses');
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekErpDeepLink('expenses'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+  }, [companyEntity, expenses]);
 
   // Form State
   const [transactionMode, setTransactionMode] = useState('OUT'); // 'IN' | 'OUT' | 'PARTY' | 'VENDOR' | 'CONTRA'

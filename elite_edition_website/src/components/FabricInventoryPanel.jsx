@@ -213,16 +213,18 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
   useEffect(() => {
     const applyDeepLink = (dl) => {
-      if (!dl || dl.docType !== 'challan') return;
+      if (!dl || (dl.docType !== 'challan' && dl.moduleKey !== 'fabric')) return;
       setActiveTab('challan');
       setChallanDatePreset('all');
       setChallanDateStart('');
       setChallanDateEnd('');
-      if (dl.docNumber) setChallanSearch(String(dl.docNumber).replace(/^Challan\s*#/i, '').trim());
+      if (dl.docNumber || dl.recordRef) {
+        setChallanSearch(String(dl.docNumber || dl.recordRef).replace(/^Challan\s*#/i, '').trim());
+      }
       if (dl.doc && dl.doc._id) {
         setViewChallanModal(dl.doc);
       }
-      clearBillingDeepLink(dl.docId || dl.docNumber);
+      clearBillingDeepLink(dl.docId || dl.docNumber || dl.recordRef);
     };
     const pending = peekBillingDeepLink();
     if (pending) applyDeepLink(pending);

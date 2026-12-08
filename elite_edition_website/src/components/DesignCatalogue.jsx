@@ -10,6 +10,11 @@ import { COLOR_NAMES, getColorHex, detectDominantColors } from '../utils/colors'
 import imageCompression from 'browser-image-compression';
 import { triggerPushNotification, triggerGlobalDataRefresh } from './NotificationToast';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import {
+  ERP_DEEPLINK_EVENT,
+  peekErpDeepLink,
+  clearErpDeepLink,
+} from '../utils/erpDeepLink';
 import { matchSearchQuery } from '../utils/searchUtils';
 import { triggerEliteAlert, triggerEliteConfirm } from './EliteModalDialog';
 import UnifiedFilterPopover from './common/UnifiedFilterPopover';
@@ -726,6 +731,24 @@ export default function DesignCatalogue({ department: rawDepartment, companyEnti
     }
   }, [initialSubTab]);
   
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.moduleKey !== 'catalogue') return;
+      setActiveSubTab('catalogue');
+      setStatusFilter('All');
+      if (dl.recordRef || dl.docNumber) {
+        setSearch(String(dl.recordRef || dl.docNumber));
+        setPage(1);
+      }
+      clearErpDeepLink(dl.recordId || dl.recordRef);
+    };
+    const pending = peekErpDeepLink('catalogue');
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekErpDeepLink('catalogue'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+  }, []);
+
   // Search & Filters
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');

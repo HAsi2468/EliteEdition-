@@ -69,13 +69,15 @@ const globalSearch = async (req, res) => {
                 $or: [
                   { invoiceNo: regex },
                   { customerName: regex },
+                  { 'customer.businessName': regex },
+                  { 'customer.name': regex },
                   { partyName: regex },
                   { invoiceType: regex }
                 ]
               }
             ]
           })
-            .select('_id invoiceNo customerName partyName grandTotal invoiceDate status')
+            .select('_id invoiceNo companyEntity customer.businessName customer.name customerName partyName grandTotal invoiceDate status')
             .limit(6)
             .lean()
             .catch(() => [])
@@ -128,6 +130,9 @@ const globalSearch = async (req, res) => {
     const results = [
       ...jobCards.map((j) => ({
         id: j._id,
+        type: 'jobcard',
+        recordRef: j.jobNo || '',
+        companyEntity: companyId,
         category: 'Job Cards',
         title: `Job #${j.jobNo || 'N/A'}`,
         subtitle: `${j.clientName || 'Client'} - ${j.fabricName || 'Fabric'} (${j.stage || 'In Progress'})`,
@@ -137,24 +142,33 @@ const globalSearch = async (req, res) => {
       })),
       ...invoices.map((inv) => ({
         id: inv._id,
+        type: 'invoice',
+        recordRef: inv.invoiceNo || '',
+        companyEntity: inv.companyEntity || companyId,
         category: 'Invoices',
         title: `Invoice #${inv.invoiceNo || 'N/A'}`,
-        subtitle: `${inv.customerName || inv.partyName || 'Customer'}`,
+        subtitle: `${inv.customer?.businessName || inv.customer?.name || inv.customerName || inv.partyName || 'Customer'}`,
         meta: inv.grandTotal ? `₹${Number(inv.grandTotal).toLocaleString('en-IN')}` : '',
-        route: `#ee_invoices`,
+        route: `#jobcards_billing`,
         item: inv
       })),
       ...parties.map((p) => ({
         id: p._id,
+        type: 'party',
+        recordRef: p.partyName || p.name || '',
+        companyEntity: companyId,
         category: 'Parties & Vendors',
         title: p.partyName || p.name || 'Party',
         subtitle: `${p.city ? p.city + ' | ' : ''}${p.phone || p.gstNumber || ''}`,
         meta: '',
-        route: `#jobcards_business_connection`,
+        route: `#jobcards_crm`,
         item: p
       })),
       ...stock.map((s) => ({
         id: s._id,
+        type: 'inventory',
+        recordRef: s.sku || s.productName || s.name || '',
+        companyEntity: companyId,
         category: 'Inventory Stock',
         title: s.productName || s.name || s.sku || 'Item',
         subtitle: `${s.fabricType ? s.fabricType + ' | ' : ''}SKU: ${s.sku || 'N/A'}`,

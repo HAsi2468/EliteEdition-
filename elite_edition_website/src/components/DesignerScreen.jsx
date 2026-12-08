@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef, forwardRef, useImperativeHandle } from 'react';
 import { api } from '../services/api';
 import socketManager from '../services/socketManager';
+import {
+  ERP_DEEPLINK_EVENT,
+  peekErpDeepLink,
+  clearErpDeepLink,
+} from '../utils/erpDeepLink';
 import imageCompression from 'browser-image-compression';
 import DateRangePicker, { getDatePresetRange } from './DateRangePicker';
 import {
@@ -570,6 +575,35 @@ const DesignerScreen = forwardRef(function DesignerScreen(
   const [activeModalData, setActiveModalData] = useState(null);
   const designNameEditedRef = useRef(false);
   const socketReloadTimerRef = useRef(null);
+
+  // Consume deep-links ("Open ->" from Sample Tracking chat / URL / search)
+  useEffect(() => {
+    let cancelled = false;
+    const applyDeepLink = async (dl) => {
+      if (!dl || dl.moduleKey !== 'designer_screen' || cancelled) return;
+      setDatePreset('all');
+      if (dl.recordRef) setSearchQuery(String(dl.recordRef));
+      const lookupKey = dl.recordId || dl.docId || dl.recordRef;
+      if (lookupKey) {
+        try {
+          const res = await api.getDesignerTask(lookupKey);
+          const found = res?.data || res;
+          if (!cancelled && found && (found._id || found.taskNo)) {
+            setHistoryTask(found);
+          }
+        } catch (_) {}
+      }
+      clearErpDeepLink(dl.recordId || dl.recordRef);
+    };
+    const pending = peekErpDeepLink('designer_screen');
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekErpDeepLink('designer_screen'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    };
+  }, []);
   // shape: { task, category: 'drow_design' | 'colour_matching' | 'final_design', statusType, currentStatus, newStatus }
 
   const [selectedFiles, setSelectedFiles] = useState([]);

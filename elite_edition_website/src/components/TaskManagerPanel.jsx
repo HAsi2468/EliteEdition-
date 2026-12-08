@@ -8,6 +8,11 @@ import { useFileUpload } from '../hooks/useFileUpload';
 import { triggerEliteAlert, triggerEliteConfirm } from '../services/dialogService';
 import { triggerPushNotification } from './NotificationToast';
 import { openPrintOptionsDialog } from '../utils/printService';
+import {
+  ERP_DEEPLINK_EVENT,
+  peekErpDeepLink,
+  clearErpDeepLink,
+} from '../utils/erpDeepLink';
 import '../styles/taskManager.css';
 import {
   Check,
@@ -307,6 +312,31 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
 
   // Selected Task Detail Drawer State
   const [selectedTask, setSelectedTask] = useState(null);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.moduleKey !== 'tasks') return;
+      if (dl.recordRef || dl.docNumber) setSearchQuery(String(dl.recordRef || dl.docNumber));
+      const targetId = String(dl.recordId || dl.docId || '');
+      const match = (tasks || []).find(
+        (t) =>
+          (targetId && String(t._id || t.id) === targetId) ||
+          (dl.recordRef && (t.taskNo === dl.recordRef || t.title === dl.recordRef))
+      );
+      if (match) {
+        setSelectedTask(match);
+        clearErpDeepLink(dl.recordId || dl.recordRef);
+      } else if (dl.doc && (dl.doc._id || dl.doc.id)) {
+        setSelectedTask(dl.doc);
+        clearErpDeepLink(dl.recordId || dl.recordRef);
+      }
+    };
+    const pending = peekErpDeepLink('tasks');
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekErpDeepLink('tasks'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+  }, [tasks]);
   const [createFormError, setCreateFormError] = useState('');
   const [statusUndoToast, setStatusUndoToast] = useState(null);
   const statusUndoTimerRef = useRef(null);

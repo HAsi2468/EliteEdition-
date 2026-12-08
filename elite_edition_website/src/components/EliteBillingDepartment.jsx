@@ -4081,6 +4081,11 @@ export default function EliteBillingDepartment({
       const targetSubTab = dl.subTab || (dl.docType === 'purchase' ? 'purchase' : (dl.docType === 'challan' || dl.docType === 'delivery_challan') ? 'challans' : 'invoices');
       setActiveTab(targetSubTab);
 
+      if (targetSubTab === 'create') {
+        clearBillingDeepLink(dl.docId || dl.docNumber);
+        return;
+      }
+
       if (targetSubTab === 'challans') {
         // Leave pending deep-link for child CorporateDeliveryChallanPanel / FabricInventoryPanel to open/filter
         return;

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { api, getBaseUrl, setBaseUrl } from './services/api';
 import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from './services/erpDB';
 import { soundEffects } from './services/soundEffects';
+import { dispatchErpDeepLink, resolveModuleRouteTarget, getEntityRoutes } from './utils/erpDeepLink';
 import Login from './components/Login';
 
 // Dynamic code-splitting with auto-retry and chunk recovery
@@ -965,7 +966,7 @@ export default function App() {
     if (!item) return;
 
     if (item.action === 'new_jobcard') {
-      setActiveTab('jobcards');
+      handleNavClick('jobcards_list', 'digital_print');
       setTimeout(() => {
         window.dispatchEvent(new CustomEvent('elite-create-job-card'));
       }, 100);
@@ -973,18 +974,20 @@ export default function App() {
       setIsBulkInwardOpen(true);
     } else if (item.action === 'view_stock') {
       if (activeDepartment === 'digital_print') {
-        setActiveTab('fabric_inventory');
+        handleNavClick('jobcards_fabric', 'digital_print');
       } else {
-        setActiveTab('inventory');
+        handleNavClick('inventory', 'elite_online');
       }
     } else if (item.action === 'new_invoice') {
-      if (activeDepartment === 'digital_print') {
-        setActiveTab('billing');
-      } else {
-        setActiveTab('ee_invoices');
-      }
+      const entityRoute = getEntityRoutes(activeDepartment);
+      dispatchErpDeepLink({
+        moduleKey: 'billing',
+        companyEntity: entityRoute.entity,
+        subTab: 'create',
+      });
+      handleNavClick(entityRoute.billingTab, entityRoute.department);
     } else if (item.action === 'stitching_challan') {
-      setActiveTab('stitching_challan');
+      handleNavClick('jobcards_stitching_challan', 'stitching');
     } else if (item.action === 'refresh_data') {
       fetchData();
       triggerGlobalDataRefresh();
@@ -992,27 +995,72 @@ export default function App() {
         window.showToast('Data refreshed successfully', 'success');
       }
     } else if (item.action === 'nav_approvals') {
-      setActiveTab('admin');
+      handleNavClick('admin');
       setTimeout(() => {
         window.dispatchEvent(new CustomEvent('elite-switch-admin-tab', { detail: { tab: 'approvals' } }));
       }, 100);
     } else if (item.action === 'nav_backup') {
-      setActiveTab('admin');
+      handleNavClick('admin');
       setTimeout(() => {
         window.dispatchEvent(new CustomEvent('elite-switch-admin-tab', { detail: { tab: 'backup' } }));
       }, 100);
     } else if (item.tab) {
-      setActiveTab(item.tab);
+      handleNavClick(item.tab);
     } else if (item.type === 'jobcard') {
-      setActiveTab('jobcards');
+      const jobNo = item.recordRef || item.item?.jobNo || '';
+      dispatchErpDeepLink({
+        moduleKey: 'jobcards',
+        companyEntity: item.companyEntity || 'Elite Digital Prints',
+        docId: item.id || item.item?._id || '',
+        recordId: item.id || item.item?._id || '',
+        recordRef: jobNo,
+        docNumber: jobNo,
+        doc: item.item || null,
+      });
+      handleNavClick('jobcards_list', 'digital_print');
     } else if (item.type === 'invoice') {
-      setActiveTab('ee_invoices');
+      const invNo = item.recordRef || item.item?.invoiceNo || '';
+      const target = resolveModuleRouteTarget({
+        module: 'Billing',
+        companyEntity: item.companyEntity || item.item?.companyEntity || activeDepartment,
+        docType: 'invoice',
+        recordRef: invNo,
+      });
+      dispatchErpDeepLink({
+        ...target,
+        docType: 'invoice',
+        docId: item.id || item.item?._id || '',
+        recordId: item.id || item.item?._id || '',
+        recordRef: invNo,
+        docNumber: invNo,
+        doc: item.item?._id ? item.item : null,
+      });
+      handleNavClick(target.tab, target.department);
     } else if (item.type === 'party') {
-      setActiveTab('jobcards_crm');
+      const partyRef = item.recordRef || item.item?.partyName || item.item?.name || '';
+      dispatchErpDeepLink({
+        moduleKey: 'crm',
+        docId: item.id || '',
+        recordId: item.id || '',
+        recordRef: partyRef,
+      });
+      handleNavClick('jobcards_crm', activeDepartment || 'digital_print');
     } else if (item.type === 'inventory') {
-      setActiveTab('inventory');
+      const skuRef = item.recordRef || item.item?.sku || item.item?.productName || '';
+      dispatchErpDeepLink({
+        moduleKey: 'inventory',
+        docId: item.id || '',
+        recordId: item.id || '',
+        recordRef: skuRef,
+      });
+      handleNavClick('inventory', 'elite_online');
     } else if (item.route) {
-      window.location.hash = item.route;
+      const parsed = resolveActiveRoute(item.route);
+      if (parsed.tab && !parsed.isNotFound) {
+        handleNavClick(parsed.tab, parsed.dept || null);
+      } else {
+        window.location.hash = item.route;
+      }
     }
   };
 
@@ -1488,6 +1536,23 @@ export default function App() {
           if (targetDept && targetDept !== activeDepartment) {
             setActiveDepartment(targetDept);
           }
+        }
+        if (route.query?.id || route.query?.ref) {
+          const dlTarget = resolveModuleRouteTarget({
+            module: route.tab,
+            companyEntity: route.query.company || route.dept || targetDept || '',
+            docType: route.query.type || '',
+            recordRef: route.query.ref || '',
+          });
+          dispatchErpDeepLink({
+            ...dlTarget,
+            docType: route.query.type || dlTarget.subTab || '',
+            docId: route.query.id || '',
+            recordId: route.query.id || '',
+            recordRef: route.query.ref || '',
+            docNumber: route.query.ref || '',
+            subTab: route.query.subtab || dlTarget.subTab || '',
+          });
         }
       }
     };
@@ -5301,7 +5366,7 @@ export default function App() {
         onClose={() => setShowNotificationDrawer(false)}
         chatUnreadCount={chatUnreadCount}
         onSelectTab={(tab) => {
-          setActiveTab(tab);
+          handleNavClick(tab);
           setMobileMenuOpen(false);
         }}
       />
@@ -5751,7 +5816,7 @@ export default function App() {
       {/* Frosted Glass Spotlight Command Palette */}
       <SpotlightCommandPalette
         onNavigate={(tab) => {
-          if (tab) setActiveTab(tab);
+          if (tab) handleNavClick(tab);
         }}
         activeTab={activeTab}
         currentCompany={getCompanyById(activeDepartment)?.name || 'Elite Edition'}
@@ -5783,7 +5848,7 @@ export default function App() {
         isOpen={showSpotlightSearch}
         onClose={() => setShowSpotlightSearch(false)}
         onSelectCompany={(deptId) => handleSwitchDepartment(deptId)}
-        onNavigateTab={(tabId) => setActiveTab(tabId)}
+        onNavigateTab={(tabId) => handleNavClick(tabId)}
         items={items}
         parties={parties}
       />
@@ -5905,7 +5970,7 @@ export default function App() {
         isOpen={showQuickActions}
         onClose={() => setShowQuickActions(false)}
         onNavigateTab={(tab) => {
-          setActiveTab(tab);
+          handleNavClick(tab);
           setMobileMenuOpen(false);
         }}
         onOpenBulkInward={() => setIsBulkInwardOpen(true)}

@@ -23,10 +23,11 @@ import {
 } from '../services/chatDB';
 import { ChatStreamSkeleton } from './common/Skeletons';
 import {
-  dispatchBillingDeepLink,
+  dispatchErpDeepLink,
   resolveBillingRouteTarget,
+  resolveModuleRouteTarget,
   inferEntityFromDocRef,
-} from '../utils/billingDeepLink';
+} from '../utils/erpDeepLink';
 import '../styles/communication.css';
 import {
   MessageSquare,
@@ -6116,19 +6117,14 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
   const handleRecordClick = async (meta, rawData = null) => {
     if (!meta) return;
     const scope = (meta.permissionScope || meta.module || '').toLowerCase();
-    if (scope.includes('jobcard') || scope.includes('job card') || (meta.recordRef && String(meta.recordRef).toUpperCase().startsWith('JC-'))) {
+    const recordId = meta.recordId || rawData?._id || rawData?.id || '';
+    const recordRef = rawData?.docNumber || meta.recordRef || rawData?.docLabel || rawData?.designName || '';
+
+    if (scope.includes('jobcard') || scope.includes('job card') || (recordRef && String(recordRef).toUpperCase().startsWith('JC-'))) {
       handleOpenJobCardPdf(meta, rawData);
       return;
     }
     if (!onNavigateTab) return;
-    if (scope.includes('designerscreen') || scope.includes('designer_screen') || scope.includes('designer screen')) {
-      onNavigateTab('designer_screen');
-      return;
-    }
-    if (scope.includes('catalogue') || scope.includes('design')) {
-      onNavigateTab('catalog');
-      return;
-    }
 
     const isBillingOrPurchase =
       meta.action === 'SIGNED_COPY_UPLOADED' ||
@@ -6139,14 +6135,13 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
     if (isBillingOrPurchase) {
       let docType = rawData?.docType || (scope.includes('purchase') ? 'purchase' : 'invoice');
-      const docId = meta.recordId || rawData?._id || '';
-      let docNumber = rawData?.docNumber || meta.recordRef || rawData?.docLabel || '';
+      let docNumber = recordRef;
       let companyEntity = meta.department || rawData?.companyEntity || inferEntityFromDocRef(docNumber) || '';
       let resolvedDoc = null;
 
-      if (docId) {
+      if (recordId) {
         try {
-          const res = await api.resolveSignedDocument(docType, docId);
+          const res = await api.resolveSignedDocument(docType, recordId);
           if (res?.success && res?.doc) {
             resolvedDoc = res.doc;
             docType = res.docType || docType;
@@ -6159,25 +6154,37 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       }
 
       const target = resolveBillingRouteTarget({ companyEntity, docType, docNumber });
-      dispatchBillingDeepLink({
-        companyEntity: target.companyEntity,
-        department: target.department,
-        subTab: target.subTab,
+      dispatchErpDeepLink({
+        ...target,
         docType,
-        docId,
+        docId: recordId,
+        recordId,
         docNumber,
+        recordRef: docNumber,
         doc: resolvedDoc,
       });
       onNavigateTab(target.tab, target.department);
       return;
     }
 
-    if (scope.includes('complain') || scope.includes('complaint')) onNavigateTab('ee_complaints');
-    else if (scope.includes('fabric')) onNavigateTab('jobcards_fabric');
-    else if (scope.includes('inventory')) onNavigateTab('inventory');
-    else if (scope.includes('stitching')) onNavigateTab('jobcards_stitching_challan');
-    else if (scope.includes('expense')) onNavigateTab('jobcards_expense');
-    else onNavigateTab('jobcards');
+    const companyEntity = meta.department || rawData?.companyEntity || inferEntityFromDocRef(recordRef) || '';
+    const target = resolveModuleRouteTarget({
+      module: meta.module,
+      permissionScope: meta.permissionScope,
+      action: meta.action,
+      companyEntity,
+      recordRef,
+    });
+
+    dispatchErpDeepLink({
+      ...target,
+      docId: recordId,
+      recordId,
+      recordRef,
+      docNumber: recordRef,
+      doc: rawData && rawData._id ? rawData : null,
+    });
+    onNavigateTab(target.tab, target.department);
   };
 
   const renderTextSegmentWithUrls = (str, keyPrefix) => {

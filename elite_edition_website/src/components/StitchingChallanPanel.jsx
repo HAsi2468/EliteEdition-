@@ -9,6 +9,11 @@ import { openPrintOptionsDialog } from '../utils/printService';
 import DateRangePicker, { getDatePresetRange } from './DateRangePicker';
 import QuickActionMenu from './common/QuickActionMenu';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
+import {
+  ERP_DEEPLINK_EVENT,
+  peekErpDeepLink,
+  clearErpDeepLink,
+} from '../utils/erpDeepLink';
 
 const R2_PUBLIC_BASE = 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev';
 
@@ -84,6 +89,20 @@ export default function StitchingChallanPanel({ onNavigateToBilling }) {
   const [customDateStart, setCustomDateStart] = useState('');
   const [customDateEnd, setCustomDateEnd] = useState('');
   const [selectedChallanIds, setSelectedChallanIds] = useState([]);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || dl.moduleKey !== 'stitching_challan') return;
+      setDatePreset('all');
+      if (dl.recordRef || dl.docNumber) setSearch(String(dl.recordRef || dl.docNumber));
+      clearErpDeepLink(dl.recordId || dl.recordRef);
+    };
+    const pending = peekErpDeepLink('stitching_challan');
+    if (pending) applyDeepLink(pending);
+    const onDeepLink = (e) => applyDeepLink(e?.detail || peekErpDeepLink('stitching_challan'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDeepLink);
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
