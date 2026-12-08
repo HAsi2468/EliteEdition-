@@ -1306,11 +1306,24 @@ const setupSockets = (io) => {
           return;
         }
 
+        const previousMemberIds = Array.isArray(room.members) ? room.members.map((m) => String(m?._id || m)) : [];
         if (name !== undefined && typeof name === 'string' && name.trim()) room.name = name.trim().slice(0, 100);
         if (isArchived !== undefined && !room.isSystemGroup) room.isArchived = Boolean(isArchived);
         if (members !== undefined && Array.isArray(members)) room.members = members;
         await room.save();
         invalidateGroupsCache();
+
+        if (members !== undefined && Array.isArray(members)) {
+          try {
+            const { welcomeNewlyAddedMembers } = require('../services/botGroupManuals.service');
+            welcomeNewlyAddedMembers({
+              room,
+              previousMemberIds,
+              nextMemberIds: room.members,
+              io,
+            }).catch(() => {});
+          } catch (_) {}
+        }
         
         const populatedRoom = await ChatRoom.findById(roomId).populate('members', 'name email');
         

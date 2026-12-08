@@ -1708,9 +1708,20 @@ const updateGroupMembers = async (req, res) => {
       return res.status(400).json({ success: false, message: 'memberIds must be an array of valid user IDs' });
     }
 
+    const previousMemberIds = Array.isArray(room.members) ? room.members.map((m) => String(m?._id || m)) : [];
     room.members = memberIds.map((id) => new mongoose.Types.ObjectId(id));
     await room.save();
     invalidateGroupsCache();
+
+    try {
+      const { welcomeNewlyAddedMembers } = require('../services/botGroupManuals.service');
+      welcomeNewlyAddedMembers({
+        room,
+        previousMemberIds,
+        nextMemberIds: room.members,
+        io: req.app?.get('io') || global.io,
+      }).catch(() => {});
+    } catch (_) {}
 
     const populatedRoom = await ChatRoom.findById(groupId).populate('members', 'name email role permissions department');
     res.json({ success: true, data: populatedRoom.members });

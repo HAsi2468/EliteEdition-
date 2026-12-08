@@ -4,6 +4,7 @@ const { ChatRoom, ChatMessage, PrintConfig, DesignerTask, user: User } = db;
 const { dispatchChatMessage } = require('../controllers/chatController');
 const { getRedisClient } = require('../db/redisClient');
 const { isTaskApproved, syncApprovedTaskToCatalog } = require('./designerCatalogSync.service');
+const { isManualOrHelpDocument, isHelpOrManualCommand, handleManualOrHelpCommand } = require('./botGroupManuals.service');
 const logger = require('../config/logger');
 
 const SAMPLE_TRACKING_GROUP_NAME = 'Sample Tracking';
@@ -882,18 +883,13 @@ async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
   const captionIsFilename = isFilenameOnlyCaption(rawText, attachment?.fileName || '');
   const usableText = captionIsFilename ? '' : rawText;
 
-  // 1. Help command
-  if (/^(?:\/?help|\?)$/i.test(usableText)) {
-    await postToSampleTrackingGroup({
-      content: [
-        `📘 **Sample Tracking Bot — Quick Commands**`,
-        `1️⃣ **Upload New Sample:** Drop photo with caption like \`DEV JAY French Crepe Yamunaji\` or \`SM-51 | Des: DEV | CM: JAY | Fabric: Armani | Party: Elite\` (Party & SM# optional). Or drop photo alone & reply with details.`,
-        `2️⃣ **Update Status:** Reply to any task card with photo or type \`drow done\`, \`cm\`, \`hold <reason>\`, \`continue\`, \`reject\`, or \`approved\` (auto-pushes directly to **Design Catalogue**).`,
-        `3️⃣ **Follow-Up Check:** Type \`pending\` or \`followup\` anytime (automatic follow-ups run Mon–Sat every 3 hours from 9 AM to 9 PM IST).`,
-      ].join('\n'),
-      replyTo: message._id,
-      io,
-    });
+  if (attachmentUrl && isManualOrHelpDocument({ attachment, content: rawText })) {
+    return;
+  }
+
+  // 1. Help / Manual command (replies with Quick Guide + User Manual PDF)
+  if (!attachmentUrl && isHelpOrManualCommand(usableText)) {
+    await handleManualOrHelpCommand({ room, message, io });
     return;
   }
 
@@ -1146,7 +1142,9 @@ async function recoverMissedSampleMessages({ lookbackHours = 24, minAgeMs = 9000
       .lean();
 
     const repliedSet = new Set(replies.map((r) => String(r.replyTo)));
-    const missed = candidates.filter((m) => !repliedSet.has(String(m._id))).slice(0, maxPerRun);
+    const missed = candidates
+      .filter((m) => !repliedSet.has(String(m._id)) && !isManualOrHelpDocument({ attachment: m.attachment, content: m.content }))
+      .slice(0, maxPerRun);
 
     for (const msg of missed) {
       logger.info(`[SampleTrackingBot] Recovering missed sample message msg=${msg._id} (seq=${msg.roomSeq})`);

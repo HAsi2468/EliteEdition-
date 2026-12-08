@@ -12,6 +12,7 @@ const PrintConfig = require('../db/models/printConfig.model');
 const { ChatRoom, ChatMessage, user: User } = require('../db/models');
 const { dispatchChatMessage } = require('../controllers/chatController');
 const { getRedisClient } = require('../db/redisClient');
+const { isManualOrHelpDocument, isHelpOrManualCommand, handleManualOrHelpCommand } = require('./botGroupManuals.service');
 const logger = require('../config/logger');
 
 // Prevent libvips / sharp from retaining hundreds of MB across batched uploads on 4 GB instances
@@ -1191,6 +1192,19 @@ async function processGroupImageMessage({ room, message, user, io }) {
 
     const attachment = message.attachment;
     const attachmentUrl = attachment?.fileUrl || attachment?.url;
+
+    if (attachmentUrl && isManualOrHelpDocument({ attachment, content: message.content })) {
+      return;
+    }
+
+    if (!attachmentUrl && isHelpOrManualCommand(message.content)) {
+      const msgKey = message._id ? String(message._id) : '';
+      if (msgKey && (await hasExistingBotReply(room._id, message._id))) return;
+      if (msgKey && !(await acquireMessageOcrLock(msgKey))) return;
+      await handleManualOrHelpCommand({ room, message, io });
+      return;
+    }
+
     if (!attachment || !attachmentUrl) return;
 
     const fileType = String(attachment.fileType || '').toLowerCase();
@@ -1292,7 +1306,9 @@ async function recoverMissedGroupImages({ lookbackHours = 24, minAgeMs = 150000,
         .lean();
 
       const repliedSet = new Set(replies.map((r) => String(r.replyTo)));
-      const missed = candidates.filter((m) => !repliedSet.has(String(m._id))).slice(0, maxPerRun - totalQueued);
+      const missed = candidates
+        .filter((m) => !repliedSet.has(String(m._id)) && !isManualOrHelpDocument({ attachment: m.attachment, content: m.content }))
+        .slice(0, maxPerRun - totalQueued);
 
       for (const msg of missed) {
         totalQueued++;

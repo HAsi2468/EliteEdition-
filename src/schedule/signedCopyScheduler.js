@@ -9,6 +9,7 @@ const {
   recoverMissedGroupImages,
   postNightlyPendingSignedCopySummary
 } = require('../services/signedCopyBot.service');
+const { ensureAllBotGroupManuals } = require('../services/botGroupManuals.service');
 
 function startSignedCopyScheduler() {
   // Ensure "Signatured Copy" and "Purchase Bill copy" groups exist on server startup (only owner added initially)
@@ -20,6 +21,13 @@ function startSignedCopyScheduler() {
       console.warn('[SignedCopyScheduler] Purchase Bill copy init warning:', err.message);
     });
   }, 5000);
+
+  // Ensure all bot groups have their User Manual PDFs pinned & descriptions set
+  setTimeout(() => {
+    ensureAllBotGroupManuals().catch((err) => {
+      console.warn('[SignedCopyScheduler] Bot group manuals init warning:', err.message);
+    });
+  }, 9500);
 
   // Recover any orphaned/missed group images on startup & every 2 minutes
   setTimeout(() => {
