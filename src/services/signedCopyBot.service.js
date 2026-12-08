@@ -27,8 +27,12 @@ try {
 
 const execFileAsync = promisify(execFile);
 
-const SIGNATURED_COPY_GROUP_NAME = 'Signatured Copy';
-const PURCHASE_BILL_GROUP_NAME = 'Purchase Bill copy';
+const SIGNATURED_COPY_GROUP_NAME = 'EDP | Signature';
+const PURCHASE_BILL_GROUP_NAME = 'EDP | Purchase Bill copy';
+const LEGACY_GROUP_NAMES = {
+  [SIGNATURED_COPY_GROUP_NAME]: ['Signatured Copy'],
+  [PURCHASE_BILL_GROUP_NAME]: ['Purchase Bill copy'],
+};
 const DEFAULT_OWNER_EMAIL = 'harshitsidapara2468@gmail.com';
 const DEFAULT_OWNER_ID = '6a3117fd0c36d0a94603e8fe';
 
@@ -36,6 +40,23 @@ const MAX_PAGES_PURCHASE = 6;
 const MAX_PAGES_SALES = 6;
 
 const BOT_NAMES = new Set(['Signatured Copy Bot', 'Purchase Bill Bot']);
+const EDP_COMPANY_REGEX = /^(?:elite\s*digital\s*prints?|edp|digital_print)$/i;
+const EDP_MONGO_COMPANY_FILTER = {
+  companyEntity: { $in: ['Elite Digital Print', 'Elite Digital Prints', 'EDP', /^elite\s*digital\s*prints?$/i] }
+};
+
+function isEdpEntityName(raw) {
+  const s = String(raw || '').trim();
+  return Boolean(s && EDP_COMPANY_REGEX.test(s));
+}
+
+function isEdpDocument(docType, doc) {
+  if (!doc) return false;
+  if (docType === 'delivery_challan') return isEdpEntityName(doc.companyEntity);
+  if (docType === 'job_challan') return isEdpEntityName(doc.companyName || doc.companyEntity);
+  if (docType === 'challan') return !doc.companyEntity || isEdpEntityName(doc.companyEntity);
+  return isEdpEntityName(doc.companyEntity);
+}
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const OCR_QUEUE_CONCURRENCY = 1;
 const OCR_MSG_LOCK_TTL_SEC = 180;
@@ -113,6 +134,19 @@ async function ensureGroupByName(groupName) {
     type: 'group',
     isArchived: { $ne: true }
   });
+
+  if (!room && LEGACY_GROUP_NAMES[groupName]?.length) {
+    room = await ChatRoom.findOne({
+      name: { $in: LEGACY_GROUP_NAMES[groupName] },
+      type: 'group',
+      isArchived: { $ne: true }
+    });
+    if (room) {
+      room.name = groupName;
+      await room.save();
+      logger.info(`[SignedCopyBot] Renamed legacy group to "${groupName}" (${room._id})`);
+    }
+  }
 
   if (!room) {
     const owner = await resolveOwnerUser();
@@ -879,8 +913,11 @@ async function findMatchingDocument(meta) {
       ourChallanNo: new RegExp(escChal, 'i')
     }).sort({ created_at: -1 }).limit(5);
 
-    if (candidates.length === 1) {
-      const picked = candidates[0];
+    const edpCandidates = candidates.filter((c) => isEdpEntityName(c.companyEntity));
+    const pool = edpCandidates.length > 0 ? edpCandidates : candidates;
+
+    if (pool.length === 1) {
+      const picked = pool[0];
       const crossCheckNote = buildCrossCheckNote({
         ocrText: meta.ocrText,
         dates: ocrDates,
@@ -891,14 +928,14 @@ async function findMatchingDocument(meta) {
       });
       return { docType: 'invoice', doc: picked, matchedBy: `Challan (${meta.challanNo})`, crossCheckNote };
     }
-    if (candidates.length > 1) {
+    if (pool.length > 1) {
       const byDate = meta.dateIso
-        ? candidates.find((c) => c.invoiceDate && new Date(c.invoiceDate).toISOString().split('T')[0] === meta.dateIso)
+        ? pool.find((c) => c.invoiceDate && new Date(c.invoiceDate).toISOString().split('T')[0] === meta.dateIso)
         : null;
       const byAmt = meta.amount
-        ? candidates.find((c) => Math.abs(Number(c.grandTotal || 0) - meta.amount) <= 15)
+        ? pool.find((c) => Math.abs(Number(c.grandTotal || 0) - meta.amount) <= 15)
         : null;
-      const picked = byDate || byAmt || candidates[0];
+      const picked = byDate || byAmt || pool[0];
       const crossCheckNote = buildCrossCheckNote({
         ocrText: meta.ocrText,
         dates: ocrDates,
@@ -1228,10 +1265,13 @@ async function findMatchingPurchase({ ocrText, captionText = '' }) {
 
     if (!cand.signedCopy?.images?.length) score += 2;
 
-    if (score >= 120 && (billMatched || (vendorMatched && signals.length >= 3)) && score > bestScore) {
-      bestScore = score;
-      bestDoc = cand;
-      bestSignals = signals;
+    if (cand && score >= 120 && (billMatched || (vendorMatched && signals.length >= 3))) {
+      const edpBonus = isEdpEntityName(cand.companyEntity) ? 50 : 0;
+      if (score + edpBonus > bestScore) {
+        bestScore = score + edpBonus;
+        bestDoc = cand;
+        bestSignals = signals;
+      }
     }
   }
 
@@ -1491,7 +1531,7 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
         ? (purCheck.doc.billNo ? `Bill #${purCheck.doc.billNo} (${purCheck.doc.purchaseNo})` : purCheck.doc.purchaseNo)
         : meta.purchaseNo;
       await postToSignaturedCopyGroup({
-        content: `↪️ **Wrong Group Detected!**\nThis document (**${pLabel}**) is a **Vendor Purchase Bill**, not an Outward Sales Invoice/Challan.\nPlease upload it inside the **Purchase Bill copy** group.`,
+        content: `↪️ **Wrong Group Detected!**\nThis document (**${pLabel}**) is a **Vendor Purchase Bill**, not an EDP Signed Invoice.\nPlease upload EDP bills inside the **${PURCHASE_BILL_GROUP_NAME}** group.`,
         replyTo: message._id,
         io
       });
@@ -1499,7 +1539,7 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
     }
 
     await postToSignaturedCopyGroup({
-      content: `⚠️ Could not read Invoice / Challan Number from ${isPdf ? 'PDF' : 'image'} (${attachment.fileName || 'file'}).\nSignature check: ${sigCheck.isSigned ? '✅ ' + sigCheck.reason : '❌ ' + sigCheck.reason}.\nTip: Type the Invoice/Challan No. (e.g. \`EDP/26-27/123\` or \`SO-1001\`) in the caption or retake a clear flat photo.`,
+      content: `⚠️ Could not read EDP Invoice Number from ${isPdf ? 'PDF' : 'image'} (${attachment.fileName || 'file'}).\nSignature check: ${sigCheck.isSigned ? '✅ ' + sigCheck.reason : '❌ ' + sigCheck.reason}.\nTip: Type the EDP Invoice No. (e.g. \`EDP/26-27/123\`) in the caption or retake a clear flat photo.`,
       replyTo: message._id,
       io
     });
@@ -1510,7 +1550,7 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
   if (docType === 'purchase' && doc) {
     const pLabel = doc.billNo ? `Bill #${doc.billNo} (${doc.purchaseNo})` : doc.purchaseNo;
     await postToSignaturedCopyGroup({
-      content: `↪️ **Wrong Group Detected!**\n**${pLabel}** is a **Vendor Purchase Bill**.\nPlease upload vendor purchase bills in the **Purchase Bill copy** group instead.`,
+      content: `↪️ **Wrong Group Detected!**\n**${pLabel}** is a **Vendor Purchase Bill**.\nPlease upload vendor purchase bills in the **${PURCHASE_BILL_GROUP_NAME}** group instead.`,
       replyTo: message._id,
       io
     });
@@ -1522,7 +1562,7 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
     if (purCheck?.doc) {
       const pLabel = purCheck.doc.billNo ? `Bill #${purCheck.doc.billNo} (${purCheck.doc.purchaseNo})` : purCheck.doc.purchaseNo;
       await postToSignaturedCopyGroup({
-        content: `↪️ **Wrong Group Detected!**\nMatched Vendor Purchase Bill **${pLabel}** (${purCheck.doc.vendorName || 'Vendor'}).\nPlease upload vendor purchase bills in the **Purchase Bill copy** group instead.`,
+        content: `↪️ **Wrong Group Detected!**\nMatched Vendor Purchase Bill **${pLabel}** (${purCheck.doc.vendorName || 'Vendor'}).\nPlease upload vendor purchase bills in the **${PURCHASE_BILL_GROUP_NAME}** group instead.`,
         replyTo: message._id,
         io
       });
@@ -1532,6 +1572,20 @@ async function handleSignaturedCopyGroupMessage({ message, attachmentUrl, isPdf,
     const label = meta.invoiceNo || meta.deliveryChallanNo || meta.jobChallanNo || meta.challanNo || `#${meta.numericChallanNo}`;
     await postToSignaturedCopyGroup({
       content: `⚠️ Document **${label}** was not found in ERP (${meta.dateIso ? `Date: ${meta.dateIso}` : 'check number'}).\nDetected: ${sigCheck.reason}.`,
+      replyTo: message._id,
+      io
+    });
+    return;
+  }
+
+  // Enforce EDP-only policy in "EDP | Signature"
+  if (!isEdpDocument(docType, doc) || docType !== 'invoice') {
+    const { docLabel, compLabel } = getDocDisplayFields(docType, doc);
+    const reasonLine = !isEdpDocument(docType, doc)
+      ? `**${docLabel}** belongs to **${compLabel}**, not **Elite Digital Prints (EDP)**.`
+      : `**${docLabel}** is a \`${docType.replace('_', ' ')}\`, not an **EDP Sales Invoice**.`;
+    await postToSignaturedCopyGroup({
+      content: `⛔ **Not Accepted in ${SIGNATURED_COPY_GROUP_NAME}!**\n${reasonLine}\nThis group **ONLY accepts Elite Digital Prints (EDP) signed invoices**.`,
       replyTo: message._id,
       io
     });
@@ -1616,7 +1670,7 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
       if (salesMatch?.doc && salesMatch.docType !== 'purchase') {
         const { docLabel, partyName } = getDocDisplayFields(salesMatch.docType, salesMatch.doc);
         await postToPurchaseBillGroup({
-          content: `↪️ **Wrong Group Detected!**\nThis document (**${docLabel}** · ${partyName}) is an **Outward Sales Invoice / Challan**, not a Vendor Purchase Bill.\nPlease upload it inside the **Signatured Copy** group.`,
+          content: `↪️ **Wrong Group Detected!**\nThis document (**${docLabel}** · ${partyName}) is an **Outward Sales Invoice / Challan**, not a Vendor Purchase Bill.\nPlease upload EDP invoices inside the **${SIGNATURED_COPY_GROUP_NAME}** group.`,
           replyTo: message._id,
           io
         });
@@ -1625,6 +1679,16 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
     }
 
     const sum = result.extractedSummary || {};
+    const buyerEntities = sum.buyerEntities || [];
+    if (buyerEntities.length > 0 && !buyerEntities.some(isEdpEntityName)) {
+      await postToPurchaseBillGroup({
+        content: `⛔ **Not Accepted in ${PURCHASE_BILL_GROUP_NAME}!**\nDetected Buyer **${buyerEntities[0]}** on this bill.\nThis group **ONLY accepts Elite Digital Prints (EDP) purchase bills**.`,
+        replyTo: message._id,
+        io
+      });
+      return;
+    }
+
     const primaryVendorGstin = sum.vendorGstins?.[0] || '';
     let vendorNameHint = '';
     if (primaryVendorGstin) {
@@ -1691,6 +1755,14 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
 
   const pur = result.doc;
   const { docLabel, compLabel, partyName } = getDocDisplayFields('purchase', pur);
+  if (!isEdpEntityName(pur.companyEntity)) {
+    await postToPurchaseBillGroup({
+      content: `⛔ **Not Accepted in ${PURCHASE_BILL_GROUP_NAME}!**\nPurchase **${docLabel}** belongs to **${compLabel}**, not **Elite Digital Prints (EDP)**.\nThis group **ONLY accepts Elite Digital Prints (EDP) purchase bills**.`,
+      replyTo: message._id,
+      io
+    });
+    return;
+  }
   const { dates, amounts } = result.extractedSummary || extractDatesAndAmounts(`${ocrText || ''}\n${captionText}`);
   const crossCheckNote = buildCrossCheckNote({
     ocrText: `${ocrText || ''}\n${captionText}`,
@@ -1727,6 +1799,7 @@ async function handlePurchaseBillGroupMessage({ message, attachmentUrl, isPdf, i
  */
 async function tryAutoAttachPendingPurchaseUpload(purchase, io = null) {
   if (!purchase || !purchase._id || purchase.signedCopy?.status === 'APPROVED') return 0;
+  if (!isEdpEntityName(purchase.companyEntity)) return 0;
 
   const gstin = String(purchase.vendor?.gstin || '').trim().toUpperCase();
   const billNo = String(purchase.billNo || '').trim().toUpperCase();
@@ -1925,6 +1998,14 @@ async function handleGroupTextCommand({ room, message, user, io }) {
 
     const { docType, doc } = found;
     const { docLabel, compLabel, partyName } = getDocDisplayFields(docType, doc);
+    if (!isEdpDocument(docType, doc) || (!isPurchaseGroup && docType !== 'invoice') || (isPurchaseGroup && docType !== 'purchase')) {
+      await postReplyFn({
+        content: `⛔ **${docLabel}** (${compLabel}) is not handled in **${isPurchaseGroup ? PURCHASE_BILL_GROUP_NAME : SIGNATURED_COPY_GROUP_NAME}** — this group only tracks **Elite Digital Prints (EDP)** ${isPurchaseGroup ? 'purchase bills' : 'signed invoices'}.`,
+        replyTo: message._id,
+        io
+      });
+      return true;
+    }
     const sc = doc.signedCopy || {};
     const status = sc.status || (sc.images?.length > 0 ? 'PENDING' : 'NONE');
     const imgCount = Array.isArray(sc.images) ? sc.images.length : 0;
@@ -2035,6 +2116,14 @@ async function handleGroupTextCommand({ room, message, user, io }) {
   }
 
   const { docLabel, compLabel, partyName } = getDocDisplayFields(targetDocType, targetDoc);
+  if (!isEdpDocument(targetDocType, targetDoc)) {
+    await postReplyFn({
+      content: `⛔ **${docLabel}** (${compLabel}) does not belong to **Elite Digital Prints (EDP)** and cannot be modified from **${isPurchaseGroup ? PURCHASE_BILL_GROUP_NAME : SIGNATURED_COPY_GROUP_NAME}**.`,
+      replyTo: message._id,
+      io
+    });
+    return true;
+  }
   if (isApprove) {
     targetDoc.signedCopy.status = 'APPROVED';
     targetDoc.signedCopy.approvedAt = new Date();
@@ -2259,6 +2348,7 @@ async function recoverMissedGroupImages({ lookbackHours = 24, minAgeMs = 150000,
  */
 async function notifySignedCopyRejection({ docType, invoiceNo, docNo, companyEntity, partyName, rejectionReason, adminName, io }) {
   try {
+    if (companyEntity && !isEdpEntityName(companyEntity)) return;
     const numberLabel = invoiceNo || docNo || 'Unknown';
     const compLabel = companyEntity || 'ERP';
     const partyPart = partyName ? ` (${partyName})` : '';
@@ -2320,46 +2410,27 @@ async function postSalesPendingSummary(io = null) {
 
     const [
       pendingInv, rejectedInv, missingInv,
-      pendingDc, rejectedDc, missingDc,
       findUser
     ] = await Promise.all([
-      BillingInvoice.find({ 'signedCopy.status': 'PENDING' })
+      BillingInvoice.find({ ...EDP_MONGO_COMPANY_FILTER, 'signedCopy.status': 'PENDING' })
         .select('invoiceNo companyEntity customer.businessName customer.name invoiceDate createdBy signedCopy.uploadedByName')
         .sort({ invoiceDate: -1 }).limit(50).lean(),
-      BillingInvoice.find({ 'signedCopy.status': 'REJECTED' })
+      BillingInvoice.find({ ...EDP_MONGO_COMPANY_FILTER, 'signedCopy.status': 'REJECTED' })
         .select('invoiceNo companyEntity customer.businessName customer.name invoiceDate createdBy signedCopy.rejectionReason')
         .sort({ updated_at: -1 }).limit(30).lean(),
-      BillingInvoice.find(missingFilter('invoiceDate'))
+      BillingInvoice.find({ ...EDP_MONGO_COMPANY_FILTER, ...missingFilter('invoiceDate') })
         .select('invoiceNo companyEntity customer.businessName customer.name invoiceDate createdBy')
         .sort({ invoiceDate: -1 }).limit(60).lean(),
-      DeliveryChallan.find({ 'signedCopy.status': 'PENDING' })
-        .select('challanNo companyEntity customer.businessName customer.name challanDate createdBy signedCopy.uploadedByName')
-        .sort({ challanDate: -1 }).limit(30).lean(),
-      DeliveryChallan.find({ 'signedCopy.status': 'REJECTED' })
-        .select('challanNo companyEntity customer.businessName customer.name challanDate createdBy signedCopy.rejectionReason')
-        .sort({ updatedAt: -1 }).limit(20).lean(),
-      DeliveryChallan.find(missingFilter('challanDate'))
-        .select('challanNo companyEntity customer.businessName customer.name challanDate createdBy')
-        .sort({ challanDate: -1 }).limit(40).lean(),
       resolveUserDirectoryByName()
     ]);
 
-    const pendingAll = [
-      ...pendingInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'ERP', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || d.signedCopy?.uploadedByName || '', dt: d.invoiceDate })),
-      ...pendingDc.map((d) => ({ no: d.challanNo, company: d.companyEntity || 'Sobise', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || d.signedCopy?.uploadedByName || '', dt: d.challanDate }))
-    ];
-    const rejectedAll = [
-      ...rejectedInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'ERP', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', reason: d.signedCopy?.rejectionReason || '', dt: d.invoiceDate })),
-      ...rejectedDc.map((d) => ({ no: d.challanNo, company: d.companyEntity || 'Sobise', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', reason: d.signedCopy?.rejectionReason || '', dt: d.challanDate }))
-    ];
-    const missingAll = [
-      ...missingInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'ERP', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', dt: d.invoiceDate })),
-      ...missingDc.map((d) => ({ no: d.challanNo, company: d.companyEntity || 'Sobise', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', dt: d.challanDate }))
-    ];
+    const pendingAll = pendingInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'Elite Digital Prints', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || d.signedCopy?.uploadedByName || '', dt: d.invoiceDate }));
+    const rejectedAll = rejectedInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'Elite Digital Prints', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', reason: d.signedCopy?.rejectionReason || '', dt: d.invoiceDate }));
+    const missingAll = missingInv.map((d) => ({ no: d.invoiceNo, company: d.companyEntity || 'Elite Digital Prints', party: d.customer?.businessName || d.customer?.name || '', owner: d.createdBy || '', dt: d.invoiceDate }));
 
     if (pendingAll.length === 0 && rejectedAll.length === 0 && missingAll.length === 0) {
       await postToSignaturedCopyGroup({
-        content: `📋 **Signed Copy Summary**\n✅ All recent Invoices & Delivery Challans have approved signed copies! Zero pending items.`,
+        content: `📋 **${SIGNATURED_COPY_GROUP_NAME} Summary**\n✅ All recent EDP Sales Invoices have approved signed copies! Zero pending items.`,
         io
       });
       return;
@@ -2377,7 +2448,7 @@ async function postSalesPendingSummary(io = null) {
       return ` → ${rawOwner}`;
     };
 
-    const lines = ['📋 **Signed Copy Pending Report (Sales & Challans)**'];
+    const lines = [`📋 **${SIGNATURED_COPY_GROUP_NAME} — Pending Report (EDP Invoices)**`];
 
     if (pendingAll.length > 0) {
       lines.push(`\n⏳ **Waiting Admin Approval (${pendingAll.length}):**`);
@@ -2422,16 +2493,17 @@ async function postSalesPendingSummary(io = null) {
  */
 async function postPurchasePendingSummary(io = null) {
   try {
-    const pendingPur = await BillingPurchase.find({ 'signedCopy.status': 'PENDING' })
+    const pendingPur = await BillingPurchase.find({ ...EDP_MONGO_COMPANY_FILTER, 'signedCopy.status': 'PENDING' })
       .select('purchaseNo billNo companyEntity vendorName date billDate grandTotal totalAmount')
       .sort({ date: -1 }).limit(50).lean();
 
-    const rejectedPur = await BillingPurchase.find({ 'signedCopy.status': 'REJECTED' })
+    const rejectedPur = await BillingPurchase.find({ ...EDP_MONGO_COMPANY_FILTER, 'signedCopy.status': 'REJECTED' })
       .select('purchaseNo billNo companyEntity vendorName signedCopy.rejectionReason date')
       .sort({ updatedAt: -1 }).limit(30).lean();
 
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const missingPur = await BillingPurchase.find({
+      ...EDP_MONGO_COMPANY_FILTER,
       date: { $gte: thirtyDaysAgo },
       $or: [
         { 'signedCopy.status': { $in: ['NONE', null, ''] } },
@@ -2444,13 +2516,13 @@ async function postPurchasePendingSummary(io = null) {
 
     if (pendingPur.length === 0 && rejectedPur.length === 0 && missingPur.length === 0) {
       await postToPurchaseBillGroup({
-        content: `📋 **Purchase Bill Summary**\n✅ All recent purchase bills have approved soft copies! Zero pending items.`,
+        content: `📋 **${PURCHASE_BILL_GROUP_NAME} Summary**\n✅ All recent EDP purchase bills have approved soft copies! Zero pending items.`,
         io
       });
       return;
     }
 
-    const pLines = ['📋 **Purchase Bill Copy Pending Report**'];
+    const pLines = [`📋 **${PURCHASE_BILL_GROUP_NAME} — Pending Report (EDP Bills)**`];
     if (pendingPur.length > 0) {
       pLines.push(`\n⏳ **Waiting Admin Approval (${pendingPur.length}):**`);
       pLines.push(pendingPur.slice(0, 25).map((p) => {
@@ -2486,6 +2558,8 @@ async function postNightlyPendingSignedCopySummary(io = null) {
 module.exports = {
   SIGNATURED_COPY_GROUP_NAME,
   PURCHASE_BILL_GROUP_NAME,
+  isEdpEntityName,
+  isEdpDocument,
   ensureSignaturedCopyGroup,
   ensurePurchaseBillGroup,
   postToSignaturedCopyGroup,
