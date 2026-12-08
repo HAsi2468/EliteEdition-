@@ -7,6 +7,7 @@
 const cron = require('node-cron');
 const {
   ensureSampleTrackingGroup,
+  recoverMissedSampleMessages,
   postSampleTrackingFollowups,
 } = require('../services/sampleTrackingBot.service');
 
@@ -16,6 +17,21 @@ function startSampleTrackingScheduler() {
       console.warn('[SampleTrackingScheduler] Group init warning:', err.message);
     });
   }, 6000);
+
+  // Recover any orphaned sample photos after crash/deploy & check every 2 minutes
+  setTimeout(() => {
+    recoverMissedSampleMessages().catch(() => {});
+  }, 10000);
+
+  cron.schedule(
+    '*/2 * * * *',
+    async () => {
+      await recoverMissedSampleMessages();
+    },
+    {
+      timezone: 'Asia/Kolkata',
+    }
+  );
 
   // Monday-Saturday (1-6), every 3 hours from 9:00 AM to 9:00 PM IST
   cron.schedule(

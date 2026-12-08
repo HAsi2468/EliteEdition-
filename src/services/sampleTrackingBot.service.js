@@ -11,8 +11,39 @@ const SAMPLE_TRACKING_BOT_NAME = 'Sample Tracking Bot';
 const DEFAULT_OWNER_EMAIL = 'harshitsidapara2468@gmail.com';
 const DEFAULT_OWNER_ID = '6a3117fd0c36d0a94603e8fe';
 const LOCK_TTL_SEC = 180;
+const SAMPLE_QUEUE_CONCURRENCY = 1;
 
 const _inFlightMessageIds = new Set();
+const _sampleTaskQueue = [];
+let _activeSampleWorkers = 0;
+
+function drainSampleQueue() {
+  while (_activeSampleWorkers < SAMPLE_QUEUE_CONCURRENCY && _sampleTaskQueue.length > 0) {
+    const task = _sampleTaskQueue.shift();
+    _activeSampleWorkers++;
+    Promise.resolve()
+      .then(() => task())
+      .catch((err) => logger.error('[SampleTrackingBot] Queue task error:', err))
+      .finally(() => {
+        _activeSampleWorkers = Math.max(0, _activeSampleWorkers - 1);
+        setImmediate(drainSampleQueue);
+      });
+  }
+}
+
+async function hasExistingSampleBotReply(roomId, messageId) {
+  if (!roomId || !messageId) return false;
+  try {
+    const existing = await ChatMessage.exists({
+      roomId,
+      replyTo: messageId,
+      senderName: SAMPLE_TRACKING_BOT_NAME,
+    });
+    return Boolean(existing);
+  } catch (_) {
+    return false;
+  }
+}
 
 let _cachedConfigUsers = null;
 let _cachedConfigUsersAt = 0;
@@ -429,9 +460,6 @@ function resolveMentionUserIds(namesList, refData) {
  * Create a new DesignerTask from a Sample Tracking group message/image and post confirmation card.
  */
 async function createSampleTaskFromMessage({ details, attachmentUrl, senderUser, replyToMessageId, refData, io }) {
-  const { taskNo, defaultDesignName } = await generateNextTaskAndDesignNo();
-  const designName = details.designName || defaultDesignName;
-
   const designers = details.designerName ? [details.designerName] : [];
   const colourMatches = details.colourMatching ? [details.colourMatching] : [];
   const fabrics = details.fabricName ? [details.fabricName] : [];
@@ -440,39 +468,53 @@ async function createSampleTaskFromMessage({ details, attachmentUrl, senderUser,
   const creatorName = senderUser?.name || senderUser?.username || 'Staff User';
   const creatorId = String(senderUser?._id || senderUser?.id || '');
 
-  const doc = await DesignerTask.create({
-    taskNo,
-    designName,
-    date: new Date().toISOString().split('T')[0],
-    designerName: designers.join(', '),
-    designers,
-    colourMatching: colourMatches.join(', '),
-    colourMatches,
-    fabricName: fabrics.join(', '),
-    fabrics,
-    party: parties[0] || '',
-    parties,
-    category: details.category || '',
-    priority: details.priority || 'Medium',
-    notes: details.notes || '',
-    sampleImage: attachmentUrl || '',
-    status: 'New',
-    createdByName: creatorName,
-    createdById: creatorId,
-    stageHistory: [
-      {
-        stage: 'New',
-        statusType: 'Sample Tracking Bot',
-        category: 'general',
-        updatedBy: creatorId,
-        updatedByName: creatorName,
-        updatedAt: new Date(),
-        note: `Uploaded via Sample Tracking group`,
-        images: attachmentUrl ? [attachmentUrl] : [],
-        outputImage: attachmentUrl || '',
-      },
-    ],
-  });
+  let doc = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { taskNo, defaultDesignName } = await generateNextTaskAndDesignNo();
+    const designName = details.designName || defaultDesignName;
+    try {
+      doc = await DesignerTask.create({
+        taskNo,
+        designName,
+        date: new Date().toISOString().split('T')[0],
+        designerName: designers.join(', '),
+        designers,
+        colourMatching: colourMatches.join(', '),
+        colourMatches,
+        fabricName: fabrics.join(', '),
+        fabrics,
+        party: parties[0] || '',
+        parties,
+        category: details.category || '',
+        priority: details.priority || 'Medium',
+        notes: details.notes || '',
+        sampleImage: attachmentUrl || '',
+        status: 'New',
+        createdByName: creatorName,
+        createdById: creatorId,
+        stageHistory: [
+          {
+            stage: 'New',
+            statusType: 'Sample Tracking Bot',
+            category: 'general',
+            updatedBy: creatorId,
+            updatedByName: creatorName,
+            updatedAt: new Date(),
+            note: 'Uploaded via Sample Tracking group',
+            images: attachmentUrl ? [attachmentUrl] : [],
+            outputImage: attachmentUrl || '',
+          },
+        ],
+      });
+      break;
+    } catch (createErr) {
+      if (createErr?.code === 11000 && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 40 * (attempt + 1)));
+        continue;
+      }
+      throw createErr;
+    }
+  }
 
   const activeIo = io || global.io;
   if (activeIo) {
@@ -825,7 +867,202 @@ async function postSampleTrackingFollowups({ io = null, triggeredBy = 'scheduler
 }
 
 /**
+ * Core message handler executed sequentially inside the worker FIFO queue.
+ */
+async function handleQueuedSampleTrackingMessage({ room, message, user, io }) {
+  const msgIdStr = message._id ? String(message._id) : '';
+  if (msgIdStr && (await hasExistingSampleBotReply(room._id, message._id))) {
+    return;
+  }
+
+  const attachment = message.attachment;
+  const attachmentUrl = attachment?.fileUrl || attachment?.url || '';
+  const rawText = String(message.content || '').trim();
+  const captionIsFilename = isFilenameOnlyCaption(rawText, attachment?.fileName || '');
+  const usableText = captionIsFilename ? '' : rawText;
+
+  // 1. Help command
+  if (/^(?:\/?help|\?)$/i.test(usableText)) {
+    await postToSampleTrackingGroup({
+      content: [
+        `📘 **Sample Tracking Bot — Quick Commands**`,
+        `1️⃣ **Upload New Sample:** Drop photo with caption like \`DEV JAY French Crepe Yamunaji\` or \`SM-51 | Des: DEV | CM: JAY | Fabric: Armani | Party: Elite\` (Party & SM# optional). Or drop photo alone & reply with details.`,
+        `2️⃣ **Update Status:** Reply to any task card with photo or type \`drow done\`, \`cm\`, \`hold <reason>\`, \`continue\`, \`reject\`, or \`approved\` (auto-pushes directly to **Design Catalogue**).`,
+        `3️⃣ **Follow-Up Check:** Type \`pending\` or \`followup\` anytime (automatic follow-ups run Mon–Sat every 3 hours from 9 AM to 9 PM IST).`,
+      ].join('\n'),
+      replyTo: message._id,
+      io,
+    });
+    return;
+  }
+
+  // 2. Manual follow-up trigger command
+  if (!attachmentUrl && !message.replyTo && /^(?:follow\s*-?\s*up|pending|status|summary|digest)$/i.test(usableText)) {
+    await postSampleTrackingFollowups({ io, triggeredBy: 'manual_command' });
+    return;
+  }
+
+  const refData = await getReferenceMetadata();
+
+  // 3. Check if this message is a reply to a prior message
+  let repliedMsg = null;
+  if (message.replyTo && mongoose.Types.ObjectId.isValid(String(message.replyTo))) {
+    repliedMsg = await ChatMessage.findById(message.replyTo).lean();
+  }
+
+  // 3A. Answering an "AWAITING_SAMPLE_DETAILS" photo prompt
+  if (
+    repliedMsg &&
+    repliedMsg.activityMeta?.action === 'AWAITING_SAMPLE_DETAILS' &&
+    usableText
+  ) {
+    const pendingUrl = repliedMsg.activityMeta?.recordData?.attachmentUrl || '';
+    const details = parseSampleDesignDetails(usableText, refData);
+    if (!details.designerName && !details.fabricName) {
+      await postToSampleTrackingGroup({
+        content: `⚠️ Could not detect Designer or Fabric from "${usableText}". Example: \`DEV, JAY, French Crepe\``,
+        replyTo: message._id,
+        io,
+      });
+      return;
+    }
+    await createSampleTaskFromMessage({
+      details,
+      attachmentUrl: pendingUrl || attachmentUrl,
+      senderUser: user,
+      replyToMessageId: message._id,
+      refData,
+      io,
+    });
+    return;
+  }
+
+  // 3B. Replying directly to a user's bare photo with details (user forgot to wait for bot or replied to original photo)
+  if (repliedMsg && (repliedMsg.attachment?.fileUrl || repliedMsg.attachment?.url) && usableText) {
+    const existingLinked = await resolveLinkedTaskFromMessage({ messageText: usableText, repliedMsg });
+    if (!existingLinked) {
+      const details = parseSampleDesignDetails(usableText, refData);
+      if (details.designerName || details.fabricName) {
+        await createSampleTaskFromMessage({
+          details,
+          attachmentUrl: repliedMsg.attachment.fileUrl || repliedMsg.attachment.url,
+          senderUser: user,
+          replyToMessageId: message._id,
+          refData,
+          io,
+        });
+        return;
+      }
+    }
+  }
+
+  // 4. Updating an existing task (either via replyTo task card OR explicit DES-XXXX / SM-XX command)
+  const linkedTask = await resolveLinkedTaskFromMessage({ messageText: usableText, repliedMsg });
+  if (linkedTask) {
+    const intent = parseStageIntent(usableText, Boolean(attachmentUrl), linkedTask);
+    if (intent) {
+      await applyBotStageUpdate({
+        task: linkedTask,
+        intent,
+        incomingImages: attachmentUrl ? [attachmentUrl] : [],
+        actorUser: user,
+        replyToMessageId: message._id,
+        refData,
+        io,
+      });
+      return;
+    }
+
+    // Allow updating party/fabric/designer attributes cleanly if replied with metadata
+    const patch = parseSampleDesignDetails(usableText, refData);
+    const updates = [];
+    if (patch.designerName) {
+      linkedTask.designerName = patch.designerName;
+      linkedTask.designers = [patch.designerName];
+      updates.push(`Designer=${patch.designerName}`);
+    }
+    if (patch.colourMatching) {
+      linkedTask.colourMatching = patch.colourMatching;
+      linkedTask.colourMatches = [patch.colourMatching];
+      updates.push(`CM=${patch.colourMatching}`);
+    }
+    if (patch.fabricName) {
+      linkedTask.fabricName = patch.fabricName;
+      linkedTask.fabrics = [patch.fabricName];
+      updates.push(`Fabric=${patch.fabricName}`);
+    }
+    if (patch.party) {
+      linkedTask.party = patch.party;
+      linkedTask.parties = [patch.party];
+      updates.push(`Party=${patch.party}`);
+    }
+    if (updates.length > 0) {
+      await linkedTask.save();
+      const activeIo = io || global.io;
+      if (activeIo) activeIo.emit('designer-task-updated', linkedTask);
+      await postToSampleTrackingGroup({
+        content: `✏️ Updated **${linkedTask.designName}** (\`${linkedTask.taskNo}\`): ${updates.join(', ')}`,
+        replyTo: message._id,
+        activityMeta: {
+          action: 'SAMPLE_STAGE_UPDATED',
+          module: 'DesignerScreen',
+          recordRef: linkedTask.taskNo,
+          recordId: String(linkedTask._id),
+        },
+        io: activeIo,
+      });
+      return;
+    }
+  }
+
+  // 5. New Sample Upload (with Image/PDF or explicit upload text containing Designer + Fabric)
+  if (attachmentUrl) {
+    const details = parseSampleDesignDetails(usableText, refData);
+    if (!details.designerName && !details.fabricName && !details.colourMatching) {
+      await postToSampleTrackingGroup({
+        content: `📸 **Sample photo received!** Reply to this message with **Designer, Colour Match, Fabric** *(Party optional)*.\nExample: \`DEV, JAY, French Crepe, Yamunaji\``,
+        replyTo: message._id,
+        activityMeta: {
+          action: 'AWAITING_SAMPLE_DETAILS',
+          module: 'DesignerScreen',
+          recordData: { awaitingSampleUpload: true, attachmentUrl },
+        },
+        io,
+      });
+      return;
+    }
+
+    await createSampleTaskFromMessage({
+      details,
+      attachmentUrl,
+      senderUser: user,
+      replyToMessageId: message._id,
+      refData,
+      io,
+    });
+    return;
+  }
+
+  // 6. Text-only upload (when user types full details like "Des: DEV | CM: JAY | Fabric: French Crepe" without attaching image yet)
+  if (usableText && (/\b(?:designer|des|fabric|fab)\s*[:=-]/i.test(usableText) || /^upload\b/i.test(usableText))) {
+    const details = parseSampleDesignDetails(usableText, refData);
+    if (details.designerName || details.fabricName) {
+      await createSampleTaskFromMessage({
+        details,
+        attachmentUrl: '',
+        senderUser: user,
+        replyToMessageId: message._id,
+        refData,
+        io,
+      });
+    }
+  }
+}
+
+/**
  * Dispatcher called asynchronously for every incoming chat message inside "Sample Tracking".
+ * Uses Redis deduplication + bounded serialized FIFO queue (concurrency = 1) so batch multi-photo uploads
+ * never collide on sequential taskNo / SM-XX generation or drop designs.
  */
 async function processSampleTrackingMessage({ room, message, user, io }) {
   try {
@@ -836,199 +1073,94 @@ async function processSampleTrackingMessage({ room, message, user, io }) {
     const msgIdStr = message._id ? String(message._id) : '';
     if (msgIdStr) {
       if (_inFlightMessageIds.has(msgIdStr)) return;
+      if (await hasExistingSampleBotReply(room._id, message._id)) return;
       const gotLock = await acquireMessageLock(msgIdStr);
       if (!gotLock) return;
       _inFlightMessageIds.add(msgIdStr);
     }
 
-    try {
-      const attachment = message.attachment;
-      const attachmentUrl = attachment?.fileUrl || attachment?.url || '';
-      const rawText = String(message.content || '').trim();
-      const captionIsFilename = isFilenameOnlyCaption(rawText, attachment?.fileName || '');
-      const usableText = captionIsFilename ? '' : rawText;
-
-      // 1. Help command
-      if (/^(?:\/?help|\?)$/i.test(usableText)) {
-        await postToSampleTrackingGroup({
-          content: [
-            `📘 **Sample Tracking Bot — Quick Commands**`,
-            `1️⃣ **Upload New Sample:** Drop photo with caption like \`DEV JAY French Crepe Yamunaji\` or \`SM-51 | Des: DEV | CM: JAY | Fabric: Armani | Party: Elite\` (Party & SM# optional). Or drop photo alone & reply with details.`,
-            `2️⃣ **Update Status:** Reply to any task card with photo or type \`drow done\`, \`cm\`, \`hold <reason>\`, \`continue\`, \`reject\`, or \`approved\` (auto-pushes directly to **Design Catalogue**).`,
-            `3️⃣ **Follow-Up Check:** Type \`pending\` or \`followup\` anytime (automatic follow-ups run Mon–Sat every 3 hours from 9 AM to 9 PM IST).`,
-          ].join('\n'),
-          replyTo: message._id,
-          io,
-        });
-        return;
-      }
-
-      // 2. Manual follow-up trigger command
-      if (!attachmentUrl && !message.replyTo && /^(?:follow\s*-?\s*up|pending|status|summary|digest)$/i.test(usableText)) {
-        await postSampleTrackingFollowups({ io, triggeredBy: 'manual_command' });
-        return;
-      }
-
-      const refData = await getReferenceMetadata();
-
-      // 3. Check if this message is a reply to a prior message
-      let repliedMsg = null;
-      if (message.replyTo && mongoose.Types.ObjectId.isValid(String(message.replyTo))) {
-        repliedMsg = await ChatMessage.findById(message.replyTo).lean();
-      }
-
-      // 3A. Answering an "AWAITING_SAMPLE_DETAILS" photo prompt
-      if (
-        repliedMsg &&
-        repliedMsg.activityMeta?.action === 'AWAITING_SAMPLE_DETAILS' &&
-        usableText
-      ) {
-        const pendingUrl = repliedMsg.activityMeta?.recordData?.attachmentUrl || '';
-        const details = parseSampleDesignDetails(usableText, refData);
-        if (!details.designerName && !details.fabricName) {
-          await postToSampleTrackingGroup({
-            content: `⚠️ Could not detect Designer or Fabric from "${usableText}". Example: \`DEV, JAY, French Crepe\``,
-            replyTo: message._id,
-            io,
-          });
-          return;
-        }
-        await createSampleTaskFromMessage({
-          details,
-          attachmentUrl: pendingUrl || attachmentUrl,
-          senderUser: user,
-          replyToMessageId: message._id,
-          refData,
-          io,
-        });
-        return;
-      }
-
-      // 3B. Replying directly to a user's bare photo with details (user forgot to wait for bot or replied to original photo)
-      if (repliedMsg && (repliedMsg.attachment?.fileUrl || repliedMsg.attachment?.url) && usableText) {
-        const existingLinked = await resolveLinkedTaskFromMessage({ messageText: usableText, repliedMsg });
-        if (!existingLinked) {
-          const details = parseSampleDesignDetails(usableText, refData);
-          if (details.designerName || details.fabricName) {
-            await createSampleTaskFromMessage({
-              details,
-              attachmentUrl: repliedMsg.attachment.fileUrl || repliedMsg.attachment.url,
-              senderUser: user,
-              replyToMessageId: message._id,
-              refData,
+    return await new Promise((resolve) => {
+      _sampleTaskQueue.push(async () => {
+        try {
+          await handleQueuedSampleTrackingMessage({ room, message, user, io });
+        } catch (err) {
+          logger.error('[SampleTrackingBot] Queued task failed:', err);
+          if (msgIdStr && !(await hasExistingSampleBotReply(room._id, message._id))) {
+            await postToSampleTrackingGroup({
+              content: `⚠️ Could not process your sample message (${err.message || 'error'}). Please retry.`,
+              replyTo: message._id,
               io,
-            });
-            return;
+            }).catch(() => {});
           }
+        } finally {
+          if (msgIdStr) _inFlightMessageIds.delete(msgIdStr);
+          resolve();
         }
-      }
-
-      // 4. Updating an existing task (either via replyTo task card OR explicit DES-XXXX / SM-XX command)
-      const linkedTask = await resolveLinkedTaskFromMessage({ messageText: usableText, repliedMsg });
-      if (linkedTask) {
-        const intent = parseStageIntent(usableText, Boolean(attachmentUrl), linkedTask);
-        if (intent) {
-          await applyBotStageUpdate({
-            task: linkedTask,
-            intent,
-            incomingImages: attachmentUrl ? [attachmentUrl] : [],
-            actorUser: user,
-            replyToMessageId: message._id,
-            refData,
-            io,
-          });
-          return;
-        }
-
-        // Allow updating party/fabric/designer attributes cleanly if replied with metadata
-        const patch = parseSampleDesignDetails(usableText, refData);
-        const updates = [];
-        if (patch.designerName) {
-          linkedTask.designerName = patch.designerName;
-          linkedTask.designers = [patch.designerName];
-          updates.push(`Designer=${patch.designerName}`);
-        }
-        if (patch.colourMatching) {
-          linkedTask.colourMatching = patch.colourMatching;
-          linkedTask.colourMatches = [patch.colourMatching];
-          updates.push(`CM=${patch.colourMatching}`);
-        }
-        if (patch.fabricName) {
-          linkedTask.fabricName = patch.fabricName;
-          linkedTask.fabrics = [patch.fabricName];
-          updates.push(`Fabric=${patch.fabricName}`);
-        }
-        if (patch.party) {
-          linkedTask.party = patch.party;
-          linkedTask.parties = [patch.party];
-          updates.push(`Party=${patch.party}`);
-        }
-        if (updates.length > 0) {
-          await linkedTask.save();
-          const activeIo = io || global.io;
-          if (activeIo) activeIo.emit('designer-task-updated', linkedTask);
-          await postToSampleTrackingGroup({
-            content: `✏️ Updated **${linkedTask.designName}** (\`${linkedTask.taskNo}\`): ${updates.join(', ')}`,
-            replyTo: message._id,
-            activityMeta: {
-              action: 'SAMPLE_STAGE_UPDATED',
-              module: 'DesignerScreen',
-              recordRef: linkedTask.taskNo,
-              recordId: String(linkedTask._id),
-            },
-            io: activeIo,
-          });
-          return;
-        }
-      }
-
-      // 5. New Sample Upload (with Image/PDF or explicit upload text containing Designer + Fabric)
-      if (attachmentUrl) {
-        const details = parseSampleDesignDetails(usableText, refData);
-        if (!details.designerName && !details.fabricName && !details.colourMatching) {
-          await postToSampleTrackingGroup({
-            content: `📸 **Sample photo received!** Reply to this message with **Designer, Colour Match, Fabric** *(Party optional)*.\nExample: \`DEV, JAY, French Crepe, Yamunaji\``,
-            replyTo: message._id,
-            activityMeta: {
-              action: 'AWAITING_SAMPLE_DETAILS',
-              module: 'DesignerScreen',
-              recordData: { awaitingSampleUpload: true, attachmentUrl },
-            },
-            io,
-          });
-          return;
-        }
-
-        await createSampleTaskFromMessage({
-          details,
-          attachmentUrl,
-          senderUser: user,
-          replyToMessageId: message._id,
-          refData,
-          io,
-        });
-        return;
-      }
-
-      // 6. Text-only upload (when user types full details like "Des: DEV | CM: JAY | Fabric: French Crepe" without attaching image yet)
-      if (usableText && (/\b(?:designer|des|fabric|fab)\s*[:=-]/i.test(usableText) || /^upload\b/i.test(usableText))) {
-        const details = parseSampleDesignDetails(usableText, refData);
-        if (details.designerName || details.fabricName) {
-          await createSampleTaskFromMessage({
-            details,
-            attachmentUrl: '',
-            senderUser: user,
-            replyToMessageId: message._id,
-            refData,
-            io,
-          });
-        }
-      }
-    } finally {
-      if (msgIdStr) _inFlightMessageIds.delete(msgIdStr);
-    }
+      });
+      drainSampleQueue();
+    });
   } catch (err) {
     logger.error('[SampleTrackingBot] processSampleTrackingMessage error:', err);
+  }
+}
+
+/**
+ * Recover recent image/PDF messages in "Sample Tracking" that received no bot reply
+ * (e.g., if a worker restarted mid-batch). Idempotent across workers via Redis lock + DB replyTo check.
+ */
+async function recoverMissedSampleMessages({ lookbackHours = 24, minAgeMs = 90000, maxPerRun = 30, io = null } = {}) {
+  try {
+    const room = await ChatRoom.findOne({
+      name: SAMPLE_TRACKING_GROUP_NAME,
+      type: 'group',
+      isArchived: { $ne: true },
+    }).lean();
+    if (!room) return { scanned: 0, queued: 0 };
+
+    const since = new Date(Date.now() - lookbackHours * 60 * 60 * 1000);
+    const before = new Date(Date.now() - minAgeMs);
+
+    const candidates = await ChatMessage.find({
+      roomId: room._id,
+      createdAt: { $gte: since, $lte: before },
+      senderName: { $ne: SAMPLE_TRACKING_BOT_NAME },
+      $or: [
+        { 'attachment.fileUrl': { $exists: true, $ne: '' } },
+        { 'attachment.url': { $exists: true, $ne: '' } },
+      ],
+    })
+      .sort({ createdAt: 1 })
+      .limit(maxPerRun * 2)
+      .lean();
+
+    if (!candidates.length) return { scanned: 0, queued: 0 };
+
+    const candidateIds = candidates.map((m) => m._id);
+    const replies = await ChatMessage.find({
+      roomId: room._id,
+      replyTo: { $in: candidateIds },
+      senderName: SAMPLE_TRACKING_BOT_NAME,
+    })
+      .select('replyTo')
+      .lean();
+
+    const repliedSet = new Set(replies.map((r) => String(r.replyTo)));
+    const missed = candidates.filter((m) => !repliedSet.has(String(m._id))).slice(0, maxPerRun);
+
+    for (const msg of missed) {
+      logger.info(`[SampleTrackingBot] Recovering missed sample message msg=${msg._id} (seq=${msg.roomSeq})`);
+      processSampleTrackingMessage({
+        room,
+        message: msg,
+        user: { _id: msg.senderId, id: msg.senderId, name: msg.senderName },
+        io: io || global.io,
+      }).catch(() => {});
+    }
+
+    return { scanned: candidates.length, queued: missed.length };
+  } catch (err) {
+    logger.warn('[SampleTrackingBot] recoverMissedSampleMessages warning:', err.message);
+    return { scanned: 0, queued: 0, error: err.message };
   }
 }
 
@@ -1039,5 +1171,6 @@ module.exports = {
   parseSampleDesignDetails,
   parseStageIntent,
   processSampleTrackingMessage,
+  recoverMissedSampleMessages,
   postSampleTrackingFollowups,
 };
