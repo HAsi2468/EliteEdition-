@@ -1330,7 +1330,9 @@ export default function EmployeeOnboardingForm({
               className="btn-secondary"
               style={{ padding: '0.58rem 1.05rem', borderRadius: '9px' }}
             >
-              {savingMode === 'draft' ? 'Saving...' : 'Save Draft'}
+              {savingMode === 'draft'
+                ? 'Saving...'
+                : (form.onboardingStatus === 'approved' ? 'Save Updates' : 'Save Draft')}
             </button>
             <button
               type="button"
@@ -1339,7 +1341,9 @@ export default function EmployeeOnboardingForm({
               className="btn-primary"
               style={{ padding: '0.58rem 1.25rem', borderRadius: '9px' }}
             >
-              {savingMode === 'submit' ? 'Submitting...' : 'Submit for Admin Approval'}
+              {savingMode === 'submit'
+                ? 'Submitting...'
+                : (form.onboardingStatus === 'approved' ? 'Re-Submit for Admin Review' : 'Submit for Admin Approval')}
             </button>
           </>
         ) : (

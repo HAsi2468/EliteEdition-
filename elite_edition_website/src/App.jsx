@@ -3868,9 +3868,33 @@ export default function App() {
 
                     {currentUser && (
                       <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '4px', marginTop: '2px' }}>
-                        <div style={{ padding: '6px 10px', fontSize: '0.74rem', color: '#64748b' }}>
-                          Signed in as <strong style={{ color: '#0f172a' }}>{currentUser.name}</strong>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileHeaderMoreOpen(false);
+                            setShowStaffOnboardingModal(true);
+                          }}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '7px 10px',
+                            background: 'rgba(37, 99, 235, 0.06)',
+                            border: 'none',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            fontSize: '0.76rem',
+                            color: '#1e293b',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '2px',
+                            marginBottom: '2px',
+                          }}
+                        >
+                          <span>Signed in as <strong style={{ color: '#0f172a' }}>{currentUser.name}</strong></span>
+                          <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#2563eb' }}>
+                            View & Update My Profile / KYC →
+                          </span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -4047,23 +4071,60 @@ export default function App() {
                   paddingLeft: '6px',
                   borderLeft: '1px solid #e2e8f0'
                 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowStaffOnboardingModal(true)}
+                    title="Click to view, fill, or update your Employee Profile, Bank & KYC details"
+                    aria-label="Open My Employee Profile and Onboarding"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      background: 'transparent',
+                      border: '1px solid transparent',
+                      borderRadius: '8px',
+                      padding: '4px 8px',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'background 0.15s ease, border-color 0.15s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = 'rgba(59, 130, 246, 0.12)';
+                      e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.3)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = 'transparent';
+                      e.currentTarget.style.borderColor = 'transparent';
+                    }}
+                  >
                     <span style={{
                       fontSize: '0.78rem',
                       fontWeight: 700,
                       color: 'var(--text-primary)',
-                      lineHeight: 1.1,
+                      lineHeight: 1.15,
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '3px'
+                      gap: '4px'
                     }}>
                       {isMasterOrMainAdmin ? <span>👑</span> : (currentUser.role === 'admin' || currentUser.isAdmin) ? <span>🛡️</span> : null}
-                      {currentUser.name}
+                      <span>{currentUser.name}</span>
+                      {(myOnboardingStatus === 'pending_submission' || myOnboardingStatus === 'rejected') && (
+                        <span
+                          title="Profile / KYC Pending"
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            background: myOnboardingStatus === 'rejected' ? '#ef4444' : '#f59e0b',
+                            display: 'inline-block',
+                          }}
+                        />
+                      )}
                     </span>
                     <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-                      {isMasterOrMainAdmin ? 'Main Admin' : (currentUser.role === 'admin' || currentUser.isAdmin) ? 'Company Admin' : (currentUser.role || 'user')}
+                      {isMasterOrMainAdmin ? 'Main Admin' : (currentUser.role === 'admin' || currentUser.isAdmin) ? 'Company Admin' : (currentUser.role || 'user')} • My Profile
                     </span>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleLogout(true)}
@@ -4460,11 +4521,32 @@ export default function App() {
 
             {/* Section 3: User Info, Alerts, Refresh, and Sign Out */}
             <div style={{ marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 'var(--font-size-meta, 0.75rem)', color: 'var(--text-muted)' }}>
-                  User: {currentUser?.name} ({currentUser?.role || 'user'})
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowStaffOnboardingModal(true);
+                }}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  width: '100%',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(59, 130, 246, 0.25)',
+                  background: 'rgba(59, 130, 246, 0.08)',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <span style={{ fontSize: 'var(--font-size-meta, 0.75rem)', color: 'var(--text-primary)', fontWeight: 600 }}>
+                  {currentUser?.name} ({currentUser?.role || 'user'})
                 </span>
-              </div>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#3b82f6' }}>
+                  My Profile →
+                </span>
+              </button>
               {deferredInstallPrompt && !isStandalone && (
                 <button
                   onClick={() => {
