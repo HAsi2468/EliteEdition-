@@ -23,6 +23,8 @@ const router = express.Router();
 
 router.use('/auth', authRoute);
 router.use('/users', userRoute);
+router.use('/employees', require('./employee.route'));
+router.use('/positions', require('./position.route'));
 router.use('/upload', require('./upload.route'));
 router.use('/docs', docsRoute);
 router.use('/products', productRoute);

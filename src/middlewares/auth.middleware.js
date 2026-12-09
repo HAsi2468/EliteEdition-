@@ -260,6 +260,35 @@ const requireAuth = async (req, res, next) => {
 
       if (!user) {
         try {
+          const employeeModel = require('../db/models/employee.model');
+          if (mongoose.Types.ObjectId.isValid(userId)) {
+            const emp = await employeeModel.findById(userId)
+              .select('_id employeeCode name contactNumber imageUrl positionId allowedCompanies isActive onboardingStatus mustChangePin userId sessionRevokedAt')
+              .populate('positionId', 'name department')
+              .maxTimeMS(2500)
+              .lean();
+            if (emp) {
+              user = {
+                ...emp,
+                _id: emp._id,
+                id: String(emp._id),
+                employeeId: String(emp._id),
+                role: 'employee',
+                isEmployee: true,
+                isActive: emp.isActive !== false,
+                status: emp.isActive !== false ? 'Active' : 'Inactive',
+                department: emp.positionId?.department || 'Staff',
+                positionName: emp.positionId?.name || '',
+                avatarUrl: emp.imageUrl || '',
+                allowedCompanies: Array.isArray(emp.allowedCompanies) ? emp.allowedCompanies : [],
+              };
+            }
+          }
+        } catch (eErr) {}
+      }
+
+      if (!user) {
+        try {
           const clientModel = require('../db/models/client.model');
           if (mongoose.Types.ObjectId.isValid(userId)) {
             const client = await clientModel.findById(userId).maxTimeMS(2500).lean();

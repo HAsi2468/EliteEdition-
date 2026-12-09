@@ -24,6 +24,7 @@ router.post(
   authController.register
 );
 router.post('/login', authLimiter, validate(authValidation.login), authController.login);
+router.post('/employee-login', authLimiter, validate(authValidation.employeeLogin), authController.employeeLogin);
 router.post('/refresh-tokens', tokenRefreshLimiter, authController.refreshTokens);
 router.post('/refresh', tokenRefreshLimiter, authController.refreshTokens);
 router.post('/logout', authController.logout);

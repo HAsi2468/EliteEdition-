@@ -2,8 +2,27 @@ import React, { useState, useEffect } from 'react';
 import { api, fetchCsrfToken } from '../services/api';
 
 export default function Login({ onLoginSuccess, onSwitchToClient }) {
+  const [loginMode, setLoginMode] = useState(() => {
+    try {
+      const hash = (window.location.hash || '').toLowerCase();
+      return hash.includes('staff-onboarding') ? 'employee' : 'email';
+    } catch {
+      return 'email';
+    }
+  });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [contactNumber, setContactNumber] = useState(() => {
+    try {
+      const hash = window.location.hash || '';
+      const qIdx = hash.indexOf('?');
+      const params = new URLSearchParams(qIdx >= 0 ? hash.slice(qIdx) : window.location.search);
+      return params.get('mobile') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [pin, setPin] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -14,14 +33,31 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
+
+    if (loginMode === 'employee') {
+      if (!contactNumber.trim() || !pin.trim()) {
+        setError('Please enter your primary mobile number and PIN.');
+        return;
+      }
+      setLoading(true);
+      try {
+        await api.employeeLogin(contactNumber.trim(), pin.trim());
+        onLoginSuccess();
+      } catch (err) {
+        setError(err.message || 'Invalid mobile number or PIN.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (!email || !password) {
       setError('Please enter both email and password.');
       return;
     }
 
     setLoading(true);
-    setError('');
-
     try {
       await api.login(email, password);
       onLoginSuccess();
@@ -49,41 +85,131 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
           <h1 style={styles.title}>Elite Edition</h1>
         </div>
 
+        {/* Mode Switcher: ERP Email vs Staff Mobile + PIN */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: '0.4rem',
+          padding: '0.28rem',
+          borderRadius: '10px',
+          background: 'rgba(15, 23, 42, 0.72)',
+          border: '1px solid rgba(148, 163, 184, 0.2)',
+          marginBottom: '1rem',
+        }}>
+          <button
+            type="button"
+            onClick={() => { setLoginMode('email'); setError(''); }}
+            style={{
+              padding: '0.46rem 0.6rem',
+              borderRadius: '8px',
+              border: 'none',
+              background: loginMode === 'email' ? '#2563eb' : 'transparent',
+              color: loginMode === 'email' ? '#ffffff' : '#94a3b8',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            ERP Email Login
+          </button>
+          <button
+            type="button"
+            onClick={() => { setLoginMode('employee'); setError(''); }}
+            style={{
+              padding: '0.46rem 0.6rem',
+              borderRadius: '8px',
+              border: 'none',
+              background: loginMode === 'employee' ? '#2563eb' : 'transparent',
+              color: loginMode === 'employee' ? '#ffffff' : '#94a3b8',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Staff Mobile + PIN
+          </button>
+        </div>
+
         {error && <div style={styles.error}>{error}</div>}
 
         <form onSubmit={handleSubmit} noValidate style={styles.form}>
-          <div style={styles.inputGroup}>
-            <label style={styles.label}>Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
-              style={styles.input}
-              required
-            />
-          </div>
+          {loginMode === 'employee' ? (
+            <>
+              <div style={styles.inputGroup}>
+                <label style={styles.label}>Primary Mobile Number</label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={contactNumber}
+                  onChange={(e) => setContactNumber(e.target.value)}
+                  placeholder="10-digit mobile number"
+                  style={styles.input}
+                  required
+                />
+              </div>
 
-          <div style={styles.inputGroup}>
-            <div style={styles.labelRow}>
-              <label style={styles.label}>Password</label>
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={styles.toggleBtn}
-              >
-                {showPassword ? 'Hide' : 'Show'}
-              </button>
-            </div>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              style={styles.input}
-              required
-            />
-          </div>
+              <div style={styles.inputGroup}>
+                <div style={styles.labelRow}>
+                  <label style={styles.label}>Login PIN</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    style={styles.toggleBtn}
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Enter 4–8 digit PIN"
+                  style={styles.input}
+                  required
+                />
+                <span style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '0.2rem' }}>
+                  First time onboarding? Try the last 4 digits of your mobile number.
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={styles.inputGroup}>
+                <label style={styles.label}>Email</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  style={styles.input}
+                  required
+                />
+              </div>
+
+              <div style={styles.inputGroup}>
+                <div style={styles.labelRow}>
+                  <label style={styles.label}>Password</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    style={styles.toggleBtn}
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  style={styles.input}
+                  required
+                />
+              </div>
+            </>
+          )}
 
           <button
             type="submit"
@@ -91,7 +217,7 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
             disabled={loading}
             style={styles.submitBtn}
           >
-            {loading ? 'Signing in...' : 'Sign In'}
+            {loading ? 'Signing in...' : (loginMode === 'employee' ? 'Sign In with PIN' : 'Sign In')}
           </button>
         </form>
 

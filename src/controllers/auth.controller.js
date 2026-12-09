@@ -153,6 +153,43 @@ const login = catchAsync(async (req, res) => {
   }
 });
 
+const employeeLogin = catchAsync(async (req, res) => {
+  try {
+    const employeeService = require('../services/employee.service');
+    const result = await employeeService.loginEmployeeWithMobileAndPin(req.body);
+    const { sessionUser, employee } = result;
+    const tokens = await tokenService.generateAuthTokens({
+      userId: sessionUser.id,
+      role: sessionUser.role,
+    });
+    setAuthCookies(res, tokens);
+    recordAuditLog({
+      req,
+      category: 'AUTH',
+      action: 'EMPLOYEE_LOGIN_SUCCESS',
+      actor: sessionUser,
+      targetType: result.actorType === 'user' ? 'User' : 'Employee',
+      targetId: sessionUser.id,
+      targetLabel: `${sessionUser.name || ''} (${employee?.employeeCode || req.body?.contactNumber})`,
+      allowedCompanies: sessionUser.allowedCompanies || [],
+      details: { actorType: result.actorType, employeeCode: employee?.employeeCode },
+    });
+    res.send({ user: sessionUser, employee, tokens });
+  } catch (err) {
+    clearAuthCookies(res);
+    recordAuditLog({
+      req,
+      category: 'AUTH',
+      action: 'EMPLOYEE_LOGIN_FAILED',
+      actor: { name: req.body?.contactNumber || 'Unknown', email: '' },
+      targetType: 'Auth',
+      targetLabel: req.body?.contactNumber || '',
+      details: { reason: err.message },
+    });
+    throw err;
+  }
+});
+
 const refreshTokens = catchAsync(async (req, res) => {
   const refreshToken =
     req.body?.refreshToken ||
@@ -288,6 +325,7 @@ const resetPassword = catchAsync(async (req, res) => {
 module.exports = {
   register,
   login,
+  employeeLogin,
   refreshTokens,
   logout,
   forgotPassword,

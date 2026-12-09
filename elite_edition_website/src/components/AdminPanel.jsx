@@ -5,6 +5,7 @@ import { triggerPushNotification } from './NotificationToast';
 import { matchSearchQuery } from '../utils/searchUtils';
 import PrintSettings from './PrintSettings';
 import AdminControlCenter from './AdminControlCenter';
+import EmployeeManagementTab from './EmployeeManagementTab';
 import {
   UserPlus,
   ShieldAlert,
@@ -1533,6 +1534,13 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
           className={`glass-subtab-btn ${activeSubTab === 'users' ? 'active' : ''}`}
         >
           <User size={15} /> <span>User Accounts</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => { setActiveSubTab('employees'); setError(''); setSuccess(''); }}
+          className={`glass-subtab-btn ${activeSubTab === 'employees' ? 'active' : ''}`}
+        >
+          <Users size={15} /> <span>Staff & Onboarding</span>
         </button>
         <button
           type="button"
@@ -3948,6 +3956,10 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
             </form>
           </div>
         </div>
+      )}
+
+      {activeSubTab === 'employees' && (
+        <EmployeeManagementTab />
       )}
 
       {activeSubTab === 'approvals' && (

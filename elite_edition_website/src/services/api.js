@@ -516,6 +516,25 @@ export const api = {
     return data;
   },
 
+  async employeeLogin(contactNumber, pin) {
+    const data = await request('/auth/employee-login', {
+      method: 'POST',
+      body: JSON.stringify({ contactNumber, pin }),
+    });
+    if (data.tokens) {
+      if (data.tokens.access && data.tokens.access.token) {
+        inMemoryAccessToken = data.tokens.access.token;
+      }
+      localStorage.removeItem('elite_auth_token');
+      localStorage.removeItem('token');
+      localStorage.removeItem('elite_refresh_token');
+      if (data.user) {
+        localStorage.setItem('elite_user', JSON.stringify(data.user));
+      }
+    }
+    return data;
+  },
+
   async register(name, email, password) {
     return request('/auth/register', {
       method: 'POST',
@@ -4181,7 +4200,119 @@ export const api = {
       const fileName = `BalanceSheet_${safeCode}_FY_${safeFy}.pdf`;
       downloadOrPreviewPdf(blob, fileName, { title: `Balance Sheet — ${safeCode} (FY ${fy || ''})` });
       return { success: true };
+    },
+
+  // ── Employee Onboarding & Positions Module ──
+  async getPositions(includeInactive = false) {
+    const qs = includeInactive ? '?includeInactive=true' : '';
+    return request(`/positions${qs}`);
+  },
+
+  async createPosition(payload) {
+    return request('/positions', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  async updatePosition(id, payload) {
+    return request(`/positions/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  async deletePosition(id) {
+    return request(`/positions/${id}`, { method: 'DELETE' });
+  },
+
+  async getEmployees(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.append(k, String(v));
+    });
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/employees${query}`);
+  },
+
+  async getEmployee(id) {
+    return request(`/employees/${id}`);
+  },
+
+  async createEmployee(payload) {
+    return request('/employees', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  async updateEmployee(id, payload) {
+    return request(`/employees/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  async reviewEmployeeOnboarding(id, action, reviewNote = '') {
+    return request(`/employees/${id}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ action, reviewNote }),
+    });
+  },
+
+  async deleteEmployee(id) {
+    return request(`/employees/${id}`, { method: 'DELETE' });
+  },
+
+  async syncExistingUsersToEmployees() {
+    return request('/employees/sync-users', { method: 'POST', body: '{}' });
+  },
+
+  async getMyEmployeeOnboarding() {
+    return request('/employees/me');
+  },
+
+  async saveMyEmployeeOnboarding(payload) {
+    return request('/employees/me', {
+      method: 'PUT',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  async submitMyEmployeeOnboarding(payload) {
+    return request('/employees/me/submit', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  async changeMyEmployeePin(currentPin, newPin) {
+    return request('/employees/me/change-pin', {
+      method: 'POST',
+      body: JSON.stringify({ currentPin, newPin }),
+    });
+  },
+
+  async uploadEmployeeAsset(file, employeeCode = 'staff') {
+    const cleanCode = String(employeeCode || 'staff').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return this.uploadImage(file, `employees/${cleanCode}`);
+  },
+
+  async lookupIfscDetails(ifscCode) {
+    const clean = String(ifscCode || '').trim().toUpperCase();
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(clean)) return null;
+    try {
+      const res = await fetch(`https://ifsc.razorpay.com/${clean}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        bankName: data.BANK || '',
+        branchName: data.BRANCH || '',
+      };
+    } catch {
+      return null;
     }
+  }
   };
 
   export default api;

@@ -46,6 +46,7 @@ const lazyWithRetry = (componentImport) =>
 
 const ClientLogin = lazyWithRetry(() => import('./components/ClientLogin'));
 const ClientPortal = lazyWithRetry(() => import('./components/ClientPortal'));
+const EmployeePortal = lazyWithRetry(() => import('./components/EmployeePortal'));
 const DashboardStats = lazyWithRetry(() => import('./components/DashboardStats'));
 const InventoryGrid = lazyWithRetry(() => import('./components/InventoryGrid'));
 const ProductCatalogGrid = lazyWithRetry(() => import('./components/ProductCatalogGrid'));
@@ -423,6 +424,10 @@ export function resolveActiveRoute(hashStr = '') {
     return { tab: alias.tab, dept: alias.dept, query, queryString, path };
   }
 
+  if (path === 'staff-onboarding' || path === 'staff_onboarding') {
+    return { tab: 'dashboard', dept: null, query, queryString, path, openStaffOnboarding: true };
+  }
+
   // Check if it is a known system tab directly
   const normalizedUnder = path.replace(/-/g, '_');
   if (ALL_KNOWN_ERP_TABS.has(path) || ALL_KNOWN_ERP_TABS.has(normalizedUnder)) {
@@ -646,6 +651,39 @@ export default function App() {
     };
     window.addEventListener('open-ai-measurement', handleOpenAi);
     return () => window.removeEventListener('open-ai-measurement', handleOpenAi);
+  }, []);
+
+  const [showStaffOnboardingModal, setShowStaffOnboardingModal] = useState(() => {
+    try {
+      return (window.location.hash || '').toLowerCase().includes('staff-onboarding');
+    } catch {
+      return false;
+    }
+  });
+  const [myOnboardingStatus, setMyOnboardingStatus] = useState(null); // null | 'pending_submission' | 'submitted' | 'approved' | 'rejected'
+  const [onboardingBannerDismissed, setOnboardingBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser || currentUser.isClient || currentUser.role === 'Client' || currentUser.isEmployee || currentUser.role === 'employee') {
+      setMyOnboardingStatus(null);
+      return;
+    }
+    api.getMyEmployeeOnboarding()
+      .then((res) => {
+        const st = res?.employee?.onboardingStatus || 'pending_submission';
+        setMyOnboardingStatus(st);
+      })
+      .catch(() => {});
+  }, [isAuthenticated, currentUser?.id, currentUser?._id]);
+
+  useEffect(() => {
+    const onHashStaffCheck = () => {
+      if ((window.location.hash || '').toLowerCase().includes('staff-onboarding')) {
+        setShowStaffOnboardingModal(true);
+      }
+    };
+    window.addEventListener('hashchange', onHashStaffCheck);
+    return () => window.removeEventListener('hashchange', onHashStaffCheck);
   }, []);
 
   useEffect(() => {
@@ -2994,10 +3032,122 @@ export default function App() {
     );
   }
 
+  // If authenticated as a Staff Member via Mobile + PIN without full ERP User account
+  if (currentUser?.isEmployee || currentUser?.role === 'employee') {
+    return (
+      <Suspense fallback={
+        <div style={{ minHeight: '100vh', background: '#090f1d', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#38bdf8' }}>
+          <RefreshCw size={32} className="spin-loader" />
+        </div>
+      }>
+        <EmployeePortal
+          currentUser={currentUser}
+          onLogout={handleLogout}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <div style={{ ...styles.appContainer, paddingBottom: isMobile ? 'var(--app-padding, 12px)' : '44px' }} className="app-container">
       {/* Zero-Mouse Enterprise Keyboard Navigation Quickstart Banner (Desktop Only) */}
       {!isMobile && <KeyboardNavOnboardingBanner />}
+
+      {/* Staff Self-Onboarding Prompt Banner for Existing ERP Users */}
+      {isAuthenticated &&
+        !isMasterOrMainAdmin &&
+        (myOnboardingStatus === 'pending_submission' || myOnboardingStatus === 'rejected') &&
+        !onboardingBannerDismissed &&
+        !showStaffOnboardingModal && (
+          <div style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.6rem',
+            padding: '0.62rem 1rem',
+            margin: '0.45rem 0.75rem 0 0.75rem',
+            borderRadius: '10px',
+            background: myOnboardingStatus === 'rejected'
+              ? 'rgba(239, 68, 68, 0.16)'
+              : 'rgba(56, 189, 248, 0.14)',
+            border: `1px solid ${myOnboardingStatus === 'rejected' ? 'rgba(239, 68, 68, 0.42)' : 'rgba(56, 189, 248, 0.38)'}`,
+            color: '#e2e8f0',
+            fontSize: '0.82rem',
+            zIndex: 50,
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
+              <ShieldAlert size={16} color={myOnboardingStatus === 'rejected' ? '#fca5a5' : '#38bdf8'} />
+              <span>
+                {myOnboardingStatus === 'rejected'
+                  ? 'HR requested changes on your Employee Onboarding profile.'
+                  : 'Complete your Employee HR Profile, Bank Details & KYC Documents.'}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setShowStaffOnboardingModal(true)}
+                className="btn-primary"
+                style={{ padding: '0.36rem 0.8rem', borderRadius: '7px', fontSize: '0.78rem' }}
+              >
+                Fill My Onboarding Form →
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnboardingBannerDismissed(true)}
+                style={{
+                  padding: '0.32rem 0.55rem',
+                  borderRadius: '7px',
+                  border: '1px solid rgba(148, 163, 184, 0.25)',
+                  background: 'transparent',
+                  color: '#94a3b8',
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Later
+              </button>
+            </div>
+          </div>
+        )}
+
+      {/* Self-Onboarding Embedded Modal for Existing ERP Users */}
+      {showStaffOnboardingModal && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.82)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 99998,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '1rem',
+        }}>
+          <div style={{
+            width: '100%',
+            maxWidth: '960px',
+            maxHeight: '92vh',
+            overflowY: 'auto',
+            borderRadius: '16px',
+            background: '#090f1d',
+            border: '1px solid rgba(148, 163, 184, 0.28)',
+            padding: '1rem',
+          }}>
+            <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>Loading form...</div>}>
+              <EmployeePortal
+                currentUser={currentUser}
+                embedded={true}
+                onClose={() => setShowStaffOnboardingModal(false)}
+                onStatusUpdated={(emp) => {
+                  if (emp?.onboardingStatus) setMyOnboardingStatus(emp.onboardingStatus);
+                }}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
 
       {/* Admin Notice Banner when System is Locked for Non-Admin Staff */}
       {isSystemLocked && isSuperOrAdmin && (

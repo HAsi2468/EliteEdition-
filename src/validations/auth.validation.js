@@ -17,6 +17,13 @@ const login = {
 	}),
 };
 
+const employeeLogin = {
+	body: Joi.object().keys({
+		contactNumber: Joi.string().required(),
+		pin: Joi.string().required(),
+	}),
+};
+
 const forgotPassword = {
 	body: Joi.object().keys({
 		email: Joi.string().email().required(),
@@ -35,6 +42,7 @@ const resetPassword = {
 module.exports = {
 	register,
 	login,
+	employeeLogin,
 	forgotPassword,
 	resetPassword,
 };

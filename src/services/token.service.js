@@ -120,7 +120,35 @@ async function rotateRefreshToken(refreshToken) {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'Malformed refresh token payload');
   }
 
-  const user = await userService.getUserById(userId);
+  let user = await userService.getUserById(userId);
+  if (!user) {
+    try {
+      const Employee = require('../db/models/employee.model');
+      const emp = await Employee.findById(userId)
+        .populate('positionId', 'name department')
+        .lean();
+      if (emp && emp.isActive !== false) {
+        user = {
+          _id: emp._id,
+          id: String(emp._id),
+          employeeId: String(emp._id),
+          employeeCode: emp.employeeCode,
+          name: emp.name,
+          contactNumber: emp.contactNumber,
+          avatarUrl: emp.imageUrl || '',
+          role: 'employee',
+          isEmployee: true,
+          isActive: true,
+          status: 'Active',
+          department: emp.positionId?.department || 'Staff',
+          positionName: emp.positionId?.name || '',
+          allowedCompanies: Array.isArray(emp.allowedCompanies) ? emp.allowedCompanies : [],
+          onboardingStatus: emp.onboardingStatus,
+          mustChangePin: Boolean(emp.mustChangePin),
+        };
+      }
+    } catch (_) {}
+  }
   if (!user) {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'User account not found or deactivated');
   }

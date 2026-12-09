@@ -36,6 +36,8 @@ mongoose.plugin(realtimePlugin);
 const db = {
   user: require('./user.model'),
   User: require('./user.model'),
+  Employee: require('./employee.model'),
+  Position: require('./position.model'),
   Product: require('./product.model'),
   InventoryProduct: require('./inventoryProduct.model'),
   SaleOrder: require('./saleOrder.model'),
