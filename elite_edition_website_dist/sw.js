@@ -1,6 +1,6 @@
 // Service Worker for Elite Edition Enterprise ERP
 // High performance, offline-capable PWA with strict company data isolation
-const CACHE_VERSION = 'v3.0.2';
+const CACHE_VERSION = 'v3.0.3';
 const STATIC_CACHE = `elite-erp-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `elite-erp-runtime-${CACHE_VERSION}`;
 
@@ -29,6 +29,7 @@ const PRECACHE_ASSETS = [
   '/index.html',
   '/offline.html',
   '/manifest.webmanifest',
+  '/manifest.webmanifest?v=3.0.0',
   '/Logo.png',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
@@ -153,7 +154,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         }).catch(() => {
-          // Network failure silently handled when serving cached version
+          return cachedResponse || Response.error();
         });
 
         return cachedResponse || fetchPromise;

@@ -134,9 +134,9 @@ const setupSockets = (io) => {
         }
       }
       const raw = socket.handshake.auth?.token ||
-                    socket.handshake.query?.token ||
-                    (socket.handshake.headers.authorization && socket.handshake.headers.authorization.replace(/^Bearer\s+/i, '')) ||
-                    cookieToken;
+        socket.handshake.query?.token ||
+        (socket.handshake.headers.authorization && socket.handshake.headers.authorization.replace(/^Bearer\s+/i, '')) ||
+        cookieToken;
 
       if (!raw) {
         return next(new Error('unauthorized'));
@@ -179,7 +179,7 @@ const setupSockets = (io) => {
                 name: client.username || client.companyName
               };
             }
-          } catch (cErr) {}
+          } catch (cErr) { }
         }
 
         // Resilient fallback during transient DB contention if token is cryptographically verified
@@ -241,7 +241,7 @@ const setupSockets = (io) => {
 
   try {
     require('../controllers/communicationAdvanced.controller').startChatBackgroundWorkers(io);
-  } catch (e) {}
+  } catch (e) { }
 
   io.on('connection', (socket) => {
     const { id, companyId } = socket.data?.user || { id: socket.userId, companyId: 'digital_print' };
@@ -279,9 +279,9 @@ const setupSockets = (io) => {
               systemLockMessage: cfg.systemLockMessage || '',
             });
           }
-        }).catch(() => {});
+        }).catch(() => { });
       }
-    } catch (e) {}
+    } catch (e) { }
 
     socket.on('system:get_lock_status', async (callback) => {
       try {
@@ -309,9 +309,9 @@ const setupSockets = (io) => {
       if (!canonical) return;
 
       const isAllowed = !socket.user ||
-                        (socket.authorizedCompanies && socket.authorizedCompanies.includes(canonical)) ||
-                        socket.user.isMainAdmin ||
-                        socket.user.role === 'super_admin';
+        (socket.authorizedCompanies && socket.authorizedCompanies.includes(canonical)) ||
+        socket.user.isMainAdmin ||
+        socket.user.role === 'super_admin';
 
       if (isAllowed) {
         for (const existingRoom of socket.rooms) {
@@ -458,8 +458,8 @@ const setupSockets = (io) => {
       if (roomId.startsWith('company:')) {
         const targetCid = roomId.replace('company:', '');
         const isAllowed = !socket.user ||
-                          (socket.authorizedCompanies && socket.authorizedCompanies.includes(targetCid)) ||
-                          socket.user?.isMainAdmin;
+          (socket.authorizedCompanies && socket.authorizedCompanies.includes(targetCid)) ||
+          socket.user?.isMainAdmin;
         if (!isAllowed) {
           console.warn(`[Socket Security] Unauthorized room join rejected: ${roomId} for ${socket.id}`);
           return;
@@ -481,7 +481,7 @@ const setupSockets = (io) => {
               return;
             }
           }
-        } catch (e) {}
+        } catch (e) { }
       }
       socket.join(roomId);
       socket.activeRoomId = String(roomId);
@@ -827,7 +827,7 @@ const setupSockets = (io) => {
                     roomId: String(roomId),
                     type: 'mention'
                   }
-                }, { urgency: 'high' }).catch(() => {});
+                }, { urgency: 'high' }).catch(() => { });
               }
             }
 
@@ -839,8 +839,8 @@ const setupSockets = (io) => {
                 message: savedDoc,
                 user: socket.user || senderObj,
                 io
-              }).catch(() => {});
-            } catch (_) {}
+              }).catch(() => { });
+            } catch (_) { }
 
             try {
               const signedCopyBotService = require('../services/signedCopyBot.service');
@@ -849,8 +849,8 @@ const setupSockets = (io) => {
                 message: savedDoc,
                 user: socket.user || senderObj,
                 io
-              }).catch(() => {});
-            } catch (_) {}
+              }).catch(() => { });
+            } catch (_) { }
 
             try {
               const sampleTrackingBotService = require('../services/sampleTrackingBot.service');
@@ -859,8 +859,8 @@ const setupSockets = (io) => {
                 message: savedDoc,
                 user: socket.user || senderObj,
                 io
-              }).catch(() => {});
-            } catch (_) {}
+              }).catch(() => { });
+            } catch (_) { }
           } catch (saveErr) {
             if (saveErr?.code !== 11000) {
               console.error('[Socket send-message async DB save error]:', saveErr.message);
@@ -1029,9 +1029,9 @@ const setupSockets = (io) => {
           tags: Array.isArray(tags) ? tags.map((t) => (typeof t === 'string' ? t : t.text)).filter(Boolean) : [],
           checklist: Array.isArray(checklist || subTasks)
             ? (checklist || subTasks).map((s) => ({
-                text: s.text || s.title || 'Subtask',
-                completed: Boolean(s.completed)
-              }))
+              text: s.text || s.title || 'Subtask',
+              completed: Boolean(s.completed)
+            }))
             : []
         });
 
@@ -1070,7 +1070,7 @@ const setupSockets = (io) => {
           io.to(roomId).emit('receive-message', populatedMessage);
           invalidateGroupMessagesCache(roomId);
         }
-        
+
         // Emit a separate event for the Kanban board to update live within company room
         const fullyPopulatedTask = await Task.findById(newTask._id)
           .populate('assignees', 'name email role department avatar')
@@ -1105,17 +1105,17 @@ const setupSockets = (io) => {
         if (normalizedStatus === 'Done') {
           updateObj.completedAt = new Date();
         }
-        
+
         const updatedTask = await Task.findByIdAndUpdate(
           taskId,
           updateObj,
           { new: true }
         )
-        .populate('assignees', 'name email role department avatar')
-        .populate('createdBy', 'name email role')
-        .populate('comments.sender', 'name username email')
-        .populate('timeLogs.user', 'name username email')
-        .populate('checklist.assignedTo', 'name email');
+          .populate('assignees', 'name email role department avatar')
+          .populate('createdBy', 'name email role')
+          .populate('comments.sender', 'name username email')
+          .populate('timeLogs.user', 'name username email')
+          .populate('checklist.assignedTo', 'name email');
 
         // Broadcast to relevant company room so their UI flips the status color
         const taskCompany = updatedTask?.companyId ? normalizeCompanyId(updatedTask.companyId) : (socket.activeCompanyId || 'digital_print');
@@ -1146,11 +1146,11 @@ const setupSockets = (io) => {
           updateFields,
           { new: true }
         )
-        .populate('assignees', 'name email role department avatar')
-        .populate('createdBy', 'name email role')
-        .populate('comments.sender', 'name username email')
-        .populate('timeLogs.user', 'name username email')
-        .populate('checklist.assignedTo', 'name email');
+          .populate('assignees', 'name email role department avatar')
+          .populate('createdBy', 'name email role')
+          .populate('comments.sender', 'name username email')
+          .populate('timeLogs.user', 'name username email')
+          .populate('checklist.assignedTo', 'name email');
 
         // Broadcast updated task details to company room
         const taskCompany = updatedTask?.companyId ? normalizeCompanyId(updatedTask.companyId) : (socket.activeCompanyId || 'digital_print');
@@ -1330,15 +1330,15 @@ const setupSockets = (io) => {
               previousMemberIds,
               nextMemberIds: room.members,
               io,
-            }).catch(() => {});
-          } catch (_) {}
+            }).catch(() => { });
+          } catch (_) { }
         }
-        
+
         const populatedRoom = await ChatRoom.findById(roomId).populate('members', 'name email');
-        
+
         // Broadcast to everyone in the room
         io.to(roomId).emit('room-settings-updated', populatedRoom);
-        
+
         // Notify members in their personal channels
         if (populatedRoom.members && Array.isArray(populatedRoom.members)) {
           populatedRoom.members.forEach((m) => {
@@ -1466,7 +1466,7 @@ const setupSockets = (io) => {
         const fabInfo = card.fabric || 'N/A';
         const qtyInfo = card.totalMtr ? `${card.totalMtr}m` : '0m';
         const botMessageContent = `🤖 **Bot Log:** Job Card **#${card.jobNo}** (${card.party || 'Client'}) stage changed to **'${newStage}'** | Design: **${desInfo}** | Fabric: **${fabInfo}** by **${actorName || 'Operator'}**.`;
-        
+
         const botMsg = await ChatMessageModel.create({
           roomId,
           senderId: actorId || card.orderChatRoomId,
@@ -1511,7 +1511,7 @@ const setupSockets = (io) => {
               actorName: actorName || 'Operator'
             }).catch((e) => console.warn('[WebPush] Job stage update push notice:', e.message));
           }
-        } catch (e) {}
+        } catch (e) { }
 
         if (typeof callback === 'function') {
           callback({ success: true, jobCardId, newStage, prevStage });

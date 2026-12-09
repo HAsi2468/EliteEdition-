@@ -134,7 +134,7 @@ const getPrintConfig = async (req, res) => {
 const updatePrintConfig = async (req, res) => {
   try {
     const { action, field, value, machineName, categoryName, companyData } = req.body;
-    
+
     let config = await getConfig();
 
     if (action === 'set_company') {
@@ -190,7 +190,7 @@ const updatePrintConfig = async (req, res) => {
       if (!machineName) return res.status(httpStatus.BAD_REQUEST).send('Missing machineName');
       const machine = config.machines.find(m => m.name === machineName);
       if (!machine) return res.status(httpStatus.BAD_REQUEST).send('Machine not found');
-      
+
       if (action === 'add') {
         if (!machine.profiles.includes(value)) machine.profiles.push(value);
       } else if (action === 'remove') {
@@ -224,7 +224,7 @@ const updatePrintConfig = async (req, res) => {
       config[field] = value;
     } else {
       if (!config[field]) config[field] = [];
-      
+
       if (action === 'add') {
         if (!config[field].includes(value)) config[field].push(value);
       } else if (action === 'remove') {

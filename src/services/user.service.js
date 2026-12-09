@@ -35,107 +35,107 @@ async function getUserById(id) {
 }
 
 async function createUser(req) {
-  const {
-    email,
-    name,
-    password,
-    role,
-    permissions,
-    isMainAdmin,
-    allowedCompanies,
-    department,
-    canManageTasks,
-    canBroadcastChat,
-    canExportReports,
-    canDeleteRecords,
-    canViewFinancials,
-    status
-  } = req.body;
-  // Validate required role field
-  if (!role) {
-    throw new ApiError(httpStatus.BAD_REQUEST, '`role` is required');
-  }
+	const {
+		email,
+		name,
+		password,
+		role,
+		permissions,
+		isMainAdmin,
+		allowedCompanies,
+		department,
+		canManageTasks,
+		canBroadcastChat,
+		canExportReports,
+		canDeleteRecords,
+		canViewFinancials,
+		status
+	} = req.body;
+	// Validate required role field
+	if (!role) {
+		throw new ApiError(httpStatus.BAD_REQUEST, '`role` is required');
+	}
 
-  const requesterEmail = (req.user?.email || '').toLowerCase();
-  const isMasterAdmin = requesterEmail === MASTER_ADMIN_EMAIL;
-  const isRequesterMainAdmin = req.user?.isMainAdmin === true || isMasterAdmin;
-  const isCompanyAdmin = req.user?.role === 'admin' && !isRequesterMainAdmin;
+	const requesterEmail = (req.user?.email || '').toLowerCase();
+	const isMasterAdmin = requesterEmail === MASTER_ADMIN_EMAIL;
+	const isRequesterMainAdmin = req.user?.isMainAdmin === true || isMasterAdmin;
+	const isCompanyAdmin = req.user?.role === 'admin' && !isRequesterMainAdmin;
 
-  let finalAllowedCompanies = Array.isArray(allowedCompanies)
-    ? allowedCompanies
-    : ['Elite Online', 'Elite Digital Print', 'Elite Stitching', 'Elite Edition', 'Elite Fabtex', 'Sobise', 'Ethno wear', 'Yamunaji', 'EXEDP'];
+	let finalAllowedCompanies = Array.isArray(allowedCompanies)
+		? allowedCompanies
+		: ['Elite Online', 'Elite Digital Print', 'Elite Stitching', 'Elite Edition', 'Elite Fabtex', 'Sobise', 'Ethno wear', 'Yamunaji', 'EXEDP'];
 
-  if (isCompanyAdmin) {
-    if (isMainAdmin) {
-      throw new ApiError(httpStatus.FORBIDDEN, 'Company Admins cannot create Main Admin accounts.');
-    }
-    const requesterAllowed = Array.isArray(req.user?.allowedCompanies) ? req.user.allowedCompanies : [];
-    finalAllowedCompanies = finalAllowedCompanies.filter(c => requesterAllowed.includes(c));
-    if (finalAllowedCompanies.length === 0) {
-      finalAllowedCompanies = requesterAllowed;
-    }
-  }
+	if (isCompanyAdmin) {
+		if (isMainAdmin) {
+			throw new ApiError(httpStatus.FORBIDDEN, 'Company Admins cannot create Main Admin accounts.');
+		}
+		const requesterAllowed = Array.isArray(req.user?.allowedCompanies) ? req.user.allowedCompanies : [];
+		finalAllowedCompanies = finalAllowedCompanies.filter(c => requesterAllowed.includes(c));
+		if (finalAllowedCompanies.length === 0) {
+			finalAllowedCompanies = requesterAllowed;
+		}
+	}
 
-  const hashedPassword = await encryptData(password);
-  const user = await getUserByEmail(email);
+	const hashedPassword = await encryptData(password);
+	const user = await getUserByEmail(email);
 
-  if (user) {
-    throw new ApiError(httpStatus.CONFLICT, 'This email already exists');
-  }
+	if (user) {
+		throw new ApiError(httpStatus.CONFLICT, 'This email already exists');
+	}
 
-  const createdUserDoc = await db.user.create({
-    name,
-    email,
-    password: hashedPassword,
-    role,
-    isMainAdmin: isCompanyAdmin ? false : Boolean(isMainAdmin),
-    allowedCompanies: finalAllowedCompanies,
-    permissions: permissions || [],
-    department: department || 'General',
-    canManageTasks: canManageTasks !== undefined ? Boolean(canManageTasks) : true,
-    canBroadcastChat: canBroadcastChat !== undefined ? Boolean(canBroadcastChat) : true,
-    canExportReports: canExportReports !== undefined ? Boolean(canExportReports) : true,
-    canDeleteRecords: canDeleteRecords !== undefined ? Boolean(canDeleteRecords) : true,
-    canViewFinancials: canViewFinancials !== undefined ? Boolean(canViewFinancials) : true,
-    canCreateJobCards: req.body.canCreateJobCards !== undefined ? Boolean(req.body.canCreateJobCards) : true,
-    canEditJobCards: req.body.canEditJobCards !== undefined ? Boolean(req.body.canEditJobCards) : true,
-    canDeleteJobCards: req.body.canDeleteJobCards !== undefined ? Boolean(req.body.canDeleteJobCards) : true,
-    canAdvanceJobStage: req.body.canAdvanceJobStage !== undefined ? Boolean(req.body.canAdvanceJobStage) : true,
-    canViewJobCosts: req.body.canViewJobCosts !== undefined ? Boolean(req.body.canViewJobCosts) : true,
-    canCreateDesigns: req.body.canCreateDesigns !== undefined ? Boolean(req.body.canCreateDesigns) : true,
-    canEditDesigns: req.body.canEditDesigns !== undefined ? Boolean(req.body.canEditDesigns) : true,
-    canDeleteDesigns: req.body.canDeleteDesigns !== undefined ? Boolean(req.body.canDeleteDesigns) : true,
-    canViewDesignCosts: req.body.canViewDesignCosts !== undefined ? Boolean(req.body.canViewDesignCosts) : true,
-    canAddFabricInward: req.body.canAddFabricInward !== undefined ? Boolean(req.body.canAddFabricInward) : true,
-    canIssueFabricOutward: req.body.canIssueFabricOutward !== undefined ? Boolean(req.body.canIssueFabricOutward) : true,
-    canTransferFabricLot: req.body.canTransferFabricLot !== undefined ? Boolean(req.body.canTransferFabricLot) : true,
-    canDeleteFabricLogs: req.body.canDeleteFabricLogs !== undefined ? Boolean(req.body.canDeleteFabricLogs) : true,
-    canViewFabricPrices: req.body.canViewFabricPrices !== undefined ? Boolean(req.body.canViewFabricPrices) : true,
-    canCreateInvoices: req.body.canCreateInvoices !== undefined ? Boolean(req.body.canCreateInvoices) : true,
-    canEditInvoiceRates: req.body.canEditInvoiceRates !== undefined ? Boolean(req.body.canEditInvoiceRates) : true,
-    canCancelInvoices: req.body.canCancelInvoices !== undefined ? Boolean(req.body.canCancelInvoices) : true,
-    canRecordPayments: req.body.canRecordPayments !== undefined ? Boolean(req.body.canRecordPayments) : true,
-    canCreateStitchingJobs: req.body.canCreateStitchingJobs !== undefined ? Boolean(req.body.canCreateStitchingJobs) : true,
-    canIssueStitchingChallans: req.body.canIssueStitchingChallans !== undefined ? Boolean(req.body.canIssueStitchingChallans) : true,
-    canManageWorkerRates: req.body.canManageWorkerRates !== undefined ? Boolean(req.body.canManageWorkerRates) : true,
-    status: status || 'Active',
-  });
+	const createdUserDoc = await db.user.create({
+		name,
+		email,
+		password: hashedPassword,
+		role,
+		isMainAdmin: isCompanyAdmin ? false : Boolean(isMainAdmin),
+		allowedCompanies: finalAllowedCompanies,
+		permissions: permissions || [],
+		department: department || 'General',
+		canManageTasks: canManageTasks !== undefined ? Boolean(canManageTasks) : true,
+		canBroadcastChat: canBroadcastChat !== undefined ? Boolean(canBroadcastChat) : true,
+		canExportReports: canExportReports !== undefined ? Boolean(canExportReports) : true,
+		canDeleteRecords: canDeleteRecords !== undefined ? Boolean(canDeleteRecords) : true,
+		canViewFinancials: canViewFinancials !== undefined ? Boolean(canViewFinancials) : true,
+		canCreateJobCards: req.body.canCreateJobCards !== undefined ? Boolean(req.body.canCreateJobCards) : true,
+		canEditJobCards: req.body.canEditJobCards !== undefined ? Boolean(req.body.canEditJobCards) : true,
+		canDeleteJobCards: req.body.canDeleteJobCards !== undefined ? Boolean(req.body.canDeleteJobCards) : true,
+		canAdvanceJobStage: req.body.canAdvanceJobStage !== undefined ? Boolean(req.body.canAdvanceJobStage) : true,
+		canViewJobCosts: req.body.canViewJobCosts !== undefined ? Boolean(req.body.canViewJobCosts) : true,
+		canCreateDesigns: req.body.canCreateDesigns !== undefined ? Boolean(req.body.canCreateDesigns) : true,
+		canEditDesigns: req.body.canEditDesigns !== undefined ? Boolean(req.body.canEditDesigns) : true,
+		canDeleteDesigns: req.body.canDeleteDesigns !== undefined ? Boolean(req.body.canDeleteDesigns) : true,
+		canViewDesignCosts: req.body.canViewDesignCosts !== undefined ? Boolean(req.body.canViewDesignCosts) : true,
+		canAddFabricInward: req.body.canAddFabricInward !== undefined ? Boolean(req.body.canAddFabricInward) : true,
+		canIssueFabricOutward: req.body.canIssueFabricOutward !== undefined ? Boolean(req.body.canIssueFabricOutward) : true,
+		canTransferFabricLot: req.body.canTransferFabricLot !== undefined ? Boolean(req.body.canTransferFabricLot) : true,
+		canDeleteFabricLogs: req.body.canDeleteFabricLogs !== undefined ? Boolean(req.body.canDeleteFabricLogs) : true,
+		canViewFabricPrices: req.body.canViewFabricPrices !== undefined ? Boolean(req.body.canViewFabricPrices) : true,
+		canCreateInvoices: req.body.canCreateInvoices !== undefined ? Boolean(req.body.canCreateInvoices) : true,
+		canEditInvoiceRates: req.body.canEditInvoiceRates !== undefined ? Boolean(req.body.canEditInvoiceRates) : true,
+		canCancelInvoices: req.body.canCancelInvoices !== undefined ? Boolean(req.body.canCancelInvoices) : true,
+		canRecordPayments: req.body.canRecordPayments !== undefined ? Boolean(req.body.canRecordPayments) : true,
+		canCreateStitchingJobs: req.body.canCreateStitchingJobs !== undefined ? Boolean(req.body.canCreateStitchingJobs) : true,
+		canIssueStitchingChallans: req.body.canIssueStitchingChallans !== undefined ? Boolean(req.body.canIssueStitchingChallans) : true,
+		canManageWorkerRates: req.body.canManageWorkerRates !== undefined ? Boolean(req.body.canManageWorkerRates) : true,
+		status: status || 'Active',
+	});
 
-  const createdUser = createdUserDoc.toObject();
-  createdUser.id = createdUser._id.toString();
+	const createdUser = createdUserDoc.toObject();
+	createdUser.id = createdUser._id.toString();
 
-  recordAuditLog({
-    req,
-    category: 'USER',
-    action: 'USER_CREATED',
-    targetType: 'User',
-    targetId: createdUser.id,
-    targetLabel: `${createdUser.name || ''} (${createdUser.email})`,
-    allowedCompanies: createdUser.allowedCompanies,
-    details: { role: createdUser.role, isMainAdmin: createdUser.isMainAdmin, status: createdUser.status },
-  });
+	recordAuditLog({
+		req,
+		category: 'USER',
+		action: 'USER_CREATED',
+		targetType: 'User',
+		targetId: createdUser.id,
+		targetLabel: `${createdUser.name || ''} (${createdUser.email})`,
+		allowedCompanies: createdUser.allowedCompanies,
+		details: { role: createdUser.role, isMainAdmin: createdUser.isMainAdmin, status: createdUser.status },
+	});
 
-  return createdUser;
+	return createdUser;
 }
 
 async function getUsers(req) {

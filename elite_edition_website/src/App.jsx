@@ -684,7 +684,7 @@ export default function App() {
         const st = res?.employee?.onboardingStatus || 'pending_submission';
         setMyOnboardingStatus(st);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [isAuthenticated, currentUser?.id, currentUser?._id]);
 
   useEffect(() => {
@@ -1319,6 +1319,9 @@ export default function App() {
   };
 
   const handleApplyUpdate = () => {
+    try {
+      sessionStorage.setItem('elite_user_requested_update', '1');
+    } catch (_) {}
     if (updateWaitingWorker) {
       updateWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
     } else {
@@ -1819,7 +1822,7 @@ export default function App() {
       try {
         localStorage.setItem('elite_active_dept', navDept);
         localStorage.setItem('elite_active_department', navDept);
-      } catch (e) {}
+      } catch (e) { }
     }
     setActiveTab(tab);
     setMobileMenuOpen(false);

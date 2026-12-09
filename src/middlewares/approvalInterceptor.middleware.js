@@ -277,7 +277,7 @@ const approvalInterceptor = async (req, res, next) => {
           };
         }
       }
-    } catch (_) {}
+    } catch (_) { }
 
     if (!globalPolicy.enabled) {
       return next();

@@ -125,7 +125,7 @@ const requireAuth = async (req, res, next) => {
       try {
         const { clearAuthCookies } = require('../controllers/auth.controller');
         if (typeof clearAuthCookies === 'function') clearAuthCookies(res, req);
-      } catch (_) {}
+      } catch (_) { }
       return res.status(401).json({
         success: false,
         code: 'SESSION_REVOKED',
@@ -142,7 +142,7 @@ const requireAuth = async (req, res, next) => {
       try {
         const { clearAuthCookies } = require('../controllers/auth.controller');
         if (typeof clearAuthCookies === 'function') clearAuthCookies(res);
-      } catch (_) {}
+      } catch (_) { }
       return res.status(401).json({
         success: false,
         code: 'INVALID_TOKEN',
@@ -160,7 +160,7 @@ const requireAuth = async (req, res, next) => {
           try {
             const { clearAuthCookies } = require('../controllers/auth.controller');
             if (typeof clearAuthCookies === 'function') clearAuthCookies(res);
-          } catch (_) {}
+          } catch (_) { }
           return res.status(401).json({
             success: false,
             code: 'SESSION_REVOKED',
@@ -168,7 +168,7 @@ const requireAuth = async (req, res, next) => {
           });
         }
       }
-    } catch (_) {}
+    } catch (_) { }
 
     const userId = decoded.id || decoded.userId || decoded._id || decoded.sub;
     if (!userId) {
@@ -194,7 +194,7 @@ const requireAuth = async (req, res, next) => {
           try {
             const { clearAuthCookies } = require('../controllers/auth.controller');
             if (typeof clearAuthCookies === 'function') clearAuthCookies(res, req);
-          } catch (_) {}
+          } catch (_) { }
           return res.status(401).json({
             success: false,
             code: 'SESSION_REVOKED',
@@ -358,7 +358,7 @@ const requireAuth = async (req, res, next) => {
         try {
           const { clearAuthCookies } = require('../controllers/auth.controller');
           if (typeof clearAuthCookies === 'function') clearAuthCookies(res, req);
-        } catch (_) {}
+        } catch (_) { }
         return res.status(401).json({
           success: false,
           code: 'SESSION_REVOKED',
@@ -411,10 +411,10 @@ const requireAdmin = (req, res, next) => {
   }
 
   const isAdmin = req.user.role === 'admin' ||
-                  req.user.role === 'super_admin' ||
-                  req.user.isAdmin === true ||
-                  req.user.isMainAdmin === true ||
-                  req.user.email === 'harshitsidapara2468@gmail.com';
+    req.user.role === 'super_admin' ||
+    req.user.isAdmin === true ||
+    req.user.isMainAdmin === true ||
+    req.user.email === 'harshitsidapara2468@gmail.com';
 
   if (!isAdmin) {
     return res.status(403).json({

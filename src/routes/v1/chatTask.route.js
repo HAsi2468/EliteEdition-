@@ -89,7 +89,7 @@ function verifyFileSignature(buffer, ext) {
   // Legacy MS Office (DOC/XLS): D0 CF 11 E0
   if (cleanExt === '.doc' || cleanExt === '.xls') {
     return (buffer[0] === 0xD0 && buffer[1] === 0xCF && buffer[2] === 0x11 && buffer[3] === 0xE0) ||
-           (buffer[0] === 0x50 && buffer[1] === 0x4B);
+      (buffer[0] === 0x50 && buffer[1] === 0x4B);
   }
   // Text formats: CSV / plain text / SVG / Markdown / JSON (no null bytes in initial chunk)
   if (cleanExt === '.csv' || cleanExt === '.txt' || cleanExt === '.svg' || cleanExt === '.md' || cleanExt === '.json' || cleanExt === '.tsv') {
@@ -174,7 +174,7 @@ router.post('/upload', (req, res, next) => {
     // Verify magic bytes signature matches extension
     if (!verifyFileSignature(fileBuffer, fileExt)) {
       if (req.file.path && fs.existsSync(req.file.path)) {
-        try { fs.unlinkSync(req.file.path); } catch (e) {}
+        try { fs.unlinkSync(req.file.path); } catch (e) { }
       }
       return res.status(415).json({
         success: false,
@@ -190,7 +190,7 @@ router.post('/upload', (req, res, next) => {
       const ext = path.extname(cleanOriginalName) || '.bin';
       const rawBase = sanitizeUnicodeKeyName(path.basename(cleanOriginalName, ext));
       const fileName = `${rawBase || 'file'}-${uniqueSuffix}${ext}`;
-      
+
       const r2Url = await uploadToR2({
         buffer: fileBuffer,
         fileName,
@@ -201,7 +201,7 @@ router.post('/upload', (req, res, next) => {
 
       // Cleanup local temp file if it was saved on disk
       if (req.file.path && fs.existsSync(req.file.path)) {
-        try { fs.unlinkSync(req.file.path); } catch (e) {}
+        try { fs.unlinkSync(req.file.path); } catch (e) { }
       }
 
       return res.json({
@@ -220,8 +220,8 @@ router.post('/upload', (req, res, next) => {
     const host = req.get('host');
     const protocol = req.protocol;
     const fileUrl = `${protocol}://${host}/uploads/${encodeURI(req.file.filename)}`;
-    return res.json({ 
-      success: true, 
+    return res.json({
+      success: true,
       fileUrl,
       url: fileUrl,
       fileName: cleanOriginalName,
@@ -300,7 +300,7 @@ router.get('/rooms', communicationController.getGroups);
 router.post('/broadcast-today-data', requireAdmin, async (req, res) => {
   try {
     await syncCommunicationGroups();
-    
+
     const now = new Date();
     const startOfDay = new Date(now.setHours(0, 0, 0, 0));
     const endOfDay = new Date(now.setHours(23, 59, 59, 999));
@@ -354,7 +354,7 @@ router.post('/broadcast-today-data', requireAdmin, async (req, res) => {
         `✅ **Total Payments Received**: ₹ ${totalPaidAmount.toLocaleString('en-IN')}\n` +
         `⏳ **Outstanding Balance**: ₹ ${pendingBalance.toLocaleString('en-IN')}\n\n` +
         `*System Report automatically broadcasted to [EDP] Billing & Invoicing Group.*`;
-      
+
       await ChatMessage.create({ roomId: billingRoom._id, senderId: adminUser._id, content: msgText, type: 'text' });
     }
 
@@ -420,7 +420,7 @@ router.post('/rooms', async (req, res) => {
     const { name, type, members } = req.body;
     const room = await ChatRoom.create({ name, type, members });
     const populatedRoom = await ChatRoom.findById(room._id).populate('members', 'name email');
-    
+
     // Broadcast room-created notification to all members' personal channels
     const io = req.app.get('socketio');
     if (io && populatedRoom.members) {
@@ -442,7 +442,7 @@ router.get('/rooms/:roomId/messages', requireGroupAccess, async (req, res) => {
   try {
     const { limit = 50, before } = req.query;
     const query = { roomId: req.params.roomId };
-    
+
     if (before) {
       query._id = { $lt: before };
     }
@@ -554,12 +554,12 @@ router.get('/tasks/export', async (req, res) => {
     tasks.forEach(task => {
       const assigneeNames = (task.assignees || []).map(a => a?.name || a?.email || String(a)).join(', ');
       const tagText = (task.tags || []).map(t => typeof t === 'string' ? t : t.text).filter(Boolean).join(', ');
-      
+
       const checklistItems = task.checklist || [];
       const totalSub = checklistItems.length;
       const completedSub = checklistItems.filter(s => s.completed).length;
       const subtaskStr = totalSub > 0 ? `${completedSub}/${totalSub} completed` : 'N/A';
-      
+
       const totalHours = (task.timeLogs || []).reduce((acc, curr) => {
         const hrs = typeof curr.hours === 'number' ? curr.hours : ((curr.minutes || 0) / 60);
         return acc + hrs;
@@ -581,7 +581,7 @@ router.get('/tasks/export', async (req, res) => {
     });
 
     worksheet.getRow(1).font = { bold: true };
-    
+
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

@@ -34,7 +34,7 @@ const fireInAppToast = (title, message, type = 'info') => {
     window.dispatchEvent(new CustomEvent('elite-push-notification', {
       detail: { title, message, type, timestamp: Date.now() }
     }));
-  } catch (e) {}
+  } catch (e) { }
 };
 
 export const SocketProvider = ({ children }) => {
@@ -50,7 +50,7 @@ export const SocketProvider = ({ children }) => {
         const u = JSON.parse(rawUser);
         userId = u.id || u._id || null;
       }
-    } catch (e) {}
+    } catch (e) { }
     return socketManager.init(companyId, null, userId);
   };
 
@@ -69,7 +69,7 @@ export const SocketProvider = ({ children }) => {
         const u = JSON.parse(rawUser);
         userId = u.id || u._id || null;
       }
-    } catch (e) {}
+    } catch (e) { }
 
     // Initialize central socket manager
     const newSocket = socketManager.init(companyId, null, userId);
