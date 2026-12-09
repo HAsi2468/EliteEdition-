@@ -4362,7 +4362,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
               Workforce Time Logs &amp; Utilization Summary
             </h3>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1.2rem' }}>
+            <div className="glass-scroll-track" style={{ marginBottom: '1rem' }}>
               <div style={{ padding: '1rem', borderRadius: '10px', background: 'rgba(37, 99, 235, 0.16)', border: '1px solid rgba(56, 189, 248, 0.35)' }}>
                 <div style={{ fontSize: '0.75rem', color: '#93c5fd', fontWeight: 700 }}>Total Hours Logged</div>
                 <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#38bdf8', marginTop: '4px' }}>

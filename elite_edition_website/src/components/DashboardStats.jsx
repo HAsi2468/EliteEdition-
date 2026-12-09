@@ -240,17 +240,9 @@ function DashboardStats({ items = [], sales = [], salesSummary = null }) {
         ))}
       </div>
 
-      {/* ── TIER 3: RESPONSIVE KPI CARDS GRID (All 5 fit cleanly without right-edge clipping) ── */}
-      <div
-        className="eon-kpi-grid"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-          gap: '0.85rem',
-          width: '100%'
-        }}
-      >
-        <div className="glass-calc-card" style={{ minWidth: 0 }}>
+      {/* ── TIER 3: HORIZONTAL SCROLL KPI CARDS TRACK ── */}
+      <div className="glass-scroll-track">
+        <div className="glass-calc-card">
           <span className="glass-calc-title">Sales Revenue ({stats.isFullWindow ? 'All-Time' : `Latest ${stats.sampleOrders}`})</span>
           <span className="glass-calc-value" style={{ color: '#38bdf8' }}>
             <CountUpNumber value={totalRevenue} prefix="₹" />
@@ -258,15 +250,15 @@ function DashboardStats({ items = [], sales = [], salesSummary = null }) {
           <span className="glass-calc-sub">{stats.isFullWindow ? 'Full Sales Register Total' : `Sample of ${stats.sampleOrders} recent orders`}</span>
         </div>
 
-        <div className="glass-calc-card" style={{ minWidth: 0 }}>
+        <div className="glass-calc-card">
           <span className="glass-calc-title">Total Orders ({stats.isFullWindow ? 'All-Time' : `Latest ${stats.sampleOrders}`})</span>
-          <span className="glass-calc-value" style={{ color: '#ffffff' }}>
+          <span className="glass-calc-value" style={{ color: 'var(--text-primary, #ffffff)' }}>
             <CountUpNumber value={totalOrders} />
           </span>
           <span className="glass-calc-sub">{deliveredOrders.toLocaleString('en-IN')} Delivered Orders</span>
         </div>
 
-        <div className="glass-calc-card" style={{ minWidth: 0 }}>
+        <div className="glass-calc-card">
           <span className="glass-calc-title">Avg Order Value</span>
           <span className="glass-calc-value" style={{ color: '#c084fc' }}>
             <CountUpNumber value={avgOrderValue} prefix="₹" />
@@ -274,7 +266,7 @@ function DashboardStats({ items = [], sales = [], salesSummary = null }) {
           <span className="glass-calc-sub">Per Customer Order</span>
         </div>
 
-        <div className="glass-calc-card" style={{ minWidth: 0 }}>
+        <div className="glass-calc-card">
           <span className="glass-calc-title">Available Stock</span>
           <span className="glass-calc-value" style={{ color: '#34d399' }}>
             <CountUpNumber value={totalStock} suffix=" Pcs" />
@@ -282,7 +274,7 @@ function DashboardStats({ items = [], sales = [], salesSummary = null }) {
           <span className="glass-calc-sub">Across {totalUnique} SKUs</span>
         </div>
 
-        <div className="glass-calc-card" style={{ minWidth: 0 }}>
+        <div className="glass-calc-card">
           <span className="glass-calc-title">Potential Profit</span>
           <span className="glass-calc-value" style={{ color: '#fbbf24' }}>
             <CountUpNumber value={potentialProfit} prefix="₹" />

@@ -2845,7 +2845,7 @@ export default function RawMaterialsPanel({ companyEntity = 'Elite Digital Print
         {activeTab === 'sister_inward' && (
           <div>
             {/* Header / Summary Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
+            <div className="glass-scroll-track" style={{ marginBottom: '1.25rem' }}>
               <div className="glass-panel" style={{ padding: '1rem', borderLeft: '4px solid #3b82f6', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Inwards</span>

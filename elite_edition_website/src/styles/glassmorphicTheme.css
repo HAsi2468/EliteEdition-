@@ -1096,32 +1096,43 @@ body.glass-theme-active textarea::placeholder {
 
 /* Horizontal Scroll Card Track for Key Details */
 .glass-scroll-track {
-  display: flex;
-  gap: 1rem;
-  overflow-x: auto;
-  overflow-y: hidden;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  gap: 0.85rem !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
   padding-bottom: 8px;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
   animation: glassScreenEntrance 0.40s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards;
+}
+.glass-scroll-track > * {
+  flex: 0 0 auto !important;
+  min-width: 210px !important;
+  scroll-snap-align: start !important;
 }
 .glass-scroll-track::-webkit-scrollbar {
   height: 5px;
 }
 .glass-scroll-track::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(148, 163, 184, 0.32);
   border-radius: 999px;
 }
 
 @media (max-width: 900px) {
   .glass-scroll-track {
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-    overflow-x: visible !important;
-    padding-bottom: 0 !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: 0.65rem !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding-bottom: 6px !important;
     width: 100% !important;
     max-width: 100% !important;
     box-sizing: border-box !important;
@@ -1129,29 +1140,21 @@ body.glass-theme-active textarea::placeholder {
   .glass-scroll-track > *,
   .glass-scroll-track > .glass-card,
   .glass-scroll-track > .glass-calc-card {
-    min-width: 0 !important;
-    max-width: 100% !important;
-    width: 100% !important;
-    flex: none !important;
-    padding: 0.72rem 0.78rem !important;
+    min-width: 175px !important;
+    max-width: none !important;
+    width: auto !important;
+    flex: 0 0 auto !important;
+    padding: 0.72rem 0.85rem !important;
     box-sizing: border-box !important;
-    overflow: hidden !important;
-  }
-  .glass-scroll-track > :last-child:nth-child(odd) {
-    grid-column: 1 / -1 !important;
   }
   .glass-scroll-track > .glass-card > div:nth-child(2) {
     font-size: clamp(1rem, 4.5vw, 1.25rem) !important;
     line-height: 1.2 !important;
     white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
   }
   .glass-scroll-track > .glass-card > div:nth-child(3) {
-    font-size: 0.66rem !important;
+    font-size: 0.68rem !important;
     white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
   }
 }
 

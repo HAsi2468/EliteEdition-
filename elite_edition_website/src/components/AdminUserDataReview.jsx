@@ -514,11 +514,7 @@ export default function AdminUserDataReview({ companyEntity }) {
       </div>
 
       {/* Summary Stats Strip */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-        gap: '0.85rem'
-      }}>
+      <div className="glass-scroll-track">
         <div className="glass-panel" style={{ background: 'rgba(15, 23, 42, 0.72)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.75rem 1rem' }}>
           <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#93c5fd', textTransform: 'uppercase' }}>Total Entries</div>
           <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#60a5fa', marginTop: '2px' }}>{pagination.total}</div>

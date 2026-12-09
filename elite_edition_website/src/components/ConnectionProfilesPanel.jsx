@@ -457,14 +457,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
   return (
     <div style={{ color: 'var(--text-main)' }}>
       {/* Top Profile Summary Cards */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '1rem',
-          marginBottom: '1.5rem'
-        }}
-      >
+      <div className="glass-scroll-track" style={{ marginBottom: '1.25rem' }}>
         <div
           onClick={() => setTypeFilter('ALL')}
           style={{

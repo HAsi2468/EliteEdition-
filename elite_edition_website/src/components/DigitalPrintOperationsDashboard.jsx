@@ -688,21 +688,18 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
           }
         }
         .phoenix-kpi-grid {
-          display: grid;
-          grid-template-columns: repeat(2, 1fr);
+          display: flex;
+          flex-direction: row;
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          overflow-y: hidden;
+          -webkit-overflow-scrolling: touch;
+          padding-bottom: 8px;
           gap: 0.85rem;
         }
-        @container erp-slot (max-width: 520px) {
-          .phoenix-kpi-grid {
-            grid-template-columns: 1fr;
-          }
-        }
-        @media (max-width: 520px) {
-          .phoenix-kpi-grid {
-            grid-template-columns: 1fr;
-          }
-        }
         .phoenix-kpi-card {
+          flex: 0 0 auto;
+          min-width: 215px;
           background: rgba(15, 23, 42, 0.75);
           border: 1px solid rgba(255, 255, 255, 0.12);
           border-radius: 12px;

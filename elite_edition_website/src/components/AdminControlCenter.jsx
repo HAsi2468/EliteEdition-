@@ -200,7 +200,7 @@ export default function AdminControlCenter({ users = [], onRefreshUsers }) {
 
       {/* System Health Row */}
       {health && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '0.75rem' }}>
+        <div className="glass-scroll-track">
           <div style={cardStyle}>
             <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700 }}>SERVER UPTIME</div>
             <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#6ee7b7', marginTop: '0.2rem' }}>

@@ -484,7 +484,7 @@ export default function CorporateDeliveryChallanPanel({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       
       {/* 📊 5 Modern KPI Stat Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+      <div className="glass-scroll-track">
         
         {/* Card 1: Total Challans */}
         <div className="glass-panel" style={{ padding: '1.1rem', borderLeft: `4px solid ${themeColor}`, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>

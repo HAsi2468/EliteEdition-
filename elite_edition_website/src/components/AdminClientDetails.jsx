@@ -286,7 +286,7 @@ export default function AdminClientDetails() {
       )}
 
       {/* Top Stat Summary Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+      <div className="glass-scroll-track">
         <div className="glass-panel" style={{ padding: '1rem 1.25rem', background: 'rgba(15, 23, 42, 0.72)', border: '1px solid rgba(59, 130, 246, 0.35)', color: '#f8fafc', borderRadius: '12px' }}>
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#93c5fd', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total Clients</div>
           <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#60a5fa', marginTop: '4px' }}>{clients.length}</div>

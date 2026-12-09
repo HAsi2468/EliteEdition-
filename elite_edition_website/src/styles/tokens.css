@@ -135,8 +135,12 @@ html[data-motion="reduced"] *::after {
   }
 
   .erp-slot-kpi-strip {
-    grid-template-columns: repeat(2, 1fr) !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
     gap: var(--erp-space-2) !important;
+    padding-bottom: 6px !important;
   }
 
   .erp-slot-hide-compact {
@@ -156,8 +160,12 @@ html[data-motion="reduced"] *::after {
   }
 
   .erp-slot-kpi-strip {
-    grid-template-columns: repeat(3, 1fr) !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
     gap: var(--erp-space-3) !important;
+    padding-bottom: 6px !important;
   }
 }
 

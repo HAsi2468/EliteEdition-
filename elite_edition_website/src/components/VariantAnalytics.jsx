@@ -337,7 +337,16 @@ const styles = {
     display: 'flex', flexDirection: 'column', alignItems: 'center',
     justifyContent: 'center', padding: '3rem', minHeight: '200px',
   },
-  statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' },
+  statsGrid: {
+    display: 'flex',
+    flexDirection: 'row',
+    flexWrap: 'nowrap',
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    WebkitOverflowScrolling: 'touch',
+    paddingBottom: '8px',
+    gap: '1rem',
+  },
   statCard: { padding: '1.1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.85rem' },
   statIcon: {
     width: '40px', height: '40px', borderRadius: '10px',

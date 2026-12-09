@@ -1123,7 +1123,7 @@ export default function LedgerReconciliationPanel() {
             </div>
           )}
           {/* KPI Summary Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem' }}>
+          <div className="glass-scroll-track">
             {/* Book 1 Balance */}
             <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '1rem' }}>
               <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700 }}>{stmt1Name.toUpperCase()}</div>

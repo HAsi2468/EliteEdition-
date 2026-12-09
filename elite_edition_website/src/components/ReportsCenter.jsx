@@ -1836,7 +1836,7 @@ export default function ReportsCenter({ department }) {
                   })()}
 
                   {/* ── Summary Banner ────────────────────────────────── */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                  <div className="glass-scroll-track">
                     {[
                       { label: 'Total Order Qty', value: (reportData.totalOrderQuantity || 0).toLocaleString('en-IN'), color: 'var(--text-primary)' },
                       { label: 'Total Revenue',   value: formatPrice(reportData.totalSellableAmount || 0),              color: 'var(--primary)' },
@@ -2302,17 +2302,24 @@ const styles = {
     gap: '0.5rem',
   },
   summaryGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-    gap: '1rem',
+    display: 'flex',
+    flexDirection: 'row',
+    flexWrap: 'nowrap',
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    WebkitOverflowScrolling: 'touch',
+    paddingBottom: '8px',
+    gap: '0.85rem',
   },
   summaryCard: {
+    flex: '0 0 auto',
+    minWidth: '215px',
     padding: '1rem 1.25rem',
     display: 'flex',
     alignItems: 'center',
     gap: '1rem',
-    background: '#ffffff',
-    border: '1px solid #e2e8f0',
+    background: 'var(--bg-card, #ffffff)',
+    border: '1px solid var(--border-color, #e2e8f0)',
     borderRadius: '12px',
     boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)'
   },

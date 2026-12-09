@@ -674,14 +674,8 @@ export default function BalanceSheetPanel({ companyEntity = 'Elite Digital Print
         </div>
       ) : data ? (
         <>
-          {/* ── KPI STRIP ── */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
-              gap: '0.75rem',
-            }}
-          >
+          {/* ── KPI STRIP (HORIZONTAL SCROLL) ── */}
+          <div className="glass-scroll-track">
             <KpiCard
               icon={<Building2 size={18} />}
               label="Total Assets"
@@ -1758,6 +1752,8 @@ function KpiCard({ icon, label, value, sub, info, color }) {
         border: '1px solid var(--border-color)',
         borderRadius: '12px',
         padding: '0.85rem 1rem',
+        minWidth: '220px',
+        flex: '0 0 auto',
         display: 'flex',
         flexDirection: 'column',
         gap: '0.3rem',

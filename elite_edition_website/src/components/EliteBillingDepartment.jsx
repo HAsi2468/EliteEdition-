@@ -5556,8 +5556,8 @@ export default function EliteBillingDepartment({
             />
           </div>
 
-          {/* KPI CARDS GRID */}
-          <div className="ent-stat-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+          {/* KPI CARDS HORIZONTAL SCROLL TRACK */}
+          <div className="glass-scroll-track">
             <div className="ent-stat-card" style={{
               background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(255, 255, 255, 0.02))',
               border: '1px solid rgba(59, 130, 246, 0.25)',

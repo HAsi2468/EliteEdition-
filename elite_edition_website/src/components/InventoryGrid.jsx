@@ -4156,7 +4156,7 @@ export default function InventoryGrid({
 
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-            <div className="glass-scroll-track" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '0.75rem' }}>
+            <div className="glass-scroll-track">
               <div className="glass-calc-card">
                 <span className="glass-calc-title">SKU LEDGER ACCOUNTS</span>
                 <span className="glass-calc-value">{rows.length.toLocaleString('en-IN')}</span>
@@ -5455,17 +5455,24 @@ const styles = {
     boxShadow: '0 4px 12px rgba(245, 158, 11, 0.25)',
   },
 
-  // STATS GRID STYLES
+  // STATS HORIZONTAL SCROLL TRACK
   statsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+    display: 'flex',
+    flexDirection: 'row',
+    flexWrap: 'nowrap',
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    WebkitOverflowScrolling: 'touch',
+    paddingBottom: '8px',
     gap: '1rem',
   },
   statCard: {
-    background: 'rgba(255, 255, 255, 0.08)',
+    flex: '0 0 auto',
+    minWidth: '220px',
+    background: 'var(--bg-card, rgba(255, 255, 255, 0.08))',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
-    border: '1px solid rgba(255, 255, 255, 0.14)',
+    border: '1px solid var(--border-color, rgba(255, 255, 255, 0.14))',
     borderRadius: '14px',
     padding: '1.15rem 1.3rem',
     display: 'flex',

@@ -1628,7 +1628,7 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
       </div>
 
       {/* ── TIER 3: HORIZONTAL CALCULATION CARDS SCROLL TRACK ── */}
-      <div className="glass-scroll-track" style={{ marginTop: '0.85rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem' }}>
+      <div className="glass-scroll-track" style={{ marginTop: '0.85rem' }}>
         <div className="glass-calc-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: '84px', padding: '0.85rem 1.15rem', borderRadius: '12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="glass-calc-title" style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>Active Staff</span>

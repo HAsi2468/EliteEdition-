@@ -293,23 +293,27 @@ export default function EmployeeManagementTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem', color: 'var(--text-primary)' }}>
-      {/* Summary KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
-        <div onClick={() => setStatusFilter('all')} className="glass-card" style={{ padding: '0.85rem 1rem', cursor: 'pointer', border: statusFilter === 'all' ? '1px solid #3b82f6' : undefined }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted, #94a3b8)', fontWeight: 700, textTransform: 'uppercase' }}>Total Staff</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: 'var(--text-primary, #f8fafc)', marginTop: 2 }}>{summary.total}</div>
+      {/* Summary KPI Cards (Horizontal Scroll) */}
+      <div className="glass-scroll-track">
+        <div onClick={() => setStatusFilter('all')} className="glass-calc-card" style={{ cursor: 'pointer', borderColor: statusFilter === 'all' ? '#3b82f6' : undefined }}>
+          <span className="glass-calc-title">Total Staff</span>
+          <span className="glass-calc-value">{summary.total}</span>
+          <span className="glass-calc-sub">All directory records</span>
         </div>
-        <div onClick={() => setStatusFilter('submitted')} className="glass-card" style={{ padding: '0.85rem 1rem', cursor: 'pointer', border: statusFilter === 'submitted' ? '1px solid #38bdf8' : undefined }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--info-text, #38bdf8)', fontWeight: 700, textTransform: 'uppercase' }}>Needs Approval</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#38bdf8', marginTop: 2 }}>{summary.submitted}</div>
+        <div onClick={() => setStatusFilter('submitted')} className="glass-calc-card" style={{ cursor: 'pointer', borderColor: statusFilter === 'submitted' ? '#38bdf8' : undefined }}>
+          <span className="glass-calc-title" style={{ color: '#38bdf8' }}>Needs Approval</span>
+          <span className="glass-calc-value" style={{ color: '#38bdf8' }}>{summary.submitted}</span>
+          <span className="glass-calc-sub">Submitted by staff</span>
         </div>
-        <div onClick={() => setStatusFilter('approved')} className="glass-card" style={{ padding: '0.85rem 1rem', cursor: 'pointer', border: statusFilter === 'approved' ? '1px solid #10b981' : undefined }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--success-text, #10b981)', fontWeight: 700, textTransform: 'uppercase' }}>Approved & Complete</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#10b981', marginTop: 2 }}>{summary.approved}</div>
+        <div onClick={() => setStatusFilter('approved')} className="glass-calc-card" style={{ cursor: 'pointer', borderColor: statusFilter === 'approved' ? '#10b981' : undefined }}>
+          <span className="glass-calc-title" style={{ color: '#10b981' }}>Approved & Complete</span>
+          <span className="glass-calc-value" style={{ color: '#10b981' }}>{summary.approved}</span>
+          <span className="glass-calc-sub">Verified profiles</span>
         </div>
-        <div onClick={() => setStatusFilter('pending_submission')} className="glass-card" style={{ padding: '0.85rem 1rem', cursor: 'pointer', border: statusFilter === 'pending_submission' ? '1px solid #f59e0b' : undefined }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--warning-text, #f59e0b)', fontWeight: 700, textTransform: 'uppercase' }}>Self-Onboarding Pending</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#f59e0b', marginTop: 2 }}>{summary.pendingSubmission}</div>
+        <div onClick={() => setStatusFilter('pending_submission')} className="glass-calc-card" style={{ cursor: 'pointer', borderColor: statusFilter === 'pending_submission' ? '#f59e0b' : undefined }}>
+          <span className="glass-calc-title" style={{ color: '#f59e0b' }}>Self-Onboarding Pending</span>
+          <span className="glass-calc-value" style={{ color: '#f59e0b' }}>{summary.pendingSubmission}</span>
+          <span className="glass-calc-sub">Awaiting submission</span>
         </div>
       </div>
 

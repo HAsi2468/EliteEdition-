@@ -169,15 +169,22 @@
   color: inherit;
 }
 
-/* KPI Summary Strip */
+/* KPI Summary Strip (Horizontal Scroll) */
 .myntra-kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 8px;
   gap: 14px;
   margin-top: 18px;
 }
 
 .myntra-kpi-card {
+  flex: 0 0 auto;
+  min-width: 210px;
   padding: 16px;
   border-radius: 12px;
   border: 1px solid rgba(148, 163, 184, 0.22) !important;

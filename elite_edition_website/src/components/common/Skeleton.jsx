@@ -22,23 +22,19 @@ export function SkeletonBlock({ width = '100%', height = '1rem', style = {} }) {
 
 export function SkeletonCard({ count = 4 }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', width: '100%' }}>
+    <div className="glass-scroll-track">
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
+          className="glass-calc-card"
           style={{
-            backgroundColor: 'var(--bg-card, rgba(15, 23, 42, 0.72))',
-            border: '1px solid var(--border-color, rgba(148, 163, 184, 0.2))',
-            borderRadius: '10px',
-            padding: '1rem',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.75rem',
+            minHeight: '88px',
+            gap: '0.6rem',
           }}
         >
-          <SkeletonBlock width="45%" height="0.875rem" />
-          <SkeletonBlock width="70%" height="1.75rem" />
-          <SkeletonBlock width="35%" height="0.75rem" />
+          <SkeletonBlock width="55%" height="0.8rem" />
+          <SkeletonBlock width="75%" height="1.55rem" />
+          <SkeletonBlock width="45%" height="0.72rem" />
         </div>
       ))}
     </div>

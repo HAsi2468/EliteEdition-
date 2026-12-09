@@ -117,8 +117,14 @@ html[data-text-density="large"] main {
   font-size: 16.5px;
 }
 
-/* 6. Phase 4 QA Parity: High-Zoom (200%) Wrap, KPI Strip No-Clip, Action Buttons & Light/Dark Contrast */
-.glass-scroll-track,
+/* 6. Phase 4 QA Parity: Horizontal KPI Track + High-Zoom (200%) Wrap for Action Toolbars */
+.glass-scroll-track {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+}
+
 .kpi-strip,
 .stats-grid {
   flex-wrap: wrap !important;
