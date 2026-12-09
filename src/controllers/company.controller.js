@@ -115,65 +115,106 @@ const getSuperAdminSummary = async (req, res) => {
 
     const now = new Date();
 
-    // Parallelize metrics retrieval across companies to eliminate serial N+1 query loop
+    // Parallelize DB-side aggregations across companies (zero full collection memory loads)
     const summary = await Promise.all(
       COMPANIES.map(async (comp) => {
         const compFilter = buildCompanyFilter(comp.id);
 
-        const [invoices, jobs] = await Promise.all([
-          BillingInvoice.find(compFilter, 'totalAmount dueAmount balanceAmount paymentStatus').lean(),
-          comp.id === 'stitching'
-            ? GarmentJobCard.find({}, 'status targetDate deliveryDate created_date_time').lean()
-            : JobCard.find(compFilter, 'status expTime deliveryStatus created_date_time').lean(),
-        ]);
-
-        let totalSales = 0;
-        let outstanding = 0;
-
-        for (const inv of invoices) {
-          totalSales += Number(inv.totalAmount) || 0;
-          const due = inv.dueAmount !== undefined ? Number(inv.dueAmount) : Number(inv.balanceAmount) || 0;
-          if (inv.paymentStatus !== 'Paid') {
-            outstanding += due > 0 ? due : (Number(inv.totalAmount) || 0);
-          }
-        }
-
-        let activeJobsCount = 0;
-        let delayedJobsCount = 0;
-
-        if (comp.id === 'stitching') {
-          for (const gj of jobs) {
-            if (gj.status !== 'Done' && gj.status !== 'Completed') {
-              activeJobsCount++;
-              const due = gj.targetDate || gj.deliveryDate;
-              if (due && new Date(due) < now) {
-                delayedJobsCount++;
-              }
-            }
-          }
-        } else {
-          for (const jc of jobs) {
-            if (jc.status !== 'Done') {
-              activeJobsCount++;
-              if (jc.expTime) {
-                const expDate = new Date(jc.expTime);
-                if (!isNaN(expDate.getTime()) && expDate < now) {
-                  delayedJobsCount++;
+        const [invAgg, jobsAgg] = await Promise.all([
+          BillingInvoice.aggregate([
+            { $match: { ...compFilter, invoiceStatus: { $ne: 'CANCELLED' } } },
+            {
+              $group: {
+                _id: null,
+                sales: { $sum: { $ifNull: ['$grandTotal', { $ifNull: ['$totalAmount', 0] }] } },
+                outstanding: {
+                  $sum: {
+                    $cond: [
+                      { $ne: ['$paymentStatus', 'Paid'] },
+                      {
+                        $max: [
+                          0,
+                          {
+                            $ifNull: [
+                              '$balanceDue',
+                              { $ifNull: ['$dueAmount', { $ifNull: ['$balanceAmount', { $ifNull: ['$grandTotal', { $ifNull: ['$totalAmount', 0] }] }] }] }
+                            ]
+                          }
+                        ]
+                      },
+                      0
+                    ]
+                  }
                 }
               }
             }
-          }
-        }
+          ]),
+          comp.id === 'stitching'
+            ? GarmentJobCard.aggregate([
+                { $match: { status: { $nin: ['Done', 'Completed'] } } },
+                {
+                  $group: {
+                    _id: null,
+                    activeJobs: { $sum: 1 },
+                    delayedJobs: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $ne: [{ $ifNull: ['$targetDate', '$deliveryDate'] }, null] },
+                              { $lt: [{ $ifNull: ['$targetDate', '$deliveryDate'] }, now] }
+                            ]
+                          },
+                          1,
+                          0
+                        ]
+                      }
+                    }
+                  }
+                }
+              ])
+            : JobCard.aggregate([
+                { $match: { ...compFilter, status: { $ne: 'Done' } } },
+                {
+                  $group: {
+                    _id: null,
+                    activeJobs: { $sum: 1 },
+                    delayedJobs: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $ne: ['$expTime', null] },
+                              { $lt: [{ $toDate: '$expTime' }, now] }
+                            ]
+                          },
+                          1,
+                          0
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]).catch(() =>
+                JobCard.find({ ...compFilter, status: { $ne: 'Done' } }, 'expTime').lean().then((jobs) => ([{
+                  activeJobs: jobs.length,
+                  delayedJobs: jobs.filter((jc) => jc.expTime && !isNaN(new Date(jc.expTime).getTime()) && new Date(jc.expTime) < now).length
+                }]))
+              ),
+        ]);
+
+        const invRow = invAgg[0] || {};
+        const jobRow = jobsAgg[0] || {};
 
         return {
           company_id: comp.id,
           code: comp.code,
           name: comp.name,
           type: comp.type,
-          sales: Math.round(totalSales * 100) / 100,
-          outstanding: Math.round(outstanding * 100) / 100,
-          activeJobs: activeJobsCount,
-          delayedJobs: delayedJobsCount,
+          sales: Math.round((Number(invRow.sales) || 0) * 100) / 100,
+          outstanding: Math.round((Number(invRow.outstanding) || 0) * 100) / 100,
+          activeJobs: Number(jobRow.activeJobs) || 0,
+          delayedJobs: Number(jobRow.delayedJobs) || 0,
         };
       })
     );

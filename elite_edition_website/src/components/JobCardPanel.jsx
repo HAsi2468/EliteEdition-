@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { api, getBaseUrl } from '../services/api';
 import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from '../services/erpDB';
 import {
@@ -16,20 +16,20 @@ import { socketManager } from '../services/socketManager';
 import UnifiedFilterPopover from './common/UnifiedFilterPopover';
 import QuickActionMenu from './common/QuickActionMenu';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
-import DesignCatalogue from './DesignCatalogue';
-import DesignMaster from './DesignMaster';
-import JobCardTracking from './JobCardTracking';
-import PrintSettings from './PrintSettings';
-import ReportsCenter from './ReportsCenter';
-import FabricInventoryPanel from './FabricInventoryPanel';
-import RawMaterialsPanel from './RawMaterialsPanel';
-import EliteBillingDepartment from './EliteBillingDepartment';
-import DigitalPrintCostingScreen from './DigitalPrintCostingScreen';
-import EliteDigitalPrintsSplitView from './EliteDigitalPrintsSplitView';
-import JobPrintingLog from './JobPrintingLog';
-import FusingDepartment from './FusingDepartment';
-import GarmentJobCardDashboard from './GarmentJobCardDashboard';
-import StitchingChallanPanel from './StitchingChallanPanel';
+const DesignCatalogue = lazy(() => import('./DesignCatalogue'));
+const DesignMaster = lazy(() => import('./DesignMaster'));
+const JobCardTracking = lazy(() => import('./JobCardTracking'));
+const PrintSettings = lazy(() => import('./PrintSettings'));
+const ReportsCenter = lazy(() => import('./ReportsCenter'));
+const FabricInventoryPanel = lazy(() => import('./FabricInventoryPanel'));
+const RawMaterialsPanel = lazy(() => import('./RawMaterialsPanel'));
+const EliteBillingDepartment = lazy(() => import('./EliteBillingDepartment'));
+const DigitalPrintCostingScreen = lazy(() => import('./DigitalPrintCostingScreen'));
+const EliteDigitalPrintsSplitView = lazy(() => import('./EliteDigitalPrintsSplitView'));
+const JobPrintingLog = lazy(() => import('./JobPrintingLog'));
+const FusingDepartment = lazy(() => import('./FusingDepartment'));
+const GarmentJobCardDashboard = lazy(() => import('./GarmentJobCardDashboard'));
+const StitchingChallanPanel = lazy(() => import('./StitchingChallanPanel'));
 import {
   ERP_DEEPLINK_EVENT,
   peekErpDeepLink,
@@ -4402,7 +4402,7 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
       clearInterval(interval);
       window.removeEventListener('elite-data-refresh', handleDataRefresh);
     };
-  }, [debouncedSearch, statusFilter, activeSubTab, sortBy, sortOrder, dateStart, dateEnd, department, fetchCards]);
+  }, [debouncedSearch, statusFilter, sortBy, sortOrder, dateStart, dateEnd, department, fetchCards]);
 
   const handleDelete = async (id, jobNo) => {
     const confirmed = await triggerEliteConfirm({
@@ -4577,6 +4577,7 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
   const MACHINE_COLOR = { GRANDO:'#3b82f6', PRINTDOT:'#ef4444' };
 
   return (
+    <Suspense fallback={<JobCardSkeletonGrid />}>
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem', width: '100%', alignItems: 'stretch' }}>
       {department === 'stitching' && (effectiveSubTab === 'dashboard' || effectiveSubTab === 'list' || effectiveSubTab === 'jobcards' || !effectiveSubTab) ? (
         <GarmentJobCardDashboard />
@@ -5761,5 +5762,6 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
       </div>
     )}
   </div>
+  </Suspense>
 );
 }

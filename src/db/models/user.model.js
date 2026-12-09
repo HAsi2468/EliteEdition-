@@ -174,5 +174,9 @@ const userSchema = new mongoose.Schema(
 	}
 );
 
+userSchema.index({ role: 1, status: 1 });
+userSchema.index({ phone: 1 }, { sparse: true });
+userSchema.index({ allowedCompanies: 1 });
+
 const User = mongoose.model('User', userSchema, 'user');
 module.exports = User;

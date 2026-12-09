@@ -194,25 +194,10 @@ async function computeBalanceSheetData(companyRaw, fyRaw, asOnDateRaw) {
   const purchaseCompanyFilter = { companyEntity: { $in: aliasRegexes } };
   const expenseCompanyFilter = { companyEntity: { $in: aliasRegexes } };
 
-  const [configDoc, fyInvoices, fyPurchases, fyExpenses, allOpenInvoices, allOpenPurchases, assetPurchases, freightBills] =
+  // Deduplicate overlapping invoice & purchase queries (single cumulative query partitioned in memory)
+  const [configDoc, fyExpenses, allOpenInvoices, allOpenPurchases, freightBills] =
     await Promise.all([
       db.BalanceSheetConfig.findOne({ companyEntity: brand.id, financialYear }).lean(),
-      // FY Invoices (non-cancelled) for P&L + GST Output + Cash Receipts
-      db.BillingInvoice.find({
-        ...invoiceCompanyFilter,
-        invoiceStatus: { $ne: 'CANCELLED' },
-        invoiceDate: { $gte: fyStart, $lte: effectiveEnd },
-      })
-        .select('invoiceNo invoiceDate customer.name customer.businessName subtotal discountTotal totalTax grandTotal paidAmount balanceDue tdsAmount enableTds paymentStatus')
-        .lean(),
-      // FY Purchases (non-contra) for P&L + GST Input + Cash Payments
-      db.BillingPurchase.find({
-        ...purchaseCompanyFilter,
-        entryType: { $ne: 'contra' },
-        date: { $gte: fyStart, $lte: effectiveEnd },
-      })
-        .select('purchaseNo billNo date vendorName vendor.name vendor.businessName purchaseType subtotal subtotalAmount taxableAmount totalTax gstAmount grandTotal totalAmount paidAmount balanceDue tdsAmount enableTds paymentStatus')
-        .lean(),
       // FY Expenses (non-contra)
       db.Expense.find({
         ...expenseCompanyFilter,
@@ -221,30 +206,21 @@ async function computeBalanceSheetData(companyRaw, fyRaw, asOnDateRaw) {
       })
         .select('date type category title amount paymentMode paidToOrReceivedFrom status')
         .lean(),
-      // All Invoices up to asOnDate for Sundry Debtors (cumulative receivables)
+      // All Invoices up to asOnDate (covers both Sundry Debtors + FY Invoices)
       db.BillingInvoice.find({
         ...invoiceCompanyFilter,
         invoiceStatus: { $ne: 'CANCELLED' },
         invoiceDate: { $lte: effectiveEnd },
       })
-        .select('invoiceNo invoiceDate customer.name customer.businessName grandTotal paidAmount balanceDue paymentStatus')
+        .select('invoiceNo invoiceDate customer.name customer.businessName subtotal discountTotal totalTax grandTotal paidAmount balanceDue tdsAmount enableTds paymentStatus')
         .lean(),
-      // All Purchases up to asOnDate for Sundry Creditors (cumulative payables)
+      // All Purchases up to asOnDate (covers Sundry Creditors + FY Purchases + Asset Purchases)
       db.BillingPurchase.find({
         ...purchaseCompanyFilter,
         entryType: { $ne: 'contra' },
         date: { $lte: effectiveEnd },
       })
-        .select('purchaseNo billNo date vendorName vendor.name vendor.businessName grandTotal totalAmount paidAmount balanceDue paymentStatus')
-        .lean(),
-      // Auto-detected Asset Purchases up to asOnDate
-      db.BillingPurchase.find({
-        ...purchaseCompanyFilter,
-        purchaseType: 'asset',
-        entryType: { $ne: 'contra' },
-        date: { $lte: effectiveEnd },
-      })
-        .select('purchaseNo billNo date vendorName itemName subtotal subtotalAmount taxableAmount grandTotal totalAmount totalTax gstAmount')
+        .select('purchaseNo billNo date vendorName vendor.name vendor.businessName itemName purchaseType subtotal subtotalAmount taxableAmount totalTax gstAmount grandTotal totalAmount paidAmount balanceDue tdsAmount enableTds paymentStatus')
         .lean(),
       // Freight Bills in FY (if FreightBill model exists)
       db.FreightBill
@@ -257,6 +233,24 @@ async function computeBalanceSheetData(companyRaw, fyRaw, asOnDateRaw) {
             .catch(() => [])
         : Promise.resolve([]),
     ]);
+
+  const fyStartMs = fyStart.getTime();
+  const effectiveEndMs = effectiveEnd.getTime();
+  const fyInvoices = allOpenInvoices.filter((inv) => {
+    const t = inv.invoiceDate ? new Date(inv.invoiceDate).getTime() : 0;
+    return t >= fyStartMs && t <= effectiveEndMs;
+  });
+  const fyPurchases = [];
+  const assetPurchases = [];
+  for (const pur of allOpenPurchases) {
+    const t = pur.date ? new Date(pur.date).getTime() : 0;
+    if (t >= fyStartMs && t <= effectiveEndMs) {
+      fyPurchases.push(pur);
+    }
+    if (pur.purchaseType === 'asset') {
+      assetPurchases.push(pur);
+    }
+  }
 
   const cfg = configDoc || {
     companyEntity: brand.id,

@@ -772,15 +772,40 @@ const getInventoryReport = async (req, res) => {
       outQuery.created_date_time = { $gte: start, $lte: end };
     }
 
-    const currentStockRaw = await db.Inventory.find({ party: { $ne: 'Uniware Channel Sync' } }).lean();
-    const stockInRaw  = await db.Inventory.find(inQuery).lean();
-    const stockOutLogs = await db.StockOut.find(outQuery).lean();
+    const [currentStockRaw, stockInRaw, stockOutLogs] = await Promise.all([
+      db.Inventory.find({ party: { $ne: 'Uniware Channel Sync' } }).lean(),
+      db.Inventory.find(inQuery).lean(),
+      db.StockOut.find(outQuery).lean(),
+    ]);
 
-    const stockOutRaw = [];
-    for (const log of stockOutLogs) {
-      const inv = await db.Inventory.findOne({ skuCode: log.skuCode }).lean();
-      stockOutRaw.push({ ...log, itemName: inv?.itemName || 'Unknown', size: inv?.size || 'N/A', imageUrl: inv?.imageUrl || '', salePrice: inv?.salePrice || 0, purchasePrice: inv?.purchasePrice || 0, qty: log.qtyOut });
+    const invMap = new Map();
+    for (const item of currentStockRaw) {
+      if (item.skuCode && !invMap.has(item.skuCode)) {
+        invMap.set(item.skuCode, item);
+      }
     }
+    const missingSkus = [...new Set(stockOutLogs.map((l) => l.skuCode).filter((s) => s && !invMap.has(s)))];
+    if (missingSkus.length > 0) {
+      const extraInv = await db.Inventory.find({ skuCode: { $in: missingSkus } }).lean();
+      for (const item of extraInv) {
+        if (item.skuCode && !invMap.has(item.skuCode)) {
+          invMap.set(item.skuCode, item);
+        }
+      }
+    }
+
+    const stockOutRaw = stockOutLogs.map((log) => {
+      const inv = invMap.get(log.skuCode);
+      return {
+        ...log,
+        itemName: inv?.itemName || 'Unknown',
+        size: inv?.size || 'N/A',
+        imageUrl: inv?.imageUrl || '',
+        salePrice: inv?.salePrice || 0,
+        purchasePrice: inv?.purchasePrice || 0,
+        qty: log.qtyOut,
+      };
+    });
 
     res.json({ currentStock: groupInventoryItems(currentStockRaw), stockIn: groupInventoryItems(stockInRaw, 'qty'), stockOut: groupInventoryItems(stockOutRaw, 'qty') });
   } catch (error) {

@@ -640,6 +640,14 @@ export default function App() {
 
   // Chat unread count tracking for notification badges
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
+  const [hasVisitedCommunication, setHasVisitedCommunication] = useState(() => (
+    initialNav.tab === 'communication' || initialNav.tab === 'workspace'
+  ));
+  useEffect(() => {
+    if (activeTab === 'communication' || activeTab === 'workspace') {
+      setHasVisitedCommunication(true);
+    }
+  }, [activeTab]);
 
   // Global AI Measurement Agent modal state
   const [globalAiMeasurement, setGlobalAiMeasurement] = useState({ isOpen: false, initialData: {}, onApply: null });
@@ -1824,29 +1832,11 @@ export default function App() {
 
   const handleSwitchDepartment = (dept) => {
     soundEffects.playGlassWhoosh();
-    // Clear any pending curtain timers
     curtainTimersRef.current.forEach((id) => clearTimeout(id));
     curtainTimersRef.current = [];
+    setCompanyCurtain(null);
 
     const comp = getCompanyById(dept);
-    setCompanyCurtain({
-      code: comp?.code || String(dept).toUpperCase(),
-      name: comp?.name || 'Workspace',
-      accent: comp?.accent || comp?.color || '#38bdf8',
-      stage: 1,
-      leaving: false,
-    });
-
-    const tStage2 = setTimeout(() => {
-      setCompanyCurtain((prev) => prev ? { ...prev, stage: 2 } : null);
-    }, 340);
-    const tLeave = setTimeout(() => {
-      setCompanyCurtain((prev) => prev ? { ...prev, leaving: true } : null);
-    }, 850);
-    const tDone = setTimeout(() => {
-      setCompanyCurtain(null);
-    }, 1150);
-    curtainTimersRef.current = [tStage2, tLeave, tDone];
 
     setActiveDepartment(dept);
     try {
@@ -3069,15 +3059,15 @@ export default function App() {
             margin: '0.45rem 0.75rem 0 0.75rem',
             borderRadius: '10px',
             background: myOnboardingStatus === 'rejected'
-              ? 'rgba(239, 68, 68, 0.16)'
-              : 'rgba(56, 189, 248, 0.14)',
-            border: `1px solid ${myOnboardingStatus === 'rejected' ? 'rgba(239, 68, 68, 0.42)' : 'rgba(56, 189, 248, 0.38)'}`,
-            color: '#e2e8f0',
+              ? 'var(--danger-bg, rgba(239, 68, 68, 0.16))'
+              : 'var(--info-bg, rgba(56, 189, 248, 0.14))',
+            border: `1px solid ${myOnboardingStatus === 'rejected' ? 'var(--danger-border, rgba(239, 68, 68, 0.42))' : 'var(--info-border, rgba(56, 189, 248, 0.38))'}`,
+            color: 'var(--text-primary, #e2e8f0)',
             fontSize: '0.82rem',
             zIndex: 50,
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
-              <ShieldAlert size={16} color={myOnboardingStatus === 'rejected' ? '#fca5a5' : '#38bdf8'} />
+              <ShieldAlert size={16} color={myOnboardingStatus === 'rejected' ? '#ef4444' : '#3b82f6'} />
               <span>
                 {myOnboardingStatus === 'rejected'
                   ? 'HR requested changes on your Employee Onboarding profile.'
@@ -3099,9 +3089,9 @@ export default function App() {
                 style={{
                   padding: '0.32rem 0.55rem',
                   borderRadius: '7px',
-                  border: '1px solid rgba(148, 163, 184, 0.25)',
+                  border: '1px solid var(--border-color, rgba(148, 163, 184, 0.25))',
                   background: 'transparent',
-                  color: '#94a3b8',
+                  color: 'var(--text-muted, #94a3b8)',
                   fontSize: '0.75rem',
                   cursor: 'pointer',
                 }}
@@ -3117,25 +3107,27 @@ export default function App() {
         <div style={{
           position: 'fixed',
           inset: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.82)',
+          backgroundColor: 'rgba(15, 23, 42, 0.72)',
           backdropFilter: 'blur(8px)',
           zIndex: 99998,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '1rem',
+          padding: isMobile ? '0.4rem' : '1rem',
         }}>
           <div style={{
             width: '100%',
             maxWidth: '960px',
-            maxHeight: '92vh',
+            maxHeight: isMobile ? '96dvh' : '92vh',
             overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
             borderRadius: '16px',
-            background: '#090f1d',
-            border: '1px solid rgba(148, 163, 184, 0.28)',
-            padding: '1rem',
+            background: 'var(--bg-modal, var(--bg-card, #090f1d))',
+            color: 'var(--text-primary, #f8fafc)',
+            border: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))',
+            padding: isMobile ? '0.7rem' : '1rem',
           }}>
-            <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>Loading form...</div>}>
+            <Suspense fallback={<DashboardSkeleton />}>
               <EmployeePortal
                 currentUser={currentUser}
                 embedded={true}
@@ -5197,51 +5189,51 @@ export default function App() {
                   ) : activeTab.startsWith('jobcards') ? (
                     <JobCardPanel currentUser={currentUser} activeSubTab={activeTab === 'jobcards' ? 'jobcards' : activeTab.replace('jobcards_', '')} department={activeDepartment} />
                   ) : activeTab === 'ee_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Elite Edition" onNavigate={handleNavClick} />
+                    <CompanyDedicatedDashboard key="dash_Elite Edition" companyEntity="Elite Edition" onNavigate={handleNavClick} />
                   ) : activeTab === 'ee_rfd' ? (
                     <YamunajiRfdPanel key="Elite Edition" companyEntity="Elite Edition" onNavigate={handleNavClick} />
                   ) : activeTab === 'ee_stitching' ? (
                     <StitchingHubPanel onNavigateToBilling={() => setActiveTab('ee_invoices')} />
                   ) : activeTab === 'ee_settings' ? (
-                    <CompanySettingsPanel companyEntity="Elite Edition" currentUser={currentUser} />
+                    <CompanySettingsPanel key="settings_Elite Edition" companyEntity="Elite Edition" currentUser={currentUser} />
                   ) : activeTab === 'ee_complaints' ? (
                     <DigitalPrintComplainModule key="Elite Edition" companyEntity="Elite Edition" />
                   ) : activeTab === 'ee_expenses' ? (
-                    <DigitalPrintExpenseModule companyEntity="Elite Edition" />
+                    <DigitalPrintExpenseModule key="exp_Elite Edition" companyEntity="Elite Edition" />
                   ) : activeTab === 'ee_raw_materials' ? (
                     <RawMaterialsPanel key="Elite Edition" companyEntity="Elite Edition" />
                   ) : activeTab === 'ee_invoices' ? (
-                    <EliteBillingDepartment companyEntity="Elite Edition" />
+                    <EliteBillingDepartment key="bill_Elite Edition" companyEntity="Elite Edition" />
                   ) : activeTab === 'ef_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Elite Fabtex" onNavigate={handleNavClick} />
+                    <CompanyDedicatedDashboard key="dash_Elite Fabtex" companyEntity="Elite Fabtex" onNavigate={handleNavClick} />
                   ) : activeTab === 'ef_rfd' ? (
                     <YamunajiRfdPanel key="Elite Fabtex" companyEntity="Elite Fabtex" onNavigate={handleNavClick} />
                   ) : activeTab === 'ef_settings' ? (
-                    <CompanySettingsPanel companyEntity="Elite Fabtex" currentUser={currentUser} />
+                    <CompanySettingsPanel key="settings_Elite Fabtex" companyEntity="Elite Fabtex" currentUser={currentUser} />
                   ) : activeTab === 'ef_complaints' ? (
                     <DigitalPrintComplainModule key="Elite Fabtex" companyEntity="Elite Fabtex" />
                   ) : activeTab === 'ef_expenses' ? (
-                    <DigitalPrintExpenseModule companyEntity="Elite Fabtex" />
+                    <DigitalPrintExpenseModule key="exp_Elite Fabtex" companyEntity="Elite Fabtex" />
                   ) : activeTab === 'ef_raw_materials' ? (
                     <RawMaterialsPanel key="Elite Fabtex" companyEntity="Elite Fabtex" />
                   ) : activeTab === 'ef_invoices' ? (
-                    <EliteBillingDepartment companyEntity="Elite Fabtex" department="elite_fabtex" />
+                    <EliteBillingDepartment key="bill_Elite Fabtex" companyEntity="Elite Fabtex" department="elite_fabtex" />
                   ) : activeTab === 'so_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Sobise" onNavigate={handleNavClick} />
+                    <CompanyDedicatedDashboard key="dash_Sobise" companyEntity="Sobise" onNavigate={handleNavClick} />
                   ) : activeTab === 'so_rfd' ? (
                     <YamunajiRfdPanel key="Sobise" companyEntity="Sobise" onNavigate={handleNavClick} />
                   ) : activeTab === 'so_settings' ? (
-                    <CompanySettingsPanel companyEntity="Sobise" currentUser={currentUser} />
+                    <CompanySettingsPanel key="settings_Sobise" companyEntity="Sobise" currentUser={currentUser} />
                   ) : activeTab === 'so_complaints' ? (
                     <DigitalPrintComplainModule key="Sobise" companyEntity="Sobise" />
                   ) : activeTab === 'so_expenses' ? (
-                    <DigitalPrintExpenseModule companyEntity="Sobise" />
+                    <DigitalPrintExpenseModule key="exp_Sobise" companyEntity="Sobise" />
                   ) : activeTab === 'so_raw_materials' ? (
                     <RawMaterialsPanel key="Sobise" companyEntity="Sobise" />
                   ) : activeTab === 'so_invoices' ? (
-                    <EliteBillingDepartment companyEntity="Sobise" />
+                    <EliteBillingDepartment key="bill_Sobise" companyEntity="Sobise" />
                   ) : activeTab === 'ew_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Ethno wear" onNavigate={handleNavClick} />
+                    <CompanyDedicatedDashboard key="dash_Ethno wear" companyEntity="Ethno wear" onNavigate={handleNavClick} />
                   ) : activeTab === 'ew_design' ? (
                     <DesignCatalogue
                       department="ethno_wear"
@@ -5251,54 +5243,54 @@ export default function App() {
                   ) : activeTab === 'ew_rfd' ? (
                     <YamunajiRfdPanel key="Ethno wear" companyEntity="Ethno wear" onNavigate={handleNavClick} />
                   ) : activeTab === 'ew_settings' ? (
-                    <CompanySettingsPanel companyEntity="Ethno wear" currentUser={currentUser} />
+                    <CompanySettingsPanel key="settings_Ethno wear" companyEntity="Ethno wear" currentUser={currentUser} />
                   ) : activeTab === 'ew_complaints' ? (
                     <DigitalPrintComplainModule key="Ethno wear" companyEntity="Ethno wear" />
                   ) : activeTab === 'ew_expenses' ? (
-                    <DigitalPrintExpenseModule companyEntity="Ethno wear" />
+                    <DigitalPrintExpenseModule key="exp_Ethno wear" companyEntity="Ethno wear" />
                   ) : activeTab === 'ew_raw_materials' ? (
                     <RawMaterialsPanel key="Ethno wear" companyEntity="Ethno wear" />
                   ) : activeTab === 'ew_invoices' ? (
-                    <EliteBillingDepartment companyEntity="Ethno wear" department="ethno_wear" />
+                    <EliteBillingDepartment key="bill_Ethno wear" companyEntity="Ethno wear" department="ethno_wear" />
                   ) : activeTab === 'yj_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="Yamunaji" onNavigate={handleNavClick} />
+                    <CompanyDedicatedDashboard key="dash_Yamunaji" companyEntity="Yamunaji" onNavigate={handleNavClick} />
                   ) : activeTab === 'yj_rfd' ? (
                     <YamunajiRfdPanel key="Yamunaji" companyEntity="Yamunaji" onNavigate={handleNavClick} />
                   ) : activeTab === 'yj_settings' ? (
-                    <CompanySettingsPanel companyEntity="Yamunaji" currentUser={currentUser} />
+                    <CompanySettingsPanel key="settings_Yamunaji" companyEntity="Yamunaji" currentUser={currentUser} />
                   ) : activeTab === 'yj_complaints' ? (
                     <DigitalPrintComplainModule key="Yamunaji" companyEntity="Yamunaji" />
                   ) : activeTab === 'yj_expenses' ? (
-                    <DigitalPrintExpenseModule companyEntity="Yamunaji" />
+                    <DigitalPrintExpenseModule key="exp_Yamunaji" companyEntity="Yamunaji" />
                   ) : activeTab === 'yj_raw_materials' ? (
                     <RawMaterialsPanel key="Yamunaji" companyEntity="Yamunaji" />
                   ) : activeTab === 'yj_invoices' ? (
-                    <EliteBillingDepartment companyEntity="Yamunaji" department="yamunaji" />
+                    <EliteBillingDepartment key="bill_Yamunaji" companyEntity="Yamunaji" department="yamunaji" />
                   ) : activeTab === 'job_challan' ? (
                     <JobChallanPanel key={`job_challan_${activeDepartment}`} companyId={activeDepartment} currentUser={currentUser} />
                   ) : activeTab === 'es_dashboard' ? (
                     <GarmentJobCardDashboard />
                   ) : activeTab === 'es_settings' || activeTab === 'jobcards_stitching_settings' ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                      <CompanySettingsPanel companyEntity="Elite Stitching" currentUser={currentUser} />
+                      <CompanySettingsPanel key="settings_Elite Stitching" companyEntity="Elite Stitching" currentUser={currentUser} />
                       <StitchingSettings />
                     </div>
                   ) : activeTab === 'es_complaints' ? (
                     <DigitalPrintComplainModule key="Elite Stitching" companyEntity="Elite Stitching" />
                   ) : activeTab === 'es_expenses' ? (
-                    <DigitalPrintExpenseModule companyEntity="Elite Stitching" />
+                    <DigitalPrintExpenseModule key="exp_Elite Stitching" companyEntity="Elite Stitching" />
                   ) : activeTab === 'es_raw_materials' ? (
                     <RawMaterialsPanel key="Elite Stitching" companyEntity="Elite Stitching" />
                   ) : (activeTab === 'es_invoices' || activeTab === 'stitching_invoices' || activeTab === 'es_finance') ? (
-                    <EliteBillingDepartment companyEntity="Elite Stitching" department="stitching" />
+                    <EliteBillingDepartment key="bill_Elite Stitching" companyEntity="Elite Stitching" department="stitching" />
                   ) : activeTab === 'eo_complaints' ? (
                     <DigitalPrintComplainModule key="Elite Online" companyEntity="Elite Online" />
                   ) : activeTab === 'eo_expenses' ? (
-                    <DigitalPrintExpenseModule companyEntity="Elite Online" />
+                    <DigitalPrintExpenseModule key="exp_Elite Online" companyEntity="Elite Online" />
                   ) : activeTab === 'eo_raw_materials' ? (
                     <RawMaterialsPanel key="Elite Online" companyEntity="Elite Online" />
                   ) : activeTab === 'eo_invoices' ? (
-                    <EliteBillingDepartment companyEntity="Elite Online" department="elite_online" />
+                    <EliteBillingDepartment key="bill_Elite Online" companyEntity="Elite Online" department="elite_online" />
                   ) : activeTab === 'raw_materials' ? (
                     <RawMaterialsPanel
                       key={`raw_${activeDepartment}`}
@@ -5313,11 +5305,11 @@ export default function App() {
                                       'Elite Digital Print'
                       } />
                   ) : activeTab === 'exedp_dashboard' ? (
-                    <CompanyDedicatedDashboard companyEntity="EXEDP" onNavigate={(tab) => setActiveTab(tab)} />
+                    <CompanyDedicatedDashboard key="dash_EXEDP" companyEntity="EXEDP" onNavigate={(tab) => setActiveTab(tab)} />
                   ) : activeTab === 'exedp_invoices' || (activeDepartment === 'exedp' && activeTab !== 'workspace' && activeTab !== 'communication' && activeTab !== 'task_management' && activeTab !== 'exedp_expenses') ? (
-                    <EliteBillingDepartment companyEntity="EXEDP" department="exedp" />
+                    <EliteBillingDepartment key="bill_EXEDP" companyEntity="EXEDP" department="exedp" />
                   ) : activeTab === 'exedp_expenses' ? (
-                    <EliteBillingDepartment companyEntity="EXEDP" department="exedp" initialTab="expense" />
+                    <EliteBillingDepartment key="billexp_EXEDP" companyEntity="EXEDP" department="exedp" initialTab="expense" />
                   ) : activeTab === 'expense_dashboard' || activeTab === 'expense_create' || activeTab === 'expenses' ? (
                     <DigitalPrintExpenseModule companyEntity="Elite Digital Print" autoOpenCreate={activeTab === 'expense_create'} />
                   ) : activeTab === 'unicommerce' ? (
@@ -5420,15 +5412,19 @@ export default function App() {
             )}
           </div>
 
-          {/* Persistent CommunicationPanel (Chat - preserved across tab navigation) */}
+          {/* Persistent CommunicationPanel (Lazy-mounted on first visit & wrapped in Suspense) */}
           <div style={{ display: (activeTab === 'communication' || activeTab === 'workspace') ? 'flex' : 'none', flex: 1, minHeight: 0, height: '100%', flexDirection: 'column' }}>
-            <CommunicationPanel
-              currentUser={currentUser}
-              initialMainTab="chat"
-              activeTab={activeTab}
-              onNavigateTab={(tab, explicitDept = null) => handleNavClick(tab, explicitDept)}
-              onUnreadChange={(count) => setChatUnreadCount(count)}
-            />
+            {hasVisitedCommunication && (
+              <Suspense fallback={<DashboardSkeleton />}>
+                <CommunicationPanel
+                  currentUser={currentUser}
+                  initialMainTab="chat"
+                  activeTab={activeTab}
+                  onNavigateTab={(tab, explicitDept = null) => handleNavClick(tab, explicitDept)}
+                  onUnreadChange={(count) => setChatUnreadCount(count)}
+                />
+              </Suspense>
+            )}
           </div>
         </section>
       </main>

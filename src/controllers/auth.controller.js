@@ -280,11 +280,18 @@ const logout = catchAsync(async (req, res) => {
   if (userId && allDevices) {
     try {
       const User = require('../db/models/user.model');
+      const Employee = require('../db/models/employee.model');
       if (mongoose.Types.ObjectId.isValid(userId)) {
-        await User.findByIdAndUpdate(userId, {
-          $set: { sessionRevokedAt: new Date() },
-          $inc: { tokenVersion: 1 }
-        });
+        const nowTs = new Date();
+        await Promise.all([
+          User.findByIdAndUpdate(userId, {
+            $set: { sessionRevokedAt: nowTs },
+            $inc: { tokenVersion: 1 }
+          }),
+          Employee.findByIdAndUpdate(userId, {
+            $set: { sessionRevokedAt: nowTs }
+          }),
+        ]);
       }
     } catch (_) {}
 

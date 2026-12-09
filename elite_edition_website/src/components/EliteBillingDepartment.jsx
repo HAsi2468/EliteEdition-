@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
+import { SkeletonTable } from './common/Skeleton';
 import { api } from '../services/api';
 import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from '../services/erpDB';
 import { triggerPushNotification } from './NotificationToast';
@@ -10,13 +11,13 @@ import {
   normalizeDeepLinkEntity,
 } from '../utils/billingDeepLink';
 import { matchSearchQuery } from '../utils/searchUtils';
-import StitchingChallanPanel from './StitchingChallanPanel';
-import FabricInventoryPanel from './FabricInventoryPanel';
-import CorporateDeliveryChallanPanel from './CorporateDeliveryChallanPanel';
-import DigitalPrintExpenseModule from './DigitalPrintExpenseModule';
-import GstCreditAnalysisPanel from './GstCreditAnalysisPanel';
-import BalanceSheetPanel from './BalanceSheetPanel';
-import LedgerReconciliationPanel from './LedgerReconciliationPanel';
+const StitchingChallanPanel = lazy(() => import('./StitchingChallanPanel'));
+const FabricInventoryPanel = lazy(() => import('./FabricInventoryPanel'));
+const CorporateDeliveryChallanPanel = lazy(() => import('./CorporateDeliveryChallanPanel'));
+const DigitalPrintExpenseModule = lazy(() => import('./DigitalPrintExpenseModule'));
+const GstCreditAnalysisPanel = lazy(() => import('./GstCreditAnalysisPanel'));
+const BalanceSheetPanel = lazy(() => import('./BalanceSheetPanel'));
+const LedgerReconciliationPanel = lazy(() => import('./LedgerReconciliationPanel'));
 
 import ScreenGroupRoster from './ScreenGroupRoster';
 import { dispatchScreenGroupEvent } from '../services/screenGroupService';
@@ -6265,33 +6266,35 @@ export default function EliteBillingDepartment({
 
       {/* ── TAB: DELIVERY CHALLANS HUB ─────────────────────────────────────── */}
       {activeTab === 'challans' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {isCorporateEntity ? (
-            <CorporateDeliveryChallanPanel
-              companyEntity={companyEntity}
-              onNavigateToBilling={(newInv) => {
-                loadData();
-                setActiveTab('invoices');
-              }}
-            />
-          ) : department === 'stitching' ? (
-            <StitchingChallanPanel
-              onNavigateToBilling={(ch) => {
-                loadInvoiceFromChallan(ch);
-                setActiveTab('create');
-              }}
-            />
-          ) : (
-            <FabricInventoryPanel
-              department="digital_print"
-              onlyChallan={true}
-              onNavigateToBilling={(ch) => {
-                loadInvoiceFromChallan(ch);
-                setActiveTab('create');
-              }}
-            />
-          )}
-        </div>
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {isCorporateEntity ? (
+              <CorporateDeliveryChallanPanel
+                companyEntity={companyEntity}
+                onNavigateToBilling={(newInv) => {
+                  loadData();
+                  setActiveTab('invoices');
+                }}
+              />
+            ) : department === 'stitching' ? (
+              <StitchingChallanPanel
+                onNavigateToBilling={(ch) => {
+                  loadInvoiceFromChallan(ch);
+                  setActiveTab('create');
+                }}
+              />
+            ) : (
+              <FabricInventoryPanel
+                department="digital_print"
+                onlyChallan={true}
+                onNavigateToBilling={(ch) => {
+                  loadInvoiceFromChallan(ch);
+                  setActiveTab('create');
+                }}
+              />
+            )}
+          </div>
+        </Suspense>
       )}
 
       {/* ── TAB 2: INVOICE GENERATOR / EDITOR (myBillBook style) ────────────── */}
@@ -7875,12 +7878,14 @@ export default function EliteBillingDepartment({
 
       {/* ── TAB 6: EXPENSE & LEDGER MODULE ───────────────────────────────────── */}
       {activeTab === 'expense' && (
-        <DigitalPrintExpenseModule
-          companyEntity={companyEntity}
-          autoOpenCreate={autoOpenExpenseModal}
-          onModalOpened={() => setAutoOpenExpenseModal(false)}
-          embedded={true}
-        />
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <DigitalPrintExpenseModule
+            companyEntity={companyEntity}
+            autoOpenCreate={autoOpenExpenseModal}
+            onModalOpened={() => setAutoOpenExpenseModal(false)}
+            embedded={true}
+          />
+        </Suspense>
       )}
       {activeTab === 'purchase' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem', marginTop: '1rem' }}>
@@ -8478,22 +8483,26 @@ export default function EliteBillingDepartment({
 
       {/* ── GST & TAX CREDIT RECONCILIATION HUB ───────────────────────────── */}
       {activeTab === 'gst' && (
-        <GstCreditAnalysisPanel
-          invoices={invoices}
-          purchases={purchases}
-          companyEntity={companyEntity}
-          onViewInvoice={(inv) => setViewInvoiceModal(inv)}
-          onViewPurchase={(pur) => setViewPurchaseModal(pur)}
-          refreshData={() => {
-            loadData();
-            fetchPurchases();
-          }}
-        />
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <GstCreditAnalysisPanel
+            invoices={invoices}
+            purchases={purchases}
+            companyEntity={companyEntity}
+            onViewInvoice={(inv) => setViewInvoiceModal(inv)}
+            onViewPurchase={(pur) => setViewPurchaseModal(pur)}
+            refreshData={() => {
+              loadData();
+              fetchPurchases();
+            }}
+          />
+        </Suspense>
       )}
 
       {/* ── COMPANY-ISOLATED BALANCE SHEET & P&L ──────────────────────────── */}
       {activeTab === 'balance_sheet' && (
-        <BalanceSheetPanel key={companyEntity} companyEntity={companyEntity} />
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <BalanceSheetPanel key={companyEntity} companyEntity={companyEntity} />
+        </Suspense>
       )}
 
       {/* ── NEW / EDIT PURCHASE ENTRY GENERATOR MODAL (MIRRORING INVOICE WITH VENDOR DETAILS) ── */}

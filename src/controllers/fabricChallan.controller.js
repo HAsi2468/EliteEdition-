@@ -1267,15 +1267,18 @@ const getChallans = async (req, res) => {
       filter.$and = andConditions;
     }
 
-    const parsedLimit = Math.max(1, parseInt(limit, 10) || 500);
+    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+    const parsedLimit = Math.min(1000, Math.max(1, parseInt(limit, 10) || 500));
+    const parsedOffset = (parsedPage - 1) * parsedLimit;
     const runQuery = () => FabricChallan.find(filter)
       .sort({ challanNo: -1 })
+      .skip(parsedOffset)
       .limit(parsedLimit)
       .lean();
 
     const isDefaultCacheable = !search && !jobNo && !dateStart && !dateEnd && (!status || status === 'All');
     const challans = isDefaultCacheable
-      ? await withChallanListCache(`challans:${page}:${parsedLimit}`, runQuery)
+      ? await withChallanListCache(`challans:${parsedPage}:${parsedLimit}`, runQuery)
       : await runQuery();
 
     res.json({ success: true, data: challans });

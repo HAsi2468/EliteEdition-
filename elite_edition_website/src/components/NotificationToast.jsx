@@ -25,13 +25,21 @@ export const triggerGlobalDataRefresh = (detail = 'all') => {
   }
 
   if (!_queuedRefreshDetail) {
-    _queuedRefreshDetail = { ...normalized };
+    _queuedRefreshDetail = {
+      ...normalized,
+      sources: normalized.source ? [normalized.source] : [],
+    };
   } else {
     const prevSource = _queuedRefreshDetail.source || _queuedRefreshDetail.entity;
     const nextSource = normalized.source || normalized.entity;
-    if (prevSource === 'all' || nextSource === 'all' || (prevSource && nextSource && prevSource !== nextSource)) {
+    const mergedSources = new Set(_queuedRefreshDetail.sources || (prevSource ? [prevSource] : []));
+    if (nextSource) mergedSources.add(nextSource);
+    _queuedRefreshDetail.sources = Array.from(mergedSources);
+    if (prevSource === 'all' || nextSource === 'all') {
       _queuedRefreshDetail.source = 'all';
       delete _queuedRefreshDetail.entity;
+    } else if (prevSource && nextSource && prevSource !== nextSource) {
+      _queuedRefreshDetail.source = 'multi';
     }
     _queuedRefreshDetail.timestamp = normalized.timestamp;
   }

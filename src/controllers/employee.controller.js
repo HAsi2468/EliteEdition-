@@ -38,16 +38,25 @@ const updateEmployee = catchAsync(async (req, res) => {
   res.status(httpStatus.OK).send({ success: true, data: employee });
 });
 
+function invalidateActorCaches(req, employee) {
+  if (req?.user?.id || req?.user?._id) invalidateCachedUser(String(req.user.id || req.user._id));
+  if (employee?._id || employee?.id) invalidateCachedUser(String(employee._id || employee.id));
+  if (employee?.userId?._id || employee?.userId) invalidateCachedUser(String(employee.userId._id || employee.userId));
+}
+
 const reviewEmployeeOnboarding = catchAsync(async (req, res) => {
   ensureAdmin(req);
   const employee = await employeeService.reviewEmployeeOnboarding(req.params.id, req.body, req.user);
+  invalidateActorCaches(null, employee);
   res.status(httpStatus.OK).send({ success: true, data: employee });
 });
 
 const deleteEmployee = catchAsync(async (req, res) => {
   ensureAdmin(req);
+  const existing = await employeeService.getEmployeeById(req.params.id).catch(() => null);
   const result = await employeeService.deleteEmployee(req.params.id, req.user);
   invalidateCachedUser(req.params.id);
+  if (existing) invalidateActorCaches(null, existing);
   res.status(httpStatus.OK).send(result);
 });
 
@@ -64,16 +73,19 @@ const getMyOnboarding = catchAsync(async (req, res) => {
 
 const saveMyOnboarding = catchAsync(async (req, res) => {
   const employee = await employeeService.saveOrSubmitMyOnboarding(req.user, req.body, { submit: false });
+  invalidateActorCaches(req, employee);
   res.status(httpStatus.OK).send({ success: true, data: employee });
 });
 
 const submitMyOnboarding = catchAsync(async (req, res) => {
   const employee = await employeeService.saveOrSubmitMyOnboarding(req.user, req.body, { submit: true });
+  invalidateActorCaches(req, employee);
   res.status(httpStatus.OK).send({ success: true, data: employee });
 });
 
 const changeMyPin = catchAsync(async (req, res) => {
   const result = await employeeService.changeMyPin(req.user, req.body);
+  invalidateActorCaches(req, null);
   res.status(httpStatus.OK).send(result);
 });
 

@@ -55,6 +55,9 @@ const designSchema = new mongoose.Schema(
 // Case-insensitive unique index on designName
 designSchema.index({ designName: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
 designSchema.index({ parties: 1 });
+designSchema.index({ department: 1, status: 1, created_date_time: -1 });
+designSchema.index({ companyEntity: 1, category: 1 });
+designSchema.index({ designNo: 1 });
 
 const Design = mongoose.model('Design', designSchema);
 module.exports = Design;

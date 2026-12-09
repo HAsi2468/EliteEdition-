@@ -308,8 +308,9 @@ function isSafeImageUrl(targetUrl) {
       if (targetUrl.startsWith('/uploads/') || targetUrl.startsWith('uploads/') || targetUrl.startsWith('/designs/') || targetUrl.startsWith('designs/')) {
         const cleanPath = targetUrl.replace(/^\/?(uploads|designs)\//, '');
         const localPath = path.resolve(uploadDir, cleanPath);
+        const safeBase = path.resolve(uploadDir) + path.sep;
         // Ensure path traversal cannot escape uploadDir
-        if (localPath.startsWith(path.resolve(uploadDir)) && fs.existsSync(localPath)) {
+        if (localPath.startsWith(safeBase) && fs.existsSync(localPath)) {
           imageBuffer = fs.readFileSync(localPath);
         }
       }
@@ -557,7 +558,7 @@ function isSafeImageUrl(targetUrl) {
           const fallbackFilename = `r2fallback-${uniqueSuffix}${fileExt}`;
           const diskPath = path.join(uploadDir, fallbackFilename);
           fs.writeFileSync(diskPath, req.file.buffer);
-          const fileUrl = `/uploads/${fallbackFilename}`;
+          const fileUrl = `/designs/${fallbackFilename}`;
           console.warn('[Cloudflare R2] Saved to local disk fallback:', fileUrl);
           return res.json({
             url: fileUrl,
@@ -617,8 +618,9 @@ function isSafeImageUrl(targetUrl) {
     if (fileUrl.startsWith('/uploads/') || fileUrl.startsWith('/designs/')) {
       const localRel = fileUrl.replace(/^\/(uploads|designs)\//, '');
       const localPath = path.resolve(uploadDir, localRel);
+      const safeBase = path.resolve(uploadDir) + path.sep;
       // Strict Path Traversal Guard: Ensure resolved path strictly stays within uploadDir
-      if (localPath.startsWith(path.resolve(uploadDir)) && fs.existsSync(localPath)) {
+      if (localPath.startsWith(safeBase) && fs.existsSync(localPath)) {
         return res.download(localPath, safeName);
       }
       return res.status(403).json({ error: 'Forbidden: Access to requested path is blocked.' });
@@ -688,10 +690,11 @@ function isSafeImageUrl(targetUrl) {
     try {
       const ext = path.extname(fileName) || '.bin';
       const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+      const safeFolder = String(folder || 'designs').replace(/\.\./g, '').replace(/^\/+|\/+$/g, '') || 'designs';
       const presigned = await getPresignedR2UploadUrl({
         fileName: uniqueName,
         fileType,
-        folder,
+        folder: safeFolder,
         expiresIn: 300,
       });
 
@@ -716,12 +719,22 @@ function isSafeImageUrl(targetUrl) {
       return res.status(400).json({ error: 'fileName is required' });
     }
 
-    // Reject TIFF
+    // Reject TIFF, SVG, and disallowed extensions
     const extCheck = path.extname(fileName || '').toLowerCase();
     const mimeCheck = (fileType || '').toLowerCase();
     if (extCheck === '.tif' || extCheck === '.tiff' || mimeCheck === 'image/tiff' || mimeCheck === 'image/tif') {
       return res.status(400).json({
         error: 'TIFF files (.tif, .tiff) are not allowed. Please upload JPG, PNG, WEBP, or standard image formats.'
+      });
+    }
+    if (extCheck === '.svg' || mimeCheck.includes('svg')) {
+      return res.status(400).json({
+        error: 'SVG files (.svg) are strictly blocked for security reasons.'
+      });
+    }
+    if (!ALLOWED_EXTENSIONS.has(extCheck)) {
+      return res.status(400).json({
+        error: `File extension '${extCheck}' is not permitted.`
       });
     }
 
@@ -733,10 +746,11 @@ function isSafeImageUrl(targetUrl) {
     try {
       const ext = path.extname(fileName) || '.bin';
       const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+      const safeFolder = String(folder || 'designs').replace(/\.\./g, '').replace(/^\/+|\/+$/g, '') || 'designs';
       const result = await initiateMultipartR2Upload({
         fileName: uniqueName,
         fileType: fileType || 'application/octet-stream',
-        folder,
+        folder: safeFolder,
       });
 
       res.json({

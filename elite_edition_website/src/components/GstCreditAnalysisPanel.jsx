@@ -78,6 +78,8 @@ export default function GstCreditAnalysisPanel({
 }) {
   // ── FILTER STATES ──────────────────────────────────────────────────────────
   const [datePreset, setDatePreset] = useState('this_month');
+  const [gstTablePage, setGstTablePage] = useState(1);
+  const GST_PAGE_SIZE = 50;
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [activeTab, setActiveTab] = useState('summary'); // 'summary', 'outward', 'inward', 'tds'
@@ -93,6 +95,10 @@ export default function GstCreditAnalysisPanel({
       setEntityFilter(companyEntity);
     }
   }, [companyEntity]);
+
+  useEffect(() => {
+    setGstTablePage(1);
+  }, [activeTab, searchQuery, datePreset, customStart, customEnd, entityFilter, partyTypeFilter, taxRateFilter]);
 
   // Compute Active Reporting Period Date Boundaries
   const dateRange = useMemo(() => {
@@ -1860,20 +1866,21 @@ export default function GstCreditAnalysisPanel({
       {activeTab === 'outward' && (
         <div
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--bg-card, #ffffff)',
+            border: '1px solid var(--border-color, #e2e8f0)',
             borderRadius: '12px',
             padding: '1.25rem',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
+            boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
+            color: 'var(--text-primary, #0f172a)'
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary, #0f172a)' }}>
                 Sales Bills List (Invoices & Sales GST)
               </h3>
-              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                All sales bills in this period with GST and TDS cut by customers
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted, #64748b)' }}>
+                All sales bills in this period with GST and TDS cut by customers ({filteredInvoices.length})
               </div>
             </div>
 
@@ -1903,7 +1910,7 @@ export default function GstCreditAnalysisPanel({
           <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
             <table style={{ width: '100%', minWidth: '950px', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
               <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
+                <tr style={{ background: 'var(--bg-th, #f8fafc)', borderBottom: '2px solid var(--border-color, #e2e8f0)', color: 'var(--text-secondary, #475569)' }}>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Bill #</th>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Date</th>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Customer Name</th>
@@ -1927,28 +1934,28 @@ export default function GstCreditAnalysisPanel({
                     </td>
                   </tr>
                 ) : (
-                  filteredInvoices.map((inv) => (
+                  filteredInvoices.slice((gstTablePage - 1) * GST_PAGE_SIZE, gstTablePage * GST_PAGE_SIZE).map((inv) => (
                     <tr
                       key={inv.id}
-                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.15s ease' }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+                      style={{ borderBottom: '1px solid var(--border-light, #f1f5f9)', transition: 'background 0.15s ease' }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover, #f8fafc)')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                     >
                       <td style={{ padding: '8px 10px', fontWeight: 800, color: '#4f46e5' }}>
                         {inv.invoiceNo}
                       </td>
-                      <td style={{ padding: '8px 10px', color: '#64748b' }}>
+                      <td style={{ padding: '8px 10px', color: 'var(--text-muted, #64748b)' }}>
                         {inv.dateFormatted}
                       </td>
-                      <td style={{ padding: '8px 10px', fontWeight: 700, color: '#1e293b' }}>
+                      <td style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--text-primary, #1e293b)' }}>
                         {inv.partyName}
-                        <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{inv.state}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted, #94a3b8)' }}>{inv.state}</div>
                       </td>
                       <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontSize: '0.74rem' }}>
                         {inv.gstin ? (
-                          <span style={{ color: '#0f172a', fontWeight: 600 }}>{inv.gstin}</span>
+                          <span style={{ color: 'var(--text-primary, #0f172a)', fontWeight: 600 }}>{inv.gstin}</span>
                         ) : (
-                          <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Unregistered (B2C)</span>
+                          <span style={{ color: 'var(--text-muted, #94a3b8)', fontStyle: 'italic' }}>Unregistered (B2C)</span>
                         )}
                       </td>
                       <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
@@ -1981,7 +1988,7 @@ export default function GstCreditAnalysisPanel({
                           <span style={{ color: '#94a3b8' }}>-</span>
                         )}
                       </td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
+                      <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 800, color: 'var(--text-primary, #0f172a)', fontVariantNumeric: 'tabular-nums' }}>
                         {fmtNum(inv.grandTotal)}
                       </td>
                       <td style={{ padding: '8px 10px', textAlign: 'center' }}>
@@ -2011,6 +2018,15 @@ export default function GstCreditAnalysisPanel({
               </tbody>
             </table>
           </div>
+          {filteredInvoices.length > GST_PAGE_SIZE && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem', fontSize: '0.78rem', color: 'var(--text-muted, #64748b)' }}>
+              <span>Showing {(gstTablePage - 1) * GST_PAGE_SIZE + 1}–{Math.min(gstTablePage * GST_PAGE_SIZE, filteredInvoices.length)} of {filteredInvoices.length}</span>
+              <div style={{ display: 'flex', gap: '0.4rem' }}>
+                <button type="button" disabled={gstTablePage <= 1} onClick={() => setGstTablePage((p) => Math.max(1, p - 1))} style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--bg-input, #fff)', color: 'var(--text-primary, #0f172a)', cursor: 'pointer' }}>Prev</button>
+                <button type="button" disabled={gstTablePage * GST_PAGE_SIZE >= filteredInvoices.length} onClick={() => setGstTablePage((p) => p + 1)} style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--bg-input, #fff)', color: 'var(--text-primary, #0f172a)', cursor: 'pointer' }}>Next</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2020,20 +2036,21 @@ export default function GstCreditAnalysisPanel({
       {activeTab === 'inward' && (
         <div
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--bg-card, #ffffff)',
+            border: '1px solid var(--border-color, #e2e8f0)',
             borderRadius: '12px',
             padding: '1.25rem',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
+            boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
+            color: 'var(--text-primary, #0f172a)'
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary, #0f172a)' }}>
                 Purchase Bills List (Purchases & GST Credit)
               </h3>
-              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                All purchase bills from vendors with GST credit and TDS
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted, #64748b)' }}>
+                All purchase bills from vendors with GST credit and TDS ({filteredPurchases.length})
               </div>
             </div>
 
@@ -2063,7 +2080,7 @@ export default function GstCreditAnalysisPanel({
           <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
             <table style={{ width: '100%', minWidth: '950px', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
               <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
+                <tr style={{ background: 'var(--bg-th, #f8fafc)', borderBottom: '2px solid var(--border-color, #e2e8f0)', color: 'var(--text-secondary, #475569)' }}>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Purchase # / Bill #</th>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Bill Date</th>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Supplier / Vendor</th>
@@ -2087,31 +2104,31 @@ export default function GstCreditAnalysisPanel({
                     </td>
                   </tr>
                 ) : (
-                  filteredPurchases.map((pur) => (
+                  filteredPurchases.slice((gstTablePage - 1) * GST_PAGE_SIZE, gstTablePage * GST_PAGE_SIZE).map((pur) => (
                     <tr
                       key={pur.id}
-                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.15s ease' }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+                      style={{ borderBottom: '1px solid var(--border-light, #f1f5f9)', transition: 'background 0.15s ease' }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover, #f8fafc)')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                     >
                       <td style={{ padding: '8px 10px', fontWeight: 800, color: '#0284c7' }}>
                         {pur.purchaseNo}
                         {pur.billNo !== '-' && (
-                          <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Bill: {pur.billNo}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted, #64748b)' }}>Bill: {pur.billNo}</div>
                         )}
                       </td>
-                      <td style={{ padding: '8px 10px', color: '#64748b' }}>
+                      <td style={{ padding: '8px 10px', color: 'var(--text-muted, #64748b)' }}>
                         {pur.dateFormatted}
                       </td>
-                      <td style={{ padding: '8px 10px', fontWeight: 700, color: '#1e293b' }}>
+                      <td style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--text-primary, #1e293b)' }}>
                         {pur.partyName}
-                        <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{pur.state}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted, #94a3b8)' }}>{pur.state}</div>
                       </td>
                       <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontSize: '0.74rem' }}>
                         {pur.gstin ? (
-                          <span style={{ color: '#0f172a', fontWeight: 600 }}>{pur.gstin}</span>
+                          <span style={{ color: 'var(--text-primary, #0f172a)', fontWeight: 600 }}>{pur.gstin}</span>
                         ) : (
-                          <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Unregistered</span>
+                          <span style={{ color: 'var(--text-muted, #94a3b8)', fontStyle: 'italic' }}>Unregistered</span>
                         )}
                       </td>
                       <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
@@ -2174,6 +2191,15 @@ export default function GstCreditAnalysisPanel({
               </tbody>
             </table>
           </div>
+          {filteredPurchases.length > GST_PAGE_SIZE && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem', fontSize: '0.78rem', color: 'var(--text-muted, #64748b)' }}>
+              <span>Showing {(gstTablePage - 1) * GST_PAGE_SIZE + 1}–{Math.min(gstTablePage * GST_PAGE_SIZE, filteredPurchases.length)} of {filteredPurchases.length}</span>
+              <div style={{ display: 'flex', gap: '0.4rem' }}>
+                <button type="button" disabled={gstTablePage <= 1} onClick={() => setGstTablePage((p) => Math.max(1, p - 1))} style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--bg-input, #fff)', color: 'var(--text-primary, #0f172a)', cursor: 'pointer' }}>Prev</button>
+                <button type="button" disabled={gstTablePage * GST_PAGE_SIZE >= filteredPurchases.length} onClick={() => setGstTablePage((p) => p + 1)} style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--bg-input, #fff)', color: 'var(--text-primary, #0f172a)', cursor: 'pointer' }}>Next</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2183,19 +2209,20 @@ export default function GstCreditAnalysisPanel({
       {activeTab === 'tds' && (
         <div
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--bg-card, #ffffff)',
+            border: '1px solid var(--border-color, #e2e8f0)',
             borderRadius: '12px',
             padding: '1.25rem',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
+            boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
+            color: 'var(--text-primary, #0f172a)'
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary, #0f172a)' }}>
                 TDS List (Tax Cut Details)
               </h3>
-              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted, #64748b)' }}>
                 TDS cut by customers (credit for you) and TDS cut from vendor payments (to pay to govt)
               </div>
             </div>
@@ -2226,7 +2253,7 @@ export default function GstCreditAnalysisPanel({
           <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
             <table style={{ width: '100%', minWidth: '950px', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
               <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
+                <tr style={{ background: 'var(--bg-th, #f8fafc)', borderBottom: '2px solid var(--border-color, #e2e8f0)', color: 'var(--text-secondary, #475569)' }}>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Type</th>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Bill / Ref #</th>
                   <th style={{ textAlign: 'left', padding: '9px 10px', fontWeight: 800 }}>Date</th>
@@ -2243,16 +2270,16 @@ export default function GstCreditAnalysisPanel({
               <tbody>
                 {tdsLedger.length === 0 ? (
                   <tr>
-                    <td colSpan={11} style={{ textAlign: 'center', padding: '2.5rem', color: '#94a3b8' }}>
+                    <td colSpan={11} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted, #94a3b8)' }}>
                       No TDS entries found for this period.
                     </td>
                   </tr>
                 ) : (
-                  tdsLedger.map((t, idx) => (
+                  tdsLedger.slice((gstTablePage - 1) * GST_PAGE_SIZE, gstTablePage * GST_PAGE_SIZE).map((t, idx) => (
                     <tr
                       key={idx}
-                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.15s ease' }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+                      style={{ borderBottom: '1px solid var(--border-light, #f1f5f9)', transition: 'background 0.15s ease' }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover, #f8fafc)')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                     >
                       <td style={{ padding: '8px 10px' }}>
@@ -2273,10 +2300,10 @@ export default function GstCreditAnalysisPanel({
                       <td style={{ padding: '8px 10px', fontWeight: 800, color: '#4f46e5' }}>
                         {t.docNo}
                       </td>
-                      <td style={{ padding: '8px 10px', color: '#64748b' }}>
+                      <td style={{ padding: '8px 10px', color: 'var(--text-muted, #64748b)' }}>
                         {t.docDate}
                       </td>
-                      <td style={{ padding: '8px 10px', fontWeight: 700, color: '#1e293b' }}>
+                      <td style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--text-primary, #1e293b)' }}>
                         {t.partyName}
                       </td>
                       <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontSize: '0.74rem' }}>
@@ -2310,6 +2337,15 @@ export default function GstCreditAnalysisPanel({
               </tbody>
             </table>
           </div>
+          {tdsLedger.length > GST_PAGE_SIZE && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem', fontSize: '0.78rem', color: 'var(--text-muted, #64748b)' }}>
+              <span>Showing {(gstTablePage - 1) * GST_PAGE_SIZE + 1}–{Math.min(gstTablePage * GST_PAGE_SIZE, tdsLedger.length)} of {tdsLedger.length}</span>
+              <div style={{ display: 'flex', gap: '0.4rem' }}>
+                <button type="button" disabled={gstTablePage <= 1} onClick={() => setGstTablePage((p) => Math.max(1, p - 1))} style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--bg-input, #fff)', color: 'var(--text-primary, #0f172a)', cursor: 'pointer' }}>Prev</button>
+                <button type="button" disabled={gstTablePage * GST_PAGE_SIZE >= tdsLedger.length} onClick={() => setGstTablePage((p) => p + 1)} style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--bg-input, #fff)', color: 'var(--text-primary, #0f172a)', cursor: 'pointer' }}>Next</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -22,6 +22,7 @@ import {
 import JobCardStatusDashboard from './JobCardStatusDashboard';
 import QuickActionMenu from './common/QuickActionMenu';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
+import { SkeletonCard } from './common/Skeleton';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 
 const fmtINR = (n) => `₹ ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -54,6 +55,13 @@ export default function CompanyDedicatedDashboard({ companyEntity = 'Elite Editi
   useEffect(() => {
     const handleGlobalRefresh = (e) => {
       if (e?.detail === 'company-switch' || e?.detail?.source === 'company-switch') return;
+      const src = String(e?.detail?.source || '').toLowerCase();
+      const sources = Array.isArray(e?.detail?.sources) ? e.detail.sources.map((s) => String(s).toLowerCase()) : [];
+      const matchesRelevant = (s) =>
+        !s || s === 'all' || s.includes('invoice') || s.includes('billing') || s.includes('expense') || s.includes('complaint') || s.includes('payment') || s.includes(String(companyEntity).toLowerCase());
+      if (src && !matchesRelevant(src) && !sources.some(matchesRelevant)) {
+        return;
+      }
       fetchDashboardData();
     };
     window.addEventListener('elite-data-refresh', handleGlobalRefresh);
@@ -253,6 +261,9 @@ export default function CompanyDedicatedDashboard({ companyEntity = 'Elite Editi
       </div>
 
       {/* ── TIER 3: HORIZONTAL CALCULATION CARDS SCROLL TRACK ── */}
+      {loading && stats.invoiceCount === 0 && stats.totalRevenue === 0 ? (
+        <SkeletonCard count={4} />
+      ) : (
       <div className="glass-scroll-track" style={{ marginTop: '0.2rem' }}>
         <div className="glass-calc-card">
           <span className="glass-calc-title">Total Invoiced (All-Time)</span>
@@ -286,6 +297,7 @@ export default function CompanyDedicatedDashboard({ companyEntity = 'Elite Editi
           </span>
         </div>
       </div>
+      )}
 
       {/* 📊 Job Card Pending Status Overview (Only for Digital Printing factory) */}
       {(companyEntity === 'Elite Digital Prints' || companyEntity === 'Elite Digital Print') && (

@@ -125,6 +125,7 @@ app.use(
 					'https://*.giphy.com',
 					'https://tenor.googleapis.com',
 					'https://api.postalpincode.in',
+					'https://ifsc.razorpay.com',
 				],
 				mediaSrc: ["'self'", 'blob:', 'data:', 'https://*.r2.dev'],
 				objectSrc: ["'self'", 'blob:', 'data:', 'https://*.r2.dev'],
@@ -306,7 +307,22 @@ if (config.env === 'production') {
 }
 // Serve static uploads for Chat Image Mocks
 const path = require('path');
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+app.use('/uploads', express.static(path.join(__dirname, '../uploads'), { maxAge: '7d' }));
+
+const _designDirListCache = new Map();
+function getCachedDirFiles(dirPath) {
+  const now = Date.now();
+  const cached = _designDirListCache.get(dirPath);
+  if (cached && now - cached.ts < 60000) return cached.files;
+  try {
+    if (!fs.existsSync(dirPath)) return [];
+    const files = fs.readdirSync(dirPath);
+    _designDirListCache.set(dirPath, { files, ts: now });
+    return files;
+  } catch {
+    return [];
+  }
+}
 
 // Serve design images under both /v1/designs and /designs with automatic fallback generator
 const imagesDir = path.join(__dirname, '../../elite_edition_images');
@@ -373,8 +389,8 @@ app.get(['/v1/designs/:filename', '/designs/:filename'], async (req, res, next) 
   try {
     const searchDirs = [imagesDir, path.join(__dirname, '../uploads'), path.join(process.cwd(), 'uploads'), cacheDir];
     for (const sDir of searchDirs) {
-      if (!fs.existsSync(sDir)) continue;
-      const files = fs.readdirSync(sDir);
+      const files = getCachedDirFiles(sDir);
+      if (files.length === 0) continue;
       const targetUpper = cleanName.toUpperCase();
 
       // Pass 1: EXACT match MUST always take precedence (prevents ED-487(1).jpg from overriding ED-487.jpg)
@@ -648,9 +664,7 @@ app.get(['/v1/designs/:filename', '/designs/:filename'], async (req, res, next) 
 </svg>`;
 
   res.setHeader('Content-Type', 'image/svg+xml');
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+  res.setHeader('Cache-Control', 'public, max-age=300');
   res.send(svg);
 });
 

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '../services/api';
 import EmployeeOnboardingForm from './EmployeeOnboardingForm';
 import { triggerPushNotification } from './NotificationToast';
+import { triggerEliteConfirm, triggerEliteAlert } from './EliteModalDialog';
+import { SkeletonTable } from './common/Skeleton';
 import {
   UserPlus,
   Users,
@@ -11,15 +13,12 @@ import {
   Trash2,
   Copy,
   CheckCircle2,
-  Clock,
   Briefcase,
-  Plus,
   X,
   Printer,
   Share2,
-  ShieldCheck,
-  AlertCircle,
-  UserCheck
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 
 function maskAadhar(val) {
@@ -37,11 +36,13 @@ function maskAccount(val) {
 }
 
 const STATUS_META = {
-  approved: { label: 'Approved', bg: 'rgba(16, 185, 129, 0.16)', color: '#6ee7b7', border: 'rgba(16, 185, 129, 0.35)' },
-  submitted: { label: 'Pending Approval', bg: 'rgba(56, 189, 248, 0.18)', color: '#7dd3fc', border: 'rgba(56, 189, 248, 0.4)' },
-  pending_submission: { label: 'Profile Pending', bg: 'rgba(245, 158, 11, 0.16)', color: '#fcd34d', border: 'rgba(245, 158, 11, 0.35)' },
-  rejected: { label: 'Changes Needed', bg: 'rgba(239, 68, 68, 0.16)', color: '#fca5a5', border: 'rgba(239, 68, 68, 0.35)' },
+  approved: { label: 'Approved', bg: 'var(--success-bg, rgba(16, 185, 129, 0.16))', color: 'var(--success-text, #10b981)', border: 'var(--success-border, rgba(16, 185, 129, 0.35))' },
+  submitted: { label: 'Pending Approval', bg: 'var(--info-bg, rgba(56, 189, 248, 0.18))', color: 'var(--info-text, #38bdf8)', border: 'var(--info-border, rgba(56, 189, 248, 0.4))' },
+  pending_submission: { label: 'Profile Pending', bg: 'var(--warning-bg, rgba(245, 158, 11, 0.16))', color: 'var(--warning-text, #f59e0b)', border: 'var(--warning-border, rgba(245, 158, 11, 0.35))' },
+  rejected: { label: 'Changes Needed', bg: 'var(--danger-bg, rgba(239, 68, 68, 0.16))', color: 'var(--danger-text, #ef4444)', border: 'var(--danger-border, rgba(239, 68, 68, 0.35))' },
 };
+
+const PAGE_SIZE = 25;
 
 export default function EmployeeManagementTab() {
   const [employees, setEmployees] = useState([]);
@@ -52,6 +53,8 @@ export default function EmployeeManagementTab() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [positionFilter, setPositionFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth <= 768 : false));
 
   // Modals
   const [showEmpModal, setShowEmpModal] = useState(false);
@@ -59,6 +62,12 @@ export default function EmployeeManagementTab() {
   const [showPositionsModal, setShowPositionsModal] = useState(false);
   const [newPosForm, setNewPosForm] = useState({ name: '', department: 'General', description: '' });
   const [posSaving, setPosSaving] = useState(false);
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth <= 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -98,6 +107,16 @@ export default function EmployeeManagementTab() {
     });
   }, [employees, search, statusFilter, positionFilter]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, positionFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pagedEmployees = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page]
+  );
+
   const copyOnboardingLink = async (mobile = '') => {
     const origin = window.location.origin;
     const url = mobile
@@ -107,7 +126,7 @@ export default function EmployeeManagementTab() {
       await navigator.clipboard.writeText(url);
       triggerPushNotification('Link Copied', `Self-onboarding link copied: ${url}`, 'success');
     } catch {
-      window.prompt('Copy self-onboarding link:', url);
+      await triggerEliteAlert({ title: 'Self-Onboarding Link', message: url });
     }
   };
 
@@ -139,7 +158,13 @@ export default function EmployeeManagementTab() {
   };
 
   const handleDeleteEmp = async (emp) => {
-    if (!window.confirm(`Delete employee profile "${emp.name}" (${emp.employeeCode})?`)) return;
+    const ok = await triggerEliteConfirm({
+      title: 'Delete Employee Profile',
+      message: `Delete employee profile "${emp.name}" (${emp.employeeCode})? This cannot be undone.`,
+      confirmText: 'Delete',
+      type: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.deleteEmployee(emp.id || emp._id);
       triggerPushNotification('Deleted', `Removed ${emp.name} (${emp.employeeCode}).`, 'info');
@@ -257,61 +282,55 @@ export default function EmployeeManagementTab() {
     win.document.close();
   };
 
+  const controlInputStyle = {
+    padding: '0.5rem 0.72rem',
+    borderRadius: '8px',
+    border: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))',
+    background: 'var(--bg-input, rgba(15, 23, 42, 0.7))',
+    color: 'var(--text-primary, #f8fafc)',
+    fontSize: '0.82rem',
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem', color: 'var(--text-primary)' }}>
       {/* Summary KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
         <div onClick={() => setStatusFilter('all')} className="glass-card" style={{ padding: '0.85rem 1rem', cursor: 'pointer', border: statusFilter === 'all' ? '1px solid #3b82f6' : undefined }}>
-          <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>Total Staff</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#f8fafc', marginTop: 2 }}>{summary.total}</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted, #94a3b8)', fontWeight: 700, textTransform: 'uppercase' }}>Total Staff</div>
+          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: 'var(--text-primary, #f8fafc)', marginTop: 2 }}>{summary.total}</div>
         </div>
         <div onClick={() => setStatusFilter('submitted')} className="glass-card" style={{ padding: '0.85rem 1rem', cursor: 'pointer', border: statusFilter === 'submitted' ? '1px solid #38bdf8' : undefined }}>
-          <div style={{ fontSize: '0.72rem', color: '#7dd3fc', fontWeight: 700, textTransform: 'uppercase' }}>Needs Approval</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--info-text, #38bdf8)', fontWeight: 700, textTransform: 'uppercase' }}>Needs Approval</div>
           <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#38bdf8', marginTop: 2 }}>{summary.submitted}</div>
         </div>
         <div onClick={() => setStatusFilter('approved')} className="glass-card" style={{ padding: '0.85rem 1rem', cursor: 'pointer', border: statusFilter === 'approved' ? '1px solid #10b981' : undefined }}>
-          <div style={{ fontSize: '0.72rem', color: '#6ee7b7', fontWeight: 700, textTransform: 'uppercase' }}>Approved & Complete</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--success-text, #10b981)', fontWeight: 700, textTransform: 'uppercase' }}>Approved & Complete</div>
           <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#10b981', marginTop: 2 }}>{summary.approved}</div>
         </div>
         <div onClick={() => setStatusFilter('pending_submission')} className="glass-card" style={{ padding: '0.85rem 1rem', cursor: 'pointer', border: statusFilter === 'pending_submission' ? '1px solid #f59e0b' : undefined }}>
-          <div style={{ fontSize: '0.72rem', color: '#fcd34d', fontWeight: 700, textTransform: 'uppercase' }}>Self-Onboarding Pending</div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#fbbf24', marginTop: 2 }}>{summary.pendingSubmission}</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--warning-text, #f59e0b)', fontWeight: 700, textTransform: 'uppercase' }}>Self-Onboarding Pending</div>
+          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#f59e0b', marginTop: 2 }}>{summary.pendingSubmission}</div>
         </div>
       </div>
 
       {/* Action Toolbar */}
       <div className="glass-card" style={{ padding: '0.9rem 1rem', display: 'flex', flexWrap: 'wrap', gap: '0.65rem', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', flex: 1, minWidth: 260 }}>
-          <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 320 }}>
-            <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', flex: 1, minWidth: 240 }}>
+          <div style={{ position: 'relative', flex: '1 1 210px', maxWidth: 320 }}>
+            <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted, #94a3b8)' }} />
             <input
               type="text"
               placeholder="Search code (AIM-001), name, mobile, PAN..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '0.5rem 0.7rem 0.5rem 2.1rem',
-                borderRadius: '8px',
-                border: '1px solid rgba(148, 163, 184, 0.25)',
-                background: 'rgba(15, 23, 42, 0.7)',
-                color: '#f8fafc',
-                fontSize: '0.82rem',
-              }}
+              style={{ ...controlInputStyle, width: '100%', paddingLeft: '2.1rem', boxSizing: 'border-box' }}
             />
           </div>
 
           <select
             value={positionFilter}
             onChange={(e) => setPositionFilter(e.target.value)}
-            style={{
-              padding: '0.5rem 0.75rem',
-              borderRadius: '8px',
-              border: '1px solid rgba(148, 163, 184, 0.25)',
-              background: 'rgba(15, 23, 42, 0.7)',
-              color: '#f8fafc',
-              fontSize: '0.82rem',
-            }}
+            style={controlInputStyle}
           >
             <option value="all">All Positions</option>
             {positions.map((p) => (
@@ -327,7 +346,7 @@ export default function EmployeeManagementTab() {
             disabled={syncing}
             className="btn-secondary"
             title="Auto-import existing ERP User accounts into Employee Onboarding with AIM codes"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', padding: '0.5rem 0.85rem' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', padding: '0.5rem 0.85rem', minHeight: 38 }}
           >
             <RefreshCw size={14} className={syncing ? 'spin-loader' : ''} />
             <span>{syncing ? 'Syncing...' : 'Sync Existing ERP Users'}</span>
@@ -338,7 +357,7 @@ export default function EmployeeManagementTab() {
             onClick={() => copyOnboardingLink()}
             className="btn-secondary"
             title="Copy self-onboarding login link to share with staff on WhatsApp / Chat"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', padding: '0.5rem 0.85rem' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', padding: '0.5rem 0.85rem', minHeight: 38 }}
           >
             <Share2 size={14} />
             <span>Copy Onboarding Link</span>
@@ -348,7 +367,7 @@ export default function EmployeeManagementTab() {
             type="button"
             onClick={() => setShowPositionsModal(true)}
             className="btn-secondary"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', padding: '0.5rem 0.85rem' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', padding: '0.5rem 0.85rem', minHeight: 38 }}
           >
             <Briefcase size={14} />
             <span>Positions ({positions.length})</span>
@@ -358,7 +377,7 @@ export default function EmployeeManagementTab() {
             type="button"
             onClick={() => { setEditingEmp(null); setShowEmpModal(true); }}
             className="btn-primary"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', padding: '0.5rem 0.95rem' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', padding: '0.5rem 0.95rem', minHeight: 38 }}
           >
             <UserPlus size={15} />
             <span>Add Staff</span>
@@ -366,18 +385,132 @@ export default function EmployeeManagementTab() {
         </div>
       </div>
 
-      {/* Staff List */}
-      <div className="glass-card" style={{ padding: '0.5rem', overflowX: 'auto' }}>
+      {/* Staff List (Skeleton on Load, Cards on Mobile, Table on Desktop) */}
+      <div className="glass-card" style={{ padding: isMobile ? '0.65rem' : '0.5rem', overflowX: 'auto' }}>
         {loading && employees.length === 0 ? (
-          <div style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>Loading staff directory...</div>
+          <SkeletonTable rows={6} cols={6} />
         ) : filtered.length === 0 ? (
-          <div style={{ padding: '2.2rem', textAlign: 'center', color: '#94a3b8' }}>
+          <div style={{ padding: '2.2rem', textAlign: 'center', color: 'var(--text-muted, #94a3b8)' }}>
             No staff profiles match this filter. Click <strong>"Sync Existing ERP Users"</strong> to pull your existing staff or click <strong>"Add Staff"</strong>.
+          </div>
+        ) : isMobile ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+            {pagedEmployees.map((emp) => {
+              const meta = STATUS_META[emp.onboardingStatus] || STATUS_META.pending_submission;
+              const docCount = [
+                emp.documents?.aadharCard,
+                emp.documents?.panCard,
+                emp.documents?.chequePhoto,
+                emp.documents?.twoPhotos,
+              ].filter(Boolean).length;
+
+              return (
+                <div
+                  key={emp.id || emp._id}
+                  style={{
+                    padding: '0.85rem',
+                    borderRadius: '12px',
+                    background: 'var(--bg-subtle, rgba(30, 41, 59, 0.5))',
+                    border: '1px solid var(--border-color, rgba(148, 163, 184, 0.2))',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.55rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <div style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: '10px',
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-color)',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}>
+                      {emp.imageUrl ? (
+                        <img src={emp.imageUrl} alt={emp.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <Users size={18} color="var(--text-muted)" />
+                      )}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{emp.name}</div>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                        <strong style={{ color: '#3b82f6' }}>{emp.employeeCode}</strong> • {emp.positionId?.name || 'Position Pending'}
+                      </div>
+                    </div>
+                    <span style={{
+                      padding: '0.2rem 0.5rem',
+                      borderRadius: '999px',
+                      fontSize: '0.7rem',
+                      fontWeight: 800,
+                      background: meta.bg,
+                      color: meta.color,
+                      border: `1px solid ${meta.border}`,
+                      whiteSpace: 'nowrap',
+                    }}>
+                      {meta.label}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                    <span>Mobile: <strong>{emp.contactNumber || 'Missing'}</strong></span>
+                    <span>Docs: <strong>{docCount}/4</strong> ({emp.profileCompletion || 0}%)</span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', paddingTop: '0.2rem' }}>
+                    {emp.onboardingStatus === 'submitted' && (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickApprove(emp)}
+                        style={{ minHeight: 40, padding: '0 0.8rem', borderRadius: '8px', border: 'none', background: '#10b981', color: '#062e24', fontWeight: 800, fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                      >
+                        <CheckCircle2 size={14} /> Approve
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { setEditingEmp(emp); setShowEmpModal(true); }}
+                      style={{ minHeight: 40, flex: 1, padding: '0 0.8rem', borderRadius: '8px', border: '1px solid rgba(59, 130, 246, 0.4)', background: 'rgba(59, 130, 246, 0.14)', color: '#3b82f6', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
+                    >
+                      <Edit2 size={14} /> Open / Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyOnboardingLink(emp.contactNumber || '')}
+                      aria-label="Copy link"
+                      style={{ minHeight: 40, minWidth: 40, borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Copy size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePrintJoiningForm(emp)}
+                      aria-label="Print"
+                      style={{ minHeight: 40, minWidth: 40, borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Printer size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEmp(emp)}
+                      aria-label="Delete"
+                      style={{ minHeight: 40, minWidth: 40, borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.35)', background: 'rgba(239, 68, 68, 0.14)', color: '#ef4444', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.18)', color: '#94a3b8', textAlign: 'left', fontSize: '0.73rem', textTransform: 'uppercase' }}>
+              <tr style={{ borderBottom: '1px solid var(--border-color, rgba(148, 163, 184, 0.2))', color: 'var(--text-muted, #94a3b8)', textAlign: 'left', fontSize: '0.73rem', textTransform: 'uppercase' }}>
                 <th style={{ padding: '0.65rem' }}>Staff</th>
                 <th style={{ padding: '0.65rem' }}>Code & Position</th>
                 <th style={{ padding: '0.65rem' }}>Mobile (Login)</th>
@@ -388,7 +521,7 @@ export default function EmployeeManagementTab() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((emp) => {
+              {pagedEmployees.map((emp) => {
                 const meta = STATUS_META[emp.onboardingStatus] || STATUS_META.pending_submission;
                 const docCount = [
                   emp.documents?.aadharCard,
@@ -398,15 +531,15 @@ export default function EmployeeManagementTab() {
                 ].filter(Boolean).length;
 
                 return (
-                  <tr key={emp.id || emp._id} style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.1)' }}>
+                  <tr key={emp.id || emp._id} style={{ borderBottom: '1px solid var(--border-light, rgba(148, 163, 184, 0.12))' }}>
                     <td style={{ padding: '0.65rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                         <div style={{
                           width: 38,
                           height: 38,
                           borderRadius: '10px',
-                          background: 'rgba(30, 41, 59, 0.9)',
-                          border: '1px solid rgba(148, 163, 184, 0.25)',
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-color)',
                           overflow: 'hidden',
                           display: 'flex',
                           alignItems: 'center',
@@ -416,12 +549,12 @@ export default function EmployeeManagementTab() {
                           {emp.imageUrl ? (
                             <img src={emp.imageUrl} alt={emp.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                           ) : (
-                            <Users size={16} color="#64748b" />
+                            <Users size={16} color="var(--text-muted)" />
                           )}
                         </div>
                         <div>
-                          <div style={{ fontWeight: 800, color: '#f8fafc' }}>{emp.name}</div>
-                          <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                          <div style={{ fontWeight: 800, color: 'var(--text-primary, #f8fafc)' }}>{emp.name}</div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted, #94a3b8)' }}>
                             {emp.userId ? 'Linked to ERP User' : 'PIN Portal Staff'} • {emp.profileCompletion || 0}% complete
                           </div>
                         </div>
@@ -429,22 +562,22 @@ export default function EmployeeManagementTab() {
                     </td>
 
                     <td style={{ padding: '0.65rem' }}>
-                      <div style={{ fontWeight: 800, color: '#93c5fd' }}>{emp.employeeCode}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#cbd5e1' }}>
-                        {emp.positionId?.name || <span style={{ color: '#fbbf24' }}>Position Pending</span>}
+                      <div style={{ fontWeight: 800, color: '#3b82f6' }}>{emp.employeeCode}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #cbd5e1)' }}>
+                        {emp.positionId?.name || <span style={{ color: '#f59e0b' }}>Position Pending</span>}
                       </div>
                     </td>
 
                     <td style={{ padding: '0.65rem' }}>
-                      <div style={{ fontWeight: 700, color: emp.contactNumber ? '#e2e8f0' : '#fca5a5' }}>
+                      <div style={{ fontWeight: 700, color: emp.contactNumber ? 'var(--text-primary, #e2e8f0)' : '#ef4444' }}>
                         {emp.contactNumber || 'Missing Mobile'}
                       </div>
-                      <div style={{ fontSize: '0.72rem', color: emp.isActive !== false ? '#6ee7b7' : '#fca5a5' }}>
+                      <div style={{ fontSize: '0.72rem', color: emp.isActive !== false ? '#10b981' : '#ef4444' }}>
                         {emp.isActive !== false ? '● Active' : '● Inactive'}
                       </div>
                     </td>
 
-                    <td style={{ padding: '0.65rem', fontSize: '0.75rem', color: '#cbd5e1' }}>
+                    <td style={{ padding: '0.65rem', fontSize: '0.75rem', color: 'var(--text-secondary, #cbd5e1)' }}>
                       <div>Aadhar: {maskAadhar(emp.aadharNumber)}</div>
                       <div>PAN: {emp.panNumber || '—'} | A/C: {maskAccount(emp.bankDetails?.accountNumber)}</div>
                     </td>
@@ -455,8 +588,8 @@ export default function EmployeeManagementTab() {
                         borderRadius: '999px',
                         fontSize: '0.72rem',
                         fontWeight: 800,
-                        background: docCount === 4 ? 'rgba(16, 185, 129, 0.16)' : 'rgba(148, 163, 184, 0.14)',
-                        color: docCount === 4 ? '#6ee7b7' : '#cbd5e1',
+                        background: docCount === 4 ? 'var(--success-bg, rgba(16, 185, 129, 0.16))' : 'var(--bg-subtle, rgba(148, 163, 184, 0.14))',
+                        color: docCount === 4 ? 'var(--success-text, #10b981)' : 'var(--text-secondary, #cbd5e1)',
                       }}>
                         {docCount}/4 Docs
                       </span>
@@ -485,7 +618,7 @@ export default function EmployeeManagementTab() {
                             onClick={() => handleQuickApprove(emp)}
                             title="Approve onboarding"
                             style={{
-                              padding: '0.32rem 0.55rem',
+                              padding: '0.36rem 0.6rem',
                               borderRadius: '7px',
                               border: 'none',
                               background: '#10b981',
@@ -506,11 +639,11 @@ export default function EmployeeManagementTab() {
                           onClick={() => copyOnboardingLink(emp.contactNumber || '')}
                           title="Copy self-onboarding link for this staff member"
                           style={{
-                            padding: '0.34rem 0.5rem',
+                            padding: '0.38rem 0.52rem',
                             borderRadius: '7px',
-                            border: '1px solid rgba(148, 163, 184, 0.25)',
-                            background: 'rgba(30, 41, 59, 0.7)',
-                            color: '#cbd5e1',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--bg-input)',
+                            color: 'var(--text-primary)',
                             cursor: 'pointer',
                           }}
                         >
@@ -521,11 +654,11 @@ export default function EmployeeManagementTab() {
                           onClick={() => handlePrintJoiningForm(emp)}
                           title="Print Joining Form"
                           style={{
-                            padding: '0.34rem 0.5rem',
+                            padding: '0.38rem 0.52rem',
                             borderRadius: '7px',
-                            border: '1px solid rgba(148, 163, 184, 0.25)',
-                            background: 'rgba(30, 41, 59, 0.7)',
-                            color: '#cbd5e1',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--bg-input)',
+                            color: 'var(--text-primary)',
                             cursor: 'pointer',
                           }}
                         >
@@ -536,11 +669,11 @@ export default function EmployeeManagementTab() {
                           onClick={() => { setEditingEmp(emp); setShowEmpModal(true); }}
                           title="View / Edit Profile"
                           style={{
-                            padding: '0.34rem 0.55rem',
+                            padding: '0.38rem 0.58rem',
                             borderRadius: '7px',
                             border: '1px solid rgba(59, 130, 246, 0.4)',
-                            background: 'rgba(59, 130, 246, 0.16)',
-                            color: '#93c5fd',
+                            background: 'rgba(59, 130, 246, 0.14)',
+                            color: '#3b82f6',
                             cursor: 'pointer',
                             fontWeight: 700,
                             fontSize: '0.74rem',
@@ -556,11 +689,11 @@ export default function EmployeeManagementTab() {
                           onClick={() => handleDeleteEmp(emp)}
                           title="Delete"
                           style={{
-                            padding: '0.34rem 0.5rem',
+                            padding: '0.38rem 0.52rem',
                             borderRadius: '7px',
                             border: '1px solid rgba(239, 68, 68, 0.35)',
                             background: 'rgba(239, 68, 68, 0.14)',
-                            color: '#fca5a5',
+                            color: '#ef4444',
                             cursor: 'pointer',
                           }}
                         >
@@ -574,6 +707,44 @@ export default function EmployeeManagementTab() {
             </tbody>
           </table>
         )}
+
+        {/* Pagination Controls */}
+        {filtered.length > PAGE_SIZE && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '0.65rem 0.75rem',
+            borderTop: '1px solid var(--border-light)',
+            fontSize: '0.78rem',
+            color: 'var(--text-muted)',
+          }}>
+            <span>
+              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length}
+            </span>
+            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="btn-secondary"
+                style={{ padding: '0.32rem 0.65rem', minHeight: 34 }}
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span>Page {page} / {totalPages}</span>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="btn-secondary"
+                style={{ padding: '0.32rem 0.65rem', minHeight: 34 }}
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Add / Edit / Review Employee Modal */}
@@ -581,39 +752,39 @@ export default function EmployeeManagementTab() {
         <div style={{
           position: 'fixed',
           inset: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.78)',
+          backgroundColor: 'rgba(15, 23, 42, 0.74)',
           backdropFilter: 'blur(8px)',
           zIndex: 99999,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '1rem',
+          padding: isMobile ? '0.4rem' : '1rem',
         }}>
           <div style={{
-            background: 'rgba(15, 23, 42, 0.97)',
-            color: '#f8fafc',
+            background: 'var(--bg-modal, var(--bg-card, #0f172a))',
+            color: 'var(--text-primary, #f8fafc)',
             width: '100%',
             maxWidth: '940px',
-            maxHeight: '92vh',
+            maxHeight: isMobile ? '96dvh' : '92vh',
             borderRadius: '16px',
-            border: '1px solid rgba(148, 163, 184, 0.25)',
+            border: '1px solid var(--border-color, rgba(148, 163, 184, 0.25))',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
           }}>
             <div style={{
-              padding: '1rem 1.35rem',
-              background: 'rgba(30, 41, 59, 0.78)',
-              borderBottom: '1px solid rgba(148, 163, 184, 0.2)',
+              padding: '0.95rem 1.25rem',
+              background: 'var(--bg-th, rgba(30, 41, 59, 0.78))',
+              borderBottom: '1px solid var(--border-color, rgba(148, 163, 184, 0.2))',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
             }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800 }}>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)' }}>
                   {editingEmp ? `Staff Profile: ${editingEmp.name} (${editingEmp.employeeCode})` : 'Onboard New Staff Member'}
                 </h3>
-                <p style={{ margin: '2px 0 0 0', fontSize: '0.76rem', color: '#94a3b8' }}>
+                <p style={{ margin: '2px 0 0 0', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                   Enter Application, Reference, Personal, Bank, Documents & Experience details
                 </p>
               </div>
@@ -621,12 +792,12 @@ export default function EmployeeManagementTab() {
                 type="button"
                 onClick={() => { setShowEmpModal(false); setEditingEmp(null); }}
                 style={{
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
                   borderRadius: '50%',
-                  border: '1px solid rgba(148, 163, 184, 0.25)',
-                  background: 'rgba(148, 163, 184, 0.14)',
-                  color: '#fff',
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--bg-hover)',
+                  color: 'var(--text-primary)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -637,7 +808,7 @@ export default function EmployeeManagementTab() {
               </button>
             </div>
 
-            <div style={{ padding: '1.15rem', overflowY: 'auto' }}>
+            <div style={{ padding: isMobile ? '0.75rem' : '1.15rem', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
               <EmployeeOnboardingForm
                 mode="admin"
                 initialData={editingEmp}
@@ -671,45 +842,45 @@ export default function EmployeeManagementTab() {
         <div style={{
           position: 'fixed',
           inset: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.78)',
+          backgroundColor: 'rgba(15, 23, 42, 0.74)',
           backdropFilter: 'blur(8px)',
           zIndex: 99999,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '1rem',
+          padding: isMobile ? '0.5rem' : '1rem',
         }}>
           <div style={{
-            background: 'rgba(15, 23, 42, 0.97)',
-            color: '#f8fafc',
+            background: 'var(--bg-modal, var(--bg-card, #0f172a))',
+            color: 'var(--text-primary, #f8fafc)',
             width: '100%',
             maxWidth: '580px',
             maxHeight: '85vh',
             borderRadius: '16px',
-            border: '1px solid rgba(148, 163, 184, 0.25)',
+            border: '1px solid var(--border-color, rgba(148, 163, 184, 0.25))',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
           }}>
             <div style={{
               padding: '0.95rem 1.25rem',
-              background: 'rgba(30, 41, 59, 0.78)',
-              borderBottom: '1px solid rgba(148, 163, 184, 0.2)',
+              background: 'var(--bg-th, rgba(30, 41, 59, 0.78))',
+              borderBottom: '1px solid var(--border-color)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
             }}>
-              <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800 }}>Manage Application Positions (Roles)</h3>
+              <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: 'var(--text-primary)' }}>Manage Application Positions (Roles)</h3>
               <button
                 type="button"
                 onClick={() => setShowPositionsModal(false)}
                 style={{
-                  width: 32,
-                  height: 32,
+                  width: 34,
+                  height: 34,
                   borderRadius: '50%',
-                  border: '1px solid rgba(148, 163, 184, 0.25)',
-                  background: 'rgba(148, 163, 184, 0.14)',
-                  color: '#fff',
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--bg-hover)',
+                  color: 'var(--text-primary)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -721,100 +892,92 @@ export default function EmployeeManagementTab() {
             </div>
 
             <div style={{ padding: '1rem 1.25rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <form onSubmit={handleCreatePosition} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.5rem' }}>
+              <form onSubmit={handleCreatePosition} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <input
                   type="text"
                   placeholder="Position name (e.g. Emb. Operator)"
                   value={newPosForm.name}
                   onChange={(e) => setNewPosForm((p) => ({ ...p, name: e.target.value }))}
-                  style={{
-                    padding: '0.5rem 0.7rem',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(148, 163, 184, 0.25)',
-                    background: '#0f172a',
-                    color: '#fff',
-                    fontSize: '0.82rem',
-                  }}
+                  style={{ ...controlInputStyle, flex: '1 1 160px' }}
                 />
                 <input
                   type="text"
                   placeholder="Department (optional)"
                   value={newPosForm.department}
                   onChange={(e) => setNewPosForm((p) => ({ ...p, department: e.target.value }))}
-                  style={{
-                    padding: '0.5rem 0.7rem',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(148, 163, 184, 0.25)',
-                    background: '#0f172a',
-                    color: '#fff',
-                    fontSize: '0.82rem',
-                  }}
+                  style={{ ...controlInputStyle, flex: '1 1 140px' }}
                 />
                 <button
                   type="submit"
                   disabled={posSaving || !newPosForm.name.trim()}
                   className="btn-primary"
-                  style={{ padding: '0.5rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem' }}
+                  style={{ padding: '0.5rem 0.95rem', borderRadius: '8px', fontSize: '0.8rem', minHeight: 38 }}
                 >
                   {posSaving ? '...' : '+ Add'}
                 </button>
               </form>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                {positions.map((pos) => (
-                  <div
-                    key={pos.id || pos._id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '0.55rem 0.75rem',
-                      borderRadius: '9px',
-                      background: 'rgba(30, 41, 59, 0.6)',
-                      border: '1px solid rgba(148, 163, 184, 0.16)',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: '0.85rem', color: pos.isActive ? '#f8fafc' : '#94a3b8' }}>
-                        {pos.name}
+              {positions.length === 0 ? (
+                <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                  No positions configured yet. Add your first position above.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  {positions.map((pos) => (
+                    <div
+                      key={pos.id || pos._id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '0.55rem 0.75rem',
+                        borderRadius: '9px',
+                        background: 'var(--bg-subtle, rgba(30, 41, 59, 0.6))',
+                        border: '1px solid var(--border-light)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.85rem', color: pos.isActive ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                          {pos.name}
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{pos.department || 'General'}</div>
                       </div>
-                      <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{pos.department || 'General'}</div>
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePosition(pos)}
+                          style={{
+                            padding: '0.3rem 0.6rem',
+                            borderRadius: '6px',
+                            border: 'none',
+                            background: pos.isActive ? 'var(--success-bg, rgba(16, 185, 129, 0.2))' : 'var(--danger-bg, rgba(239, 68, 68, 0.2))',
+                            color: pos.isActive ? 'var(--success-text, #10b981)' : 'var(--danger-text, #ef4444)',
+                            fontSize: '0.73rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {pos.isActive ? 'Active' : 'Inactive'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePosition(pos)}
+                          style={{
+                            padding: '0.3rem 0.55rem',
+                            borderRadius: '6px',
+                            border: '1px solid rgba(239, 68, 68, 0.3)',
+                            background: 'rgba(239, 68, 68, 0.14)',
+                            color: '#ef4444',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePosition(pos)}
-                        style={{
-                          padding: '0.25rem 0.55rem',
-                          borderRadius: '6px',
-                          border: 'none',
-                          background: pos.isActive ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                          color: pos.isActive ? '#6ee7b7' : '#fca5a5',
-                          fontSize: '0.73rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {pos.isActive ? 'Active' : 'Inactive'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePosition(pos)}
-                        style={{
-                          padding: '0.25rem 0.5rem',
-                          borderRadius: '6px',
-                          border: '1px solid rgba(239, 68, 68, 0.3)',
-                          background: 'rgba(239, 68, 68, 0.12)',
-                          color: '#fca5a5',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

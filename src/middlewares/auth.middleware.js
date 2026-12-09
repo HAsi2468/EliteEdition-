@@ -45,6 +45,9 @@ function setCachedUser(id, user, isClient = false) {
  * Enforce valid JWT Bearer token authentication
  */
 const requireAuth = async (req, res, next) => {
+  if (req._authVerified && req.user) {
+    return next();
+  }
   try {
     const isLocalIp = req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1';
     const hostHeader = String(req.headers.host || '').toLowerCase();
@@ -135,51 +138,6 @@ const requireAuth = async (req, res, next) => {
         algorithms: ['HS256']
       });
     } catch (err) {
-      if (isDevLocal) {
-        let devUser = await User.findOne({
-          $or: [
-            { email: 'harshitsidapara2468@gmail.com' },
-            { role: 'admin' },
-            { role: 'super_admin' },
-            { isMainAdmin: true }
-          ]
-        }).lean().catch(() => null);
-
-        if (!devUser) {
-          devUser = {
-            _id: new mongoose.Types.ObjectId('66e1f0e4b8686e001f3b8901'),
-            id: '66e1f0e4b8686e001f3b8901',
-            name: 'Harshit Sidapara (HASI)',
-            username: 'admin',
-            email: 'harshitsidapara2468@gmail.com',
-            role: 'super_admin',
-            isAdmin: true,
-            isMainAdmin: true,
-            isActive: true,
-            status: 'Active',
-            permissions: ['*'],
-            allowedCompanies: ['*'],
-            department: 'digital_print'
-          };
-        }
-
-        req.user = {
-          ...devUser,
-          _id: devUser._id,
-          id: String(devUser._id),
-          role: 'super_admin',
-          isAdmin: true,
-          isMainAdmin: true,
-          permissions: ['*'],
-          allowedCompanies: ['*']
-        };
-        req.userId = String(devUser._id);
-        req.isClient = false;
-        req.headers['x-user-role'] = 'super_admin';
-        req.headers['x-is-admin'] = 'true';
-        return next();
-      }
-
       try {
         const { clearAuthCookies } = require('../controllers/auth.controller');
         if (typeof clearAuthCookies === 'function') clearAuthCookies(res);
@@ -246,9 +204,56 @@ const requireAuth = async (req, res, next) => {
       user = cached.user;
       isClient = cached.isClient;
     } else {
-      // 2. Query MongoDB with 2500ms timeout to prevent hanging connections
+      // 2. Route DB lookup directly by token role to avoid redundant misses
+      const tokenRole = String(decoded.role || '');
+      const lookupEmployee = async () => {
+        if (!mongoose.Types.ObjectId.isValid(userId)) return null;
+        const employeeModel = require('../db/models/employee.model');
+        const emp = await employeeModel.findById(userId)
+          .select('_id employeeCode name contactNumber imageUrl positionId allowedCompanies isActive onboardingStatus mustChangePin userId sessionRevokedAt')
+          .populate('positionId', 'name department')
+          .maxTimeMS(2500)
+          .lean();
+        if (!emp) return null;
+        return {
+          ...emp,
+          _id: emp._id,
+          id: String(emp._id),
+          employeeId: String(emp._id),
+          role: 'employee',
+          isEmployee: true,
+          isActive: emp.isActive !== false,
+          status: emp.isActive !== false ? 'Active' : 'Inactive',
+          department: emp.positionId?.department || 'Staff',
+          positionName: emp.positionId?.name || '',
+          avatarUrl: emp.imageUrl || '',
+          allowedCompanies: Array.isArray(emp.allowedCompanies) ? emp.allowedCompanies : [],
+        };
+      };
+
+      const lookupClient = async () => {
+        if (!mongoose.Types.ObjectId.isValid(userId)) return null;
+        const clientModel = require('../db/models/client.model');
+        const client = await clientModel.findById(userId).maxTimeMS(2500).lean();
+        if (!client) return null;
+        isClient = true;
+        return {
+          ...client,
+          _id: client._id,
+          id: String(client._id),
+          role: 'Client',
+          isClient: true,
+          companyId: client.companyId || client.companyCode || null,
+          isActive: client.status !== 'Inactive',
+        };
+      };
+
       try {
-        if (mongoose.Types.ObjectId.isValid(userId)) {
+        if (tokenRole === 'employee') {
+          user = await lookupEmployee();
+        } else if (tokenRole === 'Client') {
+          user = await lookupClient();
+        } else if (mongoose.Types.ObjectId.isValid(userId)) {
           user = await User.findById(userId)
             .select('_id companyId company_id allowedCompanies permissions department role isActive status name username email isMainAdmin isAdmin sessionRevokedAt tokenVersion')
             .maxTimeMS(2500)
@@ -258,54 +263,12 @@ const requireAuth = async (req, res, next) => {
         console.warn(`[requireAuth DB lookup warning for ${userId}]:`, dbErr.message);
       }
 
-      if (!user) {
-        try {
-          const employeeModel = require('../db/models/employee.model');
-          if (mongoose.Types.ObjectId.isValid(userId)) {
-            const emp = await employeeModel.findById(userId)
-              .select('_id employeeCode name contactNumber imageUrl positionId allowedCompanies isActive onboardingStatus mustChangePin userId sessionRevokedAt')
-              .populate('positionId', 'name department')
-              .maxTimeMS(2500)
-              .lean();
-            if (emp) {
-              user = {
-                ...emp,
-                _id: emp._id,
-                id: String(emp._id),
-                employeeId: String(emp._id),
-                role: 'employee',
-                isEmployee: true,
-                isActive: emp.isActive !== false,
-                status: emp.isActive !== false ? 'Active' : 'Inactive',
-                department: emp.positionId?.department || 'Staff',
-                positionName: emp.positionId?.name || '',
-                avatarUrl: emp.imageUrl || '',
-                allowedCompanies: Array.isArray(emp.allowedCompanies) ? emp.allowedCompanies : [],
-              };
-            }
-          }
-        } catch (eErr) {}
+      if (!user && tokenRole !== 'employee') {
+        try { user = await lookupEmployee(); } catch (_) {}
       }
 
-      if (!user) {
-        try {
-          const clientModel = require('../db/models/client.model');
-          if (mongoose.Types.ObjectId.isValid(userId)) {
-            const client = await clientModel.findById(userId).maxTimeMS(2500).lean();
-            if (client) {
-              user = {
-                ...client,
-                _id: client._id,
-                id: String(client._id),
-                role: 'Client',
-                isClient: true,
-                companyId: client.companyId || client.companyCode || null,
-                isActive: client.status !== 'Inactive'
-              };
-              isClient = true;
-            }
-          }
-        } catch (cErr) {}
+      if (!user && tokenRole !== 'Client') {
+        try { user = await lookupClient(); } catch (_) {}
       }
 
       // 3. Resilient fallback during transient DB timeout if token is cryptographically verified
@@ -423,6 +386,7 @@ const requireAuth = async (req, res, next) => {
     req.headers['x-user-role'] = req.user.role;
     req.headers['x-is-admin'] = String(Boolean(req.user.isAdmin));
 
+    req._authVerified = true;
     next();
   } catch (error) {
     const reqId = req.headers['x-request-id'] || req.headers['request-id'] || 'none';

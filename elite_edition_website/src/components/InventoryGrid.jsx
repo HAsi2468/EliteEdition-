@@ -230,6 +230,12 @@ export default function InventoryGrid({
   const [facilities, setFacilities] = useState([]);
   const [facilityFilter, setFacilityFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearchTerm(searchTerm), 200);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
 
   useEffect(() => {
     const applyDeepLink = (dl) => {
@@ -681,7 +687,7 @@ export default function InventoryGrid({
   const filteredOverviewItems = facilityScopedItems
     .filter(item => {
       const stock = Number(item.currentlyAvailableStock) || 0;
-      const matchSearch = matchSearchQuery(item, searchTerm, ['itemName', 'party', 'skuCode', 'category', 'notes', 'facility']);
+      const matchSearch = matchSearchQuery(item, debouncedSearchTerm, ['itemName', 'party', 'skuCode', 'category', 'notes', 'facility']);
       const matchSize = sizeFilter === 'All' || item.size === sizeFilter;
       
       const matchDate = (() => {

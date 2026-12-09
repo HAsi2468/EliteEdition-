@@ -160,6 +160,9 @@ jobCardSchema.index({ printStatus: 1, fusingStatus: 1, department: 1 });
 jobCardSchema.index({ date: -1, department: 1, category: 1 });
 jobCardSchema.index({ company_id: 1, status: 1 });
 jobCardSchema.index({ companyId: 1, status: 1 });
+jobCardSchema.index({ jobNo: 1 });
+jobCardSchema.index({ designNo: 1 });
+jobCardSchema.index({ designName: 1 });
 
 const JobCard = mongoose.model('JobCard', jobCardSchema);
 module.exports = JobCard;

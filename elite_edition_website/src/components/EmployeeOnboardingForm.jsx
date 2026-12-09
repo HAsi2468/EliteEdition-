@@ -395,9 +395,9 @@ export default function EmployeeOnboardingForm({
     width: '100%',
     padding: '0.55rem 0.72rem',
     borderRadius: '8px',
-    border: '1px solid rgba(148, 163, 184, 0.25)',
-    background: 'rgba(15, 23, 42, 0.72)',
-    color: '#f8fafc',
+    border: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))',
+    background: 'var(--bg-input, rgba(15, 23, 42, 0.72))',
+    color: 'var(--text-primary, #f8fafc)',
     fontSize: '0.84rem',
     outline: 'none',
     boxSizing: 'border-box',
@@ -407,15 +407,15 @@ export default function EmployeeOnboardingForm({
     display: 'block',
     fontSize: '0.73rem',
     fontWeight: 700,
-    color: '#94a3b8',
+    color: 'var(--text-muted, #94a3b8)',
     marginBottom: '0.3rem',
     textTransform: 'uppercase',
     letterSpacing: '0.03em',
   };
 
   const sectionStyle = {
-    background: 'rgba(30, 41, 59, 0.48)',
-    border: '1px solid rgba(148, 163, 184, 0.16)',
+    background: 'var(--bg-card, rgba(30, 41, 59, 0.48))',
+    border: '1px solid var(--border-light, rgba(148, 163, 184, 0.2))',
     borderRadius: '12px',
     padding: '1rem',
     marginBottom: '0.9rem',
@@ -427,8 +427,8 @@ export default function EmployeeOnboardingForm({
     gap: '0.5rem',
     marginBottom: '0.85rem',
     paddingBottom: '0.55rem',
-    borderBottom: '1px solid rgba(148, 163, 184, 0.14)',
-    color: '#e2e8f0',
+    borderBottom: '1px solid var(--border-light, rgba(148, 163, 184, 0.16))',
+    color: 'var(--text-primary, #e2e8f0)',
     fontSize: '0.88rem',
     fontWeight: 800,
   };
@@ -1082,21 +1082,21 @@ export default function EmployeeOnboardingForm({
               style={{
                 padding: '0.7rem',
                 borderRadius: '10px',
-                background: 'rgba(15, 23, 42, 0.7)',
-                border: `1px solid ${slot.url ? 'rgba(16, 185, 129, 0.45)' : 'rgba(148, 163, 184, 0.2)'}`,
+                background: 'var(--bg-subtle, rgba(15, 23, 42, 0.7))',
+                border: `1px solid ${slot.url ? 'rgba(16, 185, 129, 0.48)' : 'var(--border-color, rgba(148, 163, 184, 0.22))'}`,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '0.5rem',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
-                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#e2e8f0' }}>{slot.label}</span>
+                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary, #e2e8f0)' }}>{slot.label}</span>
                 {slot.url || slot.flag ? (
-                  <span style={{ fontSize: '0.68rem', color: '#6ee7b7', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                  <span style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                     <Check size={12} /> Uploaded
                   </span>
                 ) : (
-                  <span style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Pending</span>
+                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted, #94a3b8)' }}>Pending</span>
                 )}
               </div>
 
@@ -1240,7 +1240,7 @@ export default function EmployeeOnboardingForm({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
           {form.experience.companies.map((comp, idx) => (
-            <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 120px 38px', gap: '0.5rem', alignItems: 'center' }}>
+            <div key={idx} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 86px 40px', gap: '0.5rem', alignItems: 'center' }}>
               <input
                 type="text"
                 placeholder="Previous Company Name"
@@ -1252,7 +1252,7 @@ export default function EmployeeOnboardingForm({
                 type="number"
                 min={0}
                 step="0.5"
-                placeholder="Years"
+                placeholder="Yrs"
                 value={comp.years}
                 onChange={(e) => updateExperienceRow(idx, 'years', e.target.value)}
                 style={inputStyle}
@@ -1261,11 +1261,11 @@ export default function EmployeeOnboardingForm({
                 type="button"
                 onClick={() => removeExperienceRow(idx)}
                 style={{
-                  height: 36,
+                  height: 38,
                   borderRadius: '8px',
                   border: '1px solid rgba(239, 68, 68, 0.35)',
                   background: 'rgba(239, 68, 68, 0.14)',
-                  color: '#fca5a5',
+                  color: '#ef4444',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -1284,9 +1284,9 @@ export default function EmployeeOnboardingForm({
               style={{
                 padding: '0.45rem 0.85rem',
                 borderRadius: '8px',
-                border: '1px dashed rgba(148, 163, 184, 0.38)',
-                background: 'rgba(15, 23, 42, 0.55)',
-                color: '#cbd5e1',
+                border: '1px dashed var(--border-color, rgba(148, 163, 184, 0.38))',
+                background: 'var(--bg-subtle, rgba(15, 23, 42, 0.55))',
+                color: 'var(--text-primary, #cbd5e1)',
                 fontSize: '0.78rem',
                 fontWeight: 700,
                 cursor: 'pointer',

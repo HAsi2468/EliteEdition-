@@ -82,5 +82,10 @@ const garmentJobCardSchema = new mongoose.Schema(
   }
 );
 
+garmentJobCardSchema.index({ department: 1, status: 1, created_at: -1 });
+garmentJobCardSchema.index({ current_stage: 1, created_at: -1 });
+garmentJobCardSchema.index({ job_number: 1 });
+garmentJobCardSchema.index({ design_number: 1 });
+
 const GarmentJobCard = mongoose.model('GarmentJobCard', garmentJobCardSchema);
 module.exports = GarmentJobCard;

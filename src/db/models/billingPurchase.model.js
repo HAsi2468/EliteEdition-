@@ -151,6 +151,7 @@ const billingPurchaseSchema = new mongoose.Schema(
 
 // Index for query optimization
 billingPurchaseSchema.index({ companyEntity: 1, date: -1, createdAt: -1 });
+billingPurchaseSchema.index({ companyEntity: 1, purchaseType: 1, entryType: 1, date: -1 });
 billingPurchaseSchema.index({ 'signedCopy.status': 1 });
 
 // BUG-064 DB Schema Guard: Prevent paidAmount/advance exceeding grandTotal

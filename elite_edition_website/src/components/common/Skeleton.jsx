@@ -12,7 +12,7 @@ export function SkeletonBlock({ width = '100%', height = '1rem', style = {} }) {
       style={{
         width,
         height,
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+        backgroundColor: 'var(--bg-hover, rgba(148, 163, 184, 0.18))',
         borderRadius: '6px',
         ...style
       }}
@@ -27,14 +27,13 @@ export function SkeletonCard({ count = 4 }) {
         <div
           key={i}
           style={{
-            backgroundColor: 'rgba(15, 23, 42, 0.72)',
-            border: '1px solid rgba(255, 255, 255, 0.10)',
+            backgroundColor: 'var(--bg-card, rgba(15, 23, 42, 0.72))',
+            border: '1px solid var(--border-color, rgba(148, 163, 184, 0.2))',
             borderRadius: '10px',
             padding: '1rem',
             display: 'flex',
             flexDirection: 'column',
             gap: '0.75rem',
-            backdropFilter: 'blur(18px)'
           }}
         >
           <SkeletonBlock width="45%" height="0.875rem" />
@@ -51,11 +50,10 @@ export function SkeletonTable({ rows = 6, cols = 5 }) {
     <div
       style={{
         width: '100%',
-        backgroundColor: 'rgba(15, 23, 42, 0.72)',
-        border: '1px solid rgba(255, 255, 255, 0.10)',
+        backgroundColor: 'var(--bg-card, rgba(15, 23, 42, 0.72))',
+        border: '1px solid var(--border-color, rgba(148, 163, 184, 0.2))',
         borderRadius: '10px',
         overflow: 'hidden',
-        backdropFilter: 'blur(18px)'
       }}
     >
       {/* Table Header Placeholder */}
@@ -64,8 +62,8 @@ export function SkeletonTable({ rows = 6, cols = 5 }) {
           display: 'grid',
           gridTemplateColumns: `repeat(${cols}, 1fr)`,
           padding: '0.75rem 1rem',
-          backgroundColor: 'rgba(11, 17, 32, 0.90)',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+          backgroundColor: 'var(--bg-th, rgba(148, 163, 184, 0.12))',
+          borderBottom: '1px solid var(--border-light, rgba(148, 163, 184, 0.16))',
           gap: '1rem'
         }}
       >
@@ -82,7 +80,7 @@ export function SkeletonTable({ rows = 6, cols = 5 }) {
             display: 'grid',
             gridTemplateColumns: `repeat(${cols}, 1fr)`,
             padding: '0.875rem 1rem',
-            borderBottom: r === rows - 1 ? 'none' : '1px solid rgba(255, 255, 255, 0.06)',
+            borderBottom: r === rows - 1 ? 'none' : '1px solid var(--border-light, rgba(148, 163, 184, 0.12))',
             gap: '1rem',
             alignItems: 'center'
           }}
@@ -100,15 +98,14 @@ export function SkeletonForm({ fields = 4 }) {
   return (
     <div
       style={{
-        backgroundColor: 'rgba(15, 23, 42, 0.72)',
-        border: '1px solid rgba(255, 255, 255, 0.10)',
+        backgroundColor: 'var(--bg-card, rgba(15, 23, 42, 0.72))',
+        border: '1px solid var(--border-color, rgba(148, 163, 184, 0.2))',
         borderRadius: '10px',
         padding: '1.25rem',
         display: 'flex',
         flexDirection: 'column',
         gap: '1.25rem',
         width: '100%',
-        backdropFilter: 'blur(18px)'
       }}
     >
       {Array.from({ length: fields }).map((_, i) => (

@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import ToggleSwitch from './common/ToggleSwitch';
 import { api } from '../services/api';
 import { triggerPushNotification } from './NotificationToast';
 import { matchSearchQuery } from '../utils/searchUtils';
-import PrintSettings from './PrintSettings';
-import AdminControlCenter from './AdminControlCenter';
-import EmployeeManagementTab from './EmployeeManagementTab';
+import { SkeletonTable } from './common/Skeleton';
+const PrintSettings = lazy(() => import('./PrintSettings'));
+const AdminControlCenter = lazy(() => import('./AdminControlCenter'));
+const EmployeeManagementTab = lazy(() => import('./EmployeeManagementTab'));
 import {
   UserPlus,
   ShieldAlert,
@@ -57,11 +58,11 @@ import {
 } from 'lucide-react';
 import { triggerEliteConfirm } from './EliteModalDialog';
 import { AVAILABLE_SCREENS } from '../config/screensConfig';
-import AdminSignedDocumentsApproval from './AdminSignedDocumentsApproval';
-import AdminClientDetails from './AdminClientDetails';
-import AdminChangeApprovalQueue from './AdminChangeApprovalQueue';
-import AdminUserDataReview from './AdminUserDataReview';
-import InfrastructureBilling from '../pages/InfrastructureBilling';
+const AdminSignedDocumentsApproval = lazy(() => import('./AdminSignedDocumentsApproval'));
+const AdminClientDetails = lazy(() => import('./AdminClientDetails'));
+const AdminChangeApprovalQueue = lazy(() => import('./AdminChangeApprovalQueue'));
+const AdminUserDataReview = lazy(() => import('./AdminUserDataReview'));
+const InfrastructureBilling = lazy(() => import('../pages/InfrastructureBilling'));
 import QuickActionMenu from './common/QuickActionMenu';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
 
@@ -3418,7 +3419,9 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
       )}
 
       {activeSubTab === 'billing' && (
-        <InfrastructureBilling />
+        <Suspense fallback={<SkeletonTable rows={5} cols={4} />}>
+          <InfrastructureBilling />
+        </Suspense>
       )}
 
       {activeSubTab === 'backup' && (
@@ -3959,27 +3962,39 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
       )}
 
       {activeSubTab === 'employees' && (
-        <EmployeeManagementTab />
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <EmployeeManagementTab />
+        </Suspense>
       )}
 
       {activeSubTab === 'approvals' && (
-        <AdminChangeApprovalQueue companyEntity={selectedCompany} currentUser={currentUser} onCountChange={setPendingApprovalsCount} />
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <AdminChangeApprovalQueue companyEntity={selectedCompany} currentUser={currentUser} onCountChange={setPendingApprovalsCount} />
+        </Suspense>
       )}
 
       {activeSubTab === 'dataReview' && (
-        <AdminUserDataReview companyEntity={selectedCompany} />
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <AdminUserDataReview companyEntity={selectedCompany} />
+        </Suspense>
       )}
 
       {activeSubTab === 'settings' && (
-        <PrintSettings companyEntity={selectedCompany} expenseOnly={true} />
+        <Suspense fallback={<SkeletonTable rows={4} cols={3} />}>
+          <PrintSettings companyEntity={selectedCompany} expenseOnly={true} />
+        </Suspense>
       )}
 
       {activeSubTab === 'signedDocs' && (
-        <AdminSignedDocumentsApproval companyEntity={selectedCompany} />
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <AdminSignedDocumentsApproval companyEntity={selectedCompany} />
+        </Suspense>
       )}
 
       {activeSubTab === 'clients' && (
-        <AdminClientDetails companyEntity={selectedCompany} />
+        <Suspense fallback={<SkeletonTable rows={6} cols={5} />}>
+          <AdminClientDetails companyEntity={selectedCompany} />
+        </Suspense>
       )}
 
       {activeSubTab === 'auditLogs' && (
@@ -4119,7 +4134,9 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
       )}
 
       {activeSubTab === 'controlCenter' && isMasterAdmin && (
-        <AdminControlCenter users={users} onRefreshUsers={fetchUsers} />
+        <Suspense fallback={<SkeletonTable rows={5} cols={4} />}>
+          <AdminControlCenter users={users} onRefreshUsers={fetchUsers} />
+        </Suspense>
       )}
 
     </div>

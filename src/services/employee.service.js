@@ -102,39 +102,39 @@ function formatEmployeeCode(num, prefix = EMPLOYEE_CODE_PREFIX) {
 }
 
 async function allocateNextEmployeeCode(prefix = EMPLOYEE_CODE_PREFIX) {
-  const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
-  const existingDocs = await db.Employee.find({ employeeCode: re }).select('employeeCode').lean();
-  let maxSeq = 0;
-  for (const doc of existingDocs) {
-    const m = String(doc.employeeCode || '').match(re);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (!Number.isNaN(n) && n > maxSeq) maxSeq = n;
-    }
-  }
-
   const countersCol = mongoose.connection?.db?.collection('counters');
   const counterId = prefix === EMPLOYEE_CODE_PREFIX ? EMPLOYEE_CODE_COUNTER_ID : `employee_code_${prefix}`;
   if (countersCol) {
-    await countersCol.updateOne(
-      { _id: counterId },
-      { $max: { seq: maxSeq } },
-      { upsert: true }
-    );
+    // Only scan Employee collection once if the counter is not yet initialized
+    const existingCounter = await countersCol.findOne({ _id: counterId });
+    if (!existingCounter) {
+      const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+      const existingDocs = await db.Employee.find({ employeeCode: re }).select('employeeCode').lean();
+      let maxSeq = 0;
+      for (const doc of existingDocs) {
+        const m = String(doc.employeeCode || '').match(re);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (!Number.isNaN(n) && n > maxSeq) maxSeq = n;
+        }
+      }
+      await countersCol.updateOne({ _id: counterId }, { $max: { seq: maxSeq } }, { upsert: true });
+    }
     for (let i = 0; i < 20; i++) {
       const res = await countersCol.findOneAndUpdate(
         { _id: counterId },
         { $inc: { seq: 1 } },
         { returnDocument: 'after', upsert: true }
       );
-      const nextVal = res?.value?.seq ?? res?.seq ?? (maxSeq + i + 1);
+      const nextVal = res?.value?.seq ?? res?.seq ?? (i + 1);
       const code = formatEmployeeCode(nextVal, prefix);
       const exists = await db.Employee.exists({ employeeCode: code });
       if (!exists) return code;
     }
   }
 
-  return formatEmployeeCode(maxSeq + 1, prefix);
+  const count = await db.Employee.countDocuments();
+  return formatEmployeeCode(count + 1, prefix);
 }
 
 function normalizeAndValidateDocuments(inputDocImages = {}, inputDocuments = {}, existingDocImages = {}) {
@@ -260,11 +260,14 @@ function formatEmployeeOutput(doc) {
 
 // ── POSITIONS MASTER ──────────────────────────────────────────────────────────
 
+let _positionsSeeded = false;
 async function ensureDefaultPositions() {
+  if (_positionsSeeded) return;
   const count = await db.Position.countDocuments();
   if (count === 0) {
     await db.Position.insertMany(DEFAULT_POSITIONS.map((p) => ({ ...p, isActive: true }))).catch(() => {});
   }
+  _positionsSeeded = true;
 }
 
 async function listPositions({ includeInactive = false } = {}) {
