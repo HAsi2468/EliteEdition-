@@ -2,7 +2,7 @@ const express = require('express');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { z } = require('zod');
 const { validateRequest } = require('../../middlewares/validateRequest');
-const { requireAuth } = require('../../middlewares/auth.middleware');
+const { requireAuth, requireAdmin } = require('../../middlewares/auth.middleware');
 const orchestratorController = require('../../controllers/orchestrator.controller');
 const router = express.Router();
 
@@ -126,9 +126,8 @@ ${rawInput}
   }
 });
 
-// POST /v1/ai/upsert-record - Commit processed AI record directly to database (Internal staff only)
-const { requireStaff } = require('../../middlewares/auth.middleware');
-router.post('/upsert-record', requireStaff, async (req, res) => {
+// POST /v1/ai/upsert-record - Commit processed AI record directly to database (Admin only)
+router.post('/upsert-record', requireAuth, requireAdmin, async (req, res) => {
   try {
     const recordData = req.body;
     const { record_type, common_directory, lead_data, vendor_data, employee_data, worker_data } = recordData;
