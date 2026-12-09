@@ -251,11 +251,9 @@ const approvalInterceptor = async (req, res, next) => {
       return next();
     }
 
-    // 3. Skip internal execution replays triggered by Admin approval
-    if (
-      req.headers['x-approval-execution'] === 'true' ||
-      req.isApprovalExecution === true
-    ) {
+    // 3. Skip verified internal execution replays triggered by Admin approval
+    const { isValidInternalApprovalRequest } = require('../utils/internalApprovalSig');
+    if (isValidInternalApprovalRequest(req)) {
       return next();
     }
 
@@ -515,8 +513,12 @@ const approvalInterceptor = async (req, res, next) => {
     });
   } catch (err) {
     logger.error('[ApprovalInterceptor] Interceptor error: %o', err);
-    // On unexpected interceptor error, let request proceed safely to prevent system locking
-    return next();
+    // Fail closed so unexpected interceptor errors cannot silently bypass approval controls
+    return res.status(500).json({
+      success: false,
+      code: 'APPROVAL_CHECK_FAILED',
+      error: 'Unable to verify approval policy for this action. Please retry.'
+    });
   }
 };
 

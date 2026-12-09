@@ -59,6 +59,7 @@ export default function StitchingSettings() {
       setter(''); // clear input
     } catch (err) {
       console.error(`Failed to add ${field}:`, err);
+      window.alert(err?.message || `Failed to add item to ${field}. Please try again.`);
     } finally {
       setActionLoading(false);
     }
@@ -72,6 +73,7 @@ export default function StitchingSettings() {
       setConfig(updated);
     } catch (err) {
       console.error(`Failed to remove ${field}:`, err);
+      window.alert(err?.message || `Failed to remove "${value}". Please try again.`);
     } finally {
       setActionLoading(false);
     }

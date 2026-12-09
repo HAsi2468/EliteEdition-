@@ -314,6 +314,11 @@ const setupSockets = (io) => {
                         socket.user.role === 'super_admin';
 
       if (isAllowed) {
+        for (const existingRoom of socket.rooms) {
+          if (typeof existingRoom === 'string' && existingRoom.startsWith('company:') && existingRoom !== `company:${canonical}`) {
+            socket.leave(existingRoom);
+          }
+        }
         socket.join(`company:${canonical}`);
         socket.activeCompanyId = canonical;
         socket.emit('company-switched', { companyId: canonical, success: true });
@@ -493,10 +498,14 @@ const setupSockets = (io) => {
       }
     });
 
-    // Register user to personal channel
+    // Register user to personal channel (strictly bound to verified JWT socket identity)
     socket.on('register-user', async (userId) => {
-      if (!userId) return;
-      const uidStr = String(userId);
+      const verifiedId = socket.user ? String(socket.user._id || socket.user.id || socket.userId || '') : '';
+      const uidStr = verifiedId || (userId ? String(userId) : '');
+      if (!uidStr) return;
+      if (verifiedId && userId && String(userId) !== verifiedId) {
+        console.warn(`[Socket Security] Blocked register-user impersonation attempt: ${verifiedId} tried ${userId}`);
+      }
       socket.join(`user_${uidStr}`);
       socket.join(`user:${uidStr}`);
       activeUsers.set(socket.id, uidStr);

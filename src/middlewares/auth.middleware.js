@@ -52,7 +52,8 @@ const requireAuth = async (req, res, next) => {
     const isLocalIp = req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1';
     const hostHeader = String(req.headers.host || '').toLowerCase();
     const isLocalHost = hostHeader.startsWith('localhost:') || hostHeader === 'localhost' || hostHeader.startsWith('127.0.0.1');
-    const isDevLocal = process.env.NODE_ENV !== 'production' && isLocalIp && isLocalHost;
+    // Only auto-authenticate localhost traffic when explicitly enabled via ALLOW_DEV_LOCAL_ADMIN=true in non-production
+    const isDevLocal = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_LOCAL_ADMIN === 'true' && isLocalIp && isLocalHost;
 
     let token = null;
     const authHeader = req.headers.authorization;
@@ -248,6 +249,7 @@ const requireAuth = async (req, res, next) => {
         };
       };
 
+      let dbLookupFailed = false;
       try {
         if (tokenRole === 'employee') {
           user = await lookupEmployee();
@@ -260,19 +262,20 @@ const requireAuth = async (req, res, next) => {
             .lean();
         }
       } catch (dbErr) {
+        dbLookupFailed = true;
         console.warn(`[requireAuth DB lookup warning for ${userId}]:`, dbErr.message);
       }
 
       if (!user && tokenRole !== 'employee') {
-        try { user = await lookupEmployee(); } catch (_) {}
+        try { user = await lookupEmployee(); } catch (_) { dbLookupFailed = true; }
       }
 
       if (!user && tokenRole !== 'Client') {
-        try { user = await lookupClient(); } catch (_) {}
+        try { user = await lookupClient(); } catch (_) { dbLookupFailed = true; }
       }
 
-      // 3. Resilient fallback during transient DB timeout if token is cryptographically verified
-      if (!user && decoded && (decoded.id || decoded.userId || decoded._id || decoded.sub) && decoded.role) {
+      // 3. Resilient fallback ONLY during transient DB/timeout errors (never for deleted/missing users)
+      if (!user && dbLookupFailed && decoded && (decoded.id || decoded.userId || decoded._id || decoded.sub) && decoded.role) {
         user = {
           _id: mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId,
           id: String(userId),

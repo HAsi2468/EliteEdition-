@@ -5693,8 +5693,8 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
       {/* ── Challan Delete Confirm ── */}
       {challanDeleteTarget && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="glass-panel" style={{ width: '380px', padding: '2rem', textAlign: 'center' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, padding: '12px', background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div role="dialog" aria-modal="true" className="glass-panel" style={{ width: 'min(100%, 380px)', maxWidth: 'calc(100vw - 24px)', padding: '1.5rem', textAlign: 'center', boxSizing: 'border-box' }}>
             <AlertTriangle size={36} style={{ color: 'var(--danger)', marginBottom: '1rem' }} />
             <p style={{ marginBottom: '1.5rem' }}>Delete <strong>{challanDeleteTarget.label}</strong>?</p>
             <div style={{ display: 'flex', gap: '1rem' }}>
@@ -6942,8 +6942,8 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
       {/* ── Inward Modal ── */}
       {isInwardOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="glass-panel" style={{ width: '500px', padding: '2rem', maxHeight: '90vh', overflowY: 'auto' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, padding: '12px', background: 'rgba(0,0,0,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div role="dialog" aria-modal="true" className="glass-panel" style={{ width: 'min(100%, 500px)', maxWidth: 'calc(100vw - 24px)', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box' }}>
             <h2 style={{ marginBottom: '1.5rem' }}>{editingTransaction ? 'Edit Fabric Inward' : 'Add Fabric Inward'}</h2>
             <form onSubmit={handleInwardSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div style={{ display: 'flex', gap: '1rem' }}>
@@ -7403,8 +7403,8 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
       {/* ── Outward Modal ── */}
       {isOutwardOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="glass-panel" style={{ width: '500px', padding: '2rem', maxHeight: '90vh', overflowY: 'auto' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, padding: '12px', background: 'rgba(0,0,0,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div role="dialog" aria-modal="true" className="glass-panel" style={{ width: 'min(100%, 500px)', maxWidth: 'calc(100vw - 24px)', padding: '1.5rem', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box' }}>
             <h2 style={{ marginBottom: '1.5rem' }}>Add Fabric Outward</h2>
             <form onSubmit={handleOutwardSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div style={{ display: 'flex', gap: '1rem' }}>
@@ -7539,8 +7539,8 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
       {/* ── Delete Confirmation Modal ── */}
       {deleteTarget && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.65)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="glass-panel" style={{ width: '400px', padding: '2rem', textAlign: 'center' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, padding: '12px', background: 'rgba(0,0,0,0.65)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div role="dialog" aria-modal="true" className="glass-panel" style={{ width: 'min(100%, 400px)', maxWidth: 'calc(100vw - 24px)', padding: '1.5rem', textAlign: 'center', boxSizing: 'border-box' }}>
             <Trash2 size={36} style={{ color: 'var(--danger)', margin: '0 auto 1rem' }} />
             <h3 style={{ marginBottom: '0.5rem' }}>Delete Transaction?</h3>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
@@ -7564,8 +7564,8 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
       {/* ── PDF Report Filter Modal ── */}
       {isPdfFilterOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.55)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="glass-panel" style={{ width: '440px', padding: '2rem' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, padding: '12px', background: 'rgba(0,0,0,0.55)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div role="dialog" aria-modal="true" className="glass-panel" style={{ width: 'min(100%, 440px)', maxWidth: 'calc(100vw - 24px)', padding: '1.5rem', boxSizing: 'border-box' }}>
             <h2 style={{ marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <FileDown size={20} /> Download Fabric Ledger PDF
             </h2>

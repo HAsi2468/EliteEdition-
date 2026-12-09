@@ -169,10 +169,10 @@ app.use((req, res, next) => {
 });
 
 // Strict Privilege Spoofing Gate (SEC-006): Reject requests attempting client-sent role spoofing with 403
+const { isValidInternalApprovalRequest } = require('./utils/internalApprovalSig');
+
 app.use((req, res, next) => {
-  const isLoopback = req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1' || req.connection?.remoteAddress === '127.0.0.1';
-  const isInternalApproval = isLoopback && req.headers['x-internal-service'] === 'approval-executor' && req.headers['x-approval-execution'] === 'true';
-  if (isInternalApproval) {
+  if (isValidInternalApprovalRequest(req)) {
     return next();
   }
 
@@ -218,7 +218,7 @@ app.use(createCorsMiddleware());
 // parse cookies for session authentication and CSRF Double-Submit token extraction
 app.use(cookieParser());
 
-const { requireAuth } = require('./middlewares/auth.middleware');
+const { requireAuth, requireAdmin } = require('./middlewares/auth.middleware');
 
 const isPublicRoute = (path) => {
   const p = (path || '').toLowerCase();
@@ -256,8 +256,8 @@ const isPublicRoute = (path) => {
     p.startsWith('/v1/failureinventory') ||
     p.startsWith('/api/v1/failureinventory') ||
     p.startsWith('/failureinventory') ||
-    p.startsWith('/v1/myntra/webhook') ||
-    p.startsWith('/api/v1/myntra/webhook')
+    p === '/v1/myntra/webhook' ||
+    p === '/api/v1/myntra/webhook'
   );
 };
 
@@ -725,8 +725,8 @@ app.use(['/v1', '/api/v1'], approvalInterceptor);
 
 app.use('/v1', routes);
 app.use('/api/v1', routes);
-app.use('/api/chat', require('./routes/v1/chat.route'));
-app.use('/api/infrastructure', require('./routes/infrastructureRoutes'));
+app.use('/api/chat', requireAuth, require('./routes/v1/chat.route'));
+app.use('/api/infrastructure', requireAuth, requireAdmin, require('./routes/infrastructureRoutes'));
 
 // Public verification route for physical challan, job card, and tax invoice QR scanning (without /v1 prefix)
 app.use('/verify/challan', require('./routes/v1/challanVerification.route'));

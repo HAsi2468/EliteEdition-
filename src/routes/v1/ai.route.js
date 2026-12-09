@@ -126,8 +126,9 @@ ${rawInput}
   }
 });
 
-// POST /v1/ai/upsert-record - Commit processed AI record directly to database
-router.post('/upsert-record', async (req, res) => {
+// POST /v1/ai/upsert-record - Commit processed AI record directly to database (Internal staff only)
+const { requireStaff } = require('../../middlewares/auth.middleware');
+router.post('/upsert-record', requireStaff, async (req, res) => {
   try {
     const recordData = req.body;
     const { record_type, common_directory, lead_data, vendor_data, employee_data, worker_data } = recordData;

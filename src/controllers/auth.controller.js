@@ -102,11 +102,25 @@ function clearAuthCookies(res, req) {
 }
 
 const register = catchAsync(async (req, res) => {
-  // Prevent privilege escalation on public registration (BUG-061)
+  // Prevent privilege & company/permission escalation on public self-registration
   const isCallerAdmin = req.user && (req.user.isAdmin || req.user.isMainAdmin || req.user.role === 'admin' || req.user.role === 'super_admin');
   if (!isCallerAdmin) {
     req.body.role = 'user';
     req.body.isMainAdmin = false;
+    req.body.allowedCompanies = [];
+    req.body.permissions = [];
+    const LEAST_PRIVILEGE_FLAGS = [
+      'canManageTasks', 'canBroadcastChat', 'canExportReports', 'canDeleteRecords',
+      'canViewFinancials', 'canCreateJobCards', 'canEditJobCards', 'canDeleteJobCards',
+      'canAdvanceJobStage', 'canViewJobCosts', 'canCreateDesigns', 'canInputNewDesign',
+      'canEditDesigns', 'canDeleteDesigns', 'canViewDesignCosts', 'canAddFabricInward',
+      'canIssueFabricOutward', 'canTransferFabricLot', 'canDeleteFabricLogs', 'canViewFabricPrices',
+      'canCreateInvoices', 'canEditInvoiceRates', 'canCancelInvoices', 'canRecordPayments',
+      'canCreateStitchingJobs', 'canIssueStitchingChallans', 'canManageWorkerRates'
+    ];
+    for (const flag of LEAST_PRIVILEGE_FLAGS) {
+      req.body[flag] = false;
+    }
   }
   const user = await userService.createUser(req);
   const tokens = await tokenService.generateAuthTokens({

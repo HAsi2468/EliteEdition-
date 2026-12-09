@@ -19,69 +19,71 @@ const getConfig = async () => {
       inkColors: ['C', 'M', 'Y', 'K', 'C.S.'],
       inkCanSizes: ['1 Ltr', '5 Ltr', '10 Ltr']
     });
-    if (!config.paperTypes || config.paperTypes.length === 0 || config.paperTypes.includes('Sublimation Paper')) {
-      config.paperTypes = ['A++', 'A+', 'A'];
-      changed = true;
-    }
-    if (!config.rawMaterials || config.rawMaterials.length === 0) {
-      config.rawMaterials = ['A++', 'A+', 'A', 'Grando Ink', 'Printdot Ink'];
-      changed = true;
-    }
-    if (!config.sublimationPanna || config.sublimationPanna.length === 0) {
-      config.sublimationPanna = ['44', '60', '64'];
-      changed = true;
-    }
-    if (!config.sublimationQualities || config.sublimationQualities.length === 0) {
-      config.sublimationQualities = ['70 GSM', '80 GSM', '90 GSM'];
-      changed = true;
-    }
-    if (!config.butterPanna || config.butterPanna.length === 0) {
-      config.butterPanna = ['44', '60'];
-      changed = true;
-    }
-    if (!config.inkColors || config.inkColors.length === 0) {
-      config.inkColors = ['C', 'M', 'Y', 'K', 'C.S.'];
-      changed = true;
-    }
-    if (!config.inkCanSizes || config.inkCanSizes.length === 0) {
-      config.inkCanSizes = ['1 Ltr', '5 Ltr', '10 Ltr'];
-      changed = true;
-    }
-    if (!config.stitchingCategories || config.stitchingCategories.length === 0) {
-      config.stitchingCategories = ['SUIT', 'KURTI', 'DUPATTA', 'TOP', 'BOTTOM', 'LEHENGA', 'STITCHING SET', 'KIDS', 'ETHNIC'];
-      changed = true;
-    }
-    if (!config.stitchingLabels || config.stitchingLabels.length === 0) {
-      config.stitchingLabels = ['Elite Edition', 'Private Label', 'Custom Brand'];
-      changed = true;
-    }
-    if (!config.finishingOptions || config.finishingOptions.length === 0) {
-      config.finishingOptions = ['Standard Finishing', 'Iron & Pack', 'Overlock', 'Embroidery Finish', 'Premium Box'];
-      changed = true;
-    }
-    if (!config.stitchingParties || config.stitchingParties.length === 0) {
-      config.stitchingParties = ['Wholesale Party', 'Direct Client', 'Retailer'];
-      changed = true;
-    }
-    if (!config.stitchingDeliveryBy || config.stitchingDeliveryBy.length === 0) {
-      config.stitchingDeliveryBy = ['Party Delivery', 'Self Pickup', 'Courier / Cargo'];
-      changed = true;
-    }
-    if (!config.expenseInCategories || config.expenseInCategories.length === 0) {
-      config.expenseInCategories = ['Petty Cash Top-up', 'Client Payment / Advance', 'Scrap / Waste Sale', 'Refund / Cashback', 'Other Receipt'];
-      changed = true;
-    }
-    if (!config.expenseOutCategories || config.expenseOutCategories.length === 0) {
-      config.expenseOutCategories = ['Machine Maintenance & Service', 'Ink & Consumables', 'Spare Parts & Repairs', 'Paper & Transfer Film', 'Tea & Refreshments', 'Carriage & Freight', 'Salary / Daily Wages', 'Electricity & Utility', 'Stationery & Office', 'Other Expense'];
-      changed = true;
-    }
-    if (!config.expensePaymentModes || config.expensePaymentModes.length === 0) {
-      config.expensePaymentModes = ['Cash', 'UPI / GPay / PhonePe', 'Bank Transfer (NEFT/RTGS)', 'Cheque', 'Credit / Debit Card', 'Other'];
-      changed = true;
-    }
-    if (changed) {
-      await config.save();
-    }
+  }
+
+  let changed = false;
+  if (!config.paperTypes || config.paperTypes.length === 0 || config.paperTypes.includes('Sublimation Paper')) {
+    config.paperTypes = ['A++', 'A+', 'A'];
+    changed = true;
+  }
+  if (!config.rawMaterials || config.rawMaterials.length === 0) {
+    config.rawMaterials = ['A++', 'A+', 'A', 'Grando Ink', 'Printdot Ink'];
+    changed = true;
+  }
+  if (!config.sublimationPanna || config.sublimationPanna.length === 0) {
+    config.sublimationPanna = ['44', '60', '64'];
+    changed = true;
+  }
+  if (!config.sublimationQualities || config.sublimationQualities.length === 0) {
+    config.sublimationQualities = ['70 GSM', '80 GSM', '90 GSM'];
+    changed = true;
+  }
+  if (!config.butterPanna || config.butterPanna.length === 0) {
+    config.butterPanna = ['44', '60'];
+    changed = true;
+  }
+  if (!config.inkColors || config.inkColors.length === 0) {
+    config.inkColors = ['C', 'M', 'Y', 'K', 'C.S.'];
+    changed = true;
+  }
+  if (!config.inkCanSizes || config.inkCanSizes.length === 0) {
+    config.inkCanSizes = ['1 Ltr', '5 Ltr', '10 Ltr'];
+    changed = true;
+  }
+  if (!config.stitchingCategories || config.stitchingCategories.length === 0) {
+    config.stitchingCategories = ['SUIT', 'KURTI', 'DUPATTA', 'TOP', 'BOTTOM', 'LEHENGA', 'STITCHING SET', 'KIDS', 'ETHNIC'];
+    changed = true;
+  }
+  if (!config.stitchingLabels || config.stitchingLabels.length === 0) {
+    config.stitchingLabels = ['Elite Edition', 'Private Label', 'Custom Brand'];
+    changed = true;
+  }
+  if (!config.finishingOptions || config.finishingOptions.length === 0) {
+    config.finishingOptions = ['Standard Finishing', 'Iron & Pack', 'Overlock', 'Embroidery Finish', 'Premium Box'];
+    changed = true;
+  }
+  if (!config.stitchingParties || config.stitchingParties.length === 0) {
+    config.stitchingParties = ['Wholesale Party', 'Direct Client', 'Retailer'];
+    changed = true;
+  }
+  if (!config.stitchingDeliveryBy || config.stitchingDeliveryBy.length === 0) {
+    config.stitchingDeliveryBy = ['Party Delivery', 'Self Pickup', 'Courier / Cargo'];
+    changed = true;
+  }
+  if (!config.expenseInCategories || config.expenseInCategories.length === 0) {
+    config.expenseInCategories = ['Petty Cash Top-up', 'Client Payment / Advance', 'Scrap / Waste Sale', 'Refund / Cashback', 'Other Receipt'];
+    changed = true;
+  }
+  if (!config.expenseOutCategories || config.expenseOutCategories.length === 0) {
+    config.expenseOutCategories = ['Machine Maintenance & Service', 'Ink & Consumables', 'Spare Parts & Repairs', 'Paper & Transfer Film', 'Tea & Refreshments', 'Carriage & Freight', 'Salary / Daily Wages', 'Electricity & Utility', 'Stationery & Office', 'Other Expense'];
+    changed = true;
+  }
+  if (!config.expensePaymentModes || config.expensePaymentModes.length === 0) {
+    config.expensePaymentModes = ['Cash', 'UPI / GPay / PhonePe', 'Bank Transfer (NEFT/RTGS)', 'Cheque', 'Credit / Debit Card', 'Other'];
+    changed = true;
+  }
+  if (changed) {
+    await config.save();
   }
   return config;
 };

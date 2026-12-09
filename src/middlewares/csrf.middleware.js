@@ -7,6 +7,17 @@
  */
 
 const { csrfManager } = require('../utils/csrfManager');
+const { isValidInternalApprovalRequest } = require('../utils/internalApprovalSig');
+
+function isStrictLocalhostUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.startsWith('http') ? rawUrl : `http://${rawUrl}`);
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
 
 /** Safe idempotent HTTP methods that bypass CSRF validation */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -32,40 +43,31 @@ const createCsrfMiddleware = (options = {}) => {
       return next();
     }
 
-    // Localhost / Development bypass: never block localhost development mutations
-    const origin = String(req.headers.origin || req.headers.host || '');
-    if (
-      origin.includes('localhost') ||
-      origin.includes('127.0.0.1') ||
-      req.ip === '127.0.0.1' ||
-      req.ip === '::1' ||
-      process.env.NODE_ENV === 'development'
-    ) {
-      return next();
-    }
-
     // Only inspect mutating methods
     if (!MUTATING_METHODS.has(method)) {
       return next();
     }
 
-    // Localhost dev exemption
-    const isLocal =
-      req.hostname === 'localhost' ||
-      req.hostname === '127.0.0.1' ||
-      (req.headers.origin && req.headers.origin.includes('localhost')) ||
-      (req.headers.referer && req.headers.referer.includes('localhost')) ||
-      process.env.NODE_ENV !== 'production';
-
-    if (isLocal) {
-      return next();
+    // Non-production localhost development exemption (strict hostname match, never substring)
+    if (process.env.NODE_ENV !== 'production') {
+      const originHeader = String(req.headers.origin || '');
+      const refererHeader = String(req.headers.referer || '');
+      const isLocalReq =
+        req.hostname === 'localhost' ||
+        req.hostname === '127.0.0.1' ||
+        req.ip === '127.0.0.1' ||
+        req.ip === '::1';
+      if (
+        isLocalReq &&
+        (!originHeader || isStrictLocalhostUrl(originHeader)) &&
+        (!refererHeader || isStrictLocalhostUrl(refererHeader))
+      ) {
+        return next();
+      }
     }
 
-    // Internal loopback admin approval execution replay
-    if (
-      req.headers['x-approval-execution'] === 'true' ||
-      req.headers['x-internal-service'] === 'approval-executor'
-    ) {
+    // Signed internal loopback admin approval execution replay
+    if (isValidInternalApprovalRequest(req)) {
       return next();
     }
 

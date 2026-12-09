@@ -54,7 +54,9 @@ import {
   MoreVertical,
   Building2,
   CheckSquare,
-  MessageSquare
+  MessageSquare,
+  Crown,
+  Globe
 } from 'lucide-react';
 import { triggerEliteConfirm } from './EliteModalDialog';
 import { AVAILABLE_SCREENS } from '../config/screensConfig';
@@ -1420,8 +1422,8 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
       {/* ── TIER 1: UNIFIED GLASS SCREEN HEADER ── */}
       <div className="glass-screen-header">
         <div className="glass-title-capsule">
-          <ShieldAlert size={20} color="#38bdf8" />
-          <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em' }}>
+          <ShieldAlert size={20} color="#38bdf8" aria-hidden="true" />
+          <span style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary, #ffffff)', letterSpacing: '-0.02em' }}>
             {isCompanyAdmin ? `${selectedCompany} Admin Panel` : isMasterAdmin ? 'Master Admin Panel' : 'Enterprise Admin Panel'}
           </span>
           <EntityBrandBadge entityId={selectedCompany && selectedCompany !== 'ALL' ? selectedCompany : (initialCompanyEntity || 'elite_online')} />
@@ -1430,31 +1432,31 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
             <span style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '4px',
+              gap: '5px',
               padding: '2px 8px',
               borderRadius: '6px',
-              background: 'rgba(245, 158, 11, 0.2)',
-              color: '#fbbf24',
-              border: '1px solid rgba(245, 158, 11, 0.4)',
+              background: 'rgba(245, 158, 11, 0.18)',
+              color: '#f59e0b',
+              border: '1px solid rgba(245, 158, 11, 0.42)',
               fontWeight: 800,
               fontSize: '0.72rem'
             }}>
-              👑 MASTER ADMIN
+              <Crown size={12} aria-hidden="true" /> MASTER ADMIN
             </span>
           ) : isMainAdmin ? (
             <span style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '4px',
+              gap: '5px',
               padding: '2px 8px',
               borderRadius: '6px',
-              background: 'rgba(16, 185, 129, 0.2)',
-              color: '#34d399',
-              border: '1px solid rgba(16, 185, 129, 0.4)',
+              background: 'rgba(16, 185, 129, 0.18)',
+              color: '#10b981',
+              border: '1px solid rgba(16, 185, 129, 0.42)',
               fontWeight: 800,
               fontSize: '0.72rem'
             }}>
-              🌐 MAIN ADMIN
+              <Globe size={12} aria-hidden="true" /> MAIN ADMIN
             </span>
           ) : null}
 
@@ -1465,23 +1467,24 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
           {/* Company Context Selector */}
           {allowedCompaniesList.length > 1 && (
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'rgba(255, 255, 255, 0.7)' }}>Company:</span>
+              <label htmlFor="admin-company-context-select" style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted, #94a3b8)' }}>Company:</label>
               <select
+                id="admin-company-context-select"
                 value={selectedCompany}
                 onChange={(e) => setSelectedCompany(e.target.value)}
                 style={{
                   padding: '5px 10px',
                   borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  border: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))',
                   fontSize: '0.78rem',
                   fontWeight: 800,
-                  background: 'rgba(15, 23, 42, 0.8)',
-                  color: '#ffffff',
+                  background: 'var(--bg-input, rgba(15, 23, 42, 0.8))',
+                  color: 'var(--text-primary, #ffffff)',
                   cursor: 'pointer'
                 }}
               >
                 {allowedCompaniesList.map((c) => (
-                  <option key={c} value={c}>{c === 'All' ? '🌐 All Companies' : c}</option>
+                  <option key={c} value={c}>{c === 'All' ? 'All Companies' : c}</option>
                 ))}
               </select>
             </div>
@@ -1635,8 +1638,8 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
             <Users size={16} style={{ color: '#38bdf8', opacity: 0.9 }} />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '6px' }}>
-            <span className="glass-calc-value" style={{ fontSize: '1.45rem', fontWeight: 800, color: '#f8fafc' }}>{filteredUsers.filter(u => u.status !== 'Inactive').length}</span>
-            <span className="glass-calc-sub" style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+            <span className="glass-calc-value" style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-primary, #f8fafc)' }}>{filteredUsers.filter(u => u.status !== 'Inactive').length}</span>
+            <span className="glass-calc-sub" style={{ fontSize: '0.72rem', color: 'var(--text-muted, #94a3b8)' }}>
               active of {filteredUsers.length} {selectedCompany && selectedCompany !== 'All' ? `(${selectedCompany})` : 'listed'}
             </span>
           </div>
@@ -1645,11 +1648,11 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
         <div className="glass-calc-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: '84px', padding: '0.85rem 1.15rem', borderRadius: '12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="glass-calc-title" style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>Pending Approvals</span>
-            <ShieldAlert size={16} style={{ color: '#fbbf24', opacity: 0.9 }} />
+            <ShieldAlert size={16} style={{ color: '#f59e0b', opacity: 0.9 }} />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '6px' }}>
-            <span className="glass-calc-value" style={{ fontSize: '1.45rem', fontWeight: 800, color: pendingApprovalsCount > 0 ? '#fbbf24' : '#f8fafc' }}>{pendingApprovalsCount || 0}</span>
-            <span className="glass-calc-sub" style={{ fontSize: '0.72rem', color: '#94a3b8' }}>authorization requests</span>
+            <span className="glass-calc-value" style={{ fontSize: '1.45rem', fontWeight: 800, color: pendingApprovalsCount > 0 ? '#f59e0b' : 'var(--text-primary, #f8fafc)' }}>{pendingApprovalsCount || 0}</span>
+            <span className="glass-calc-sub" style={{ fontSize: '0.72rem', color: 'var(--text-muted, #94a3b8)' }}>authorization requests</span>
           </div>
         </div>
 
@@ -1790,11 +1793,10 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
                     padding: '0.55rem 1.8rem 0.55rem 2.2rem',
                     fontSize: '14px',
                     minHeight: '42px',
-                    background: 'rgba(15, 23, 42, 0.85)',
+                    background: 'var(--bg-input, rgba(15, 23, 42, 0.85))',
                     border: '1px solid var(--border-color)',
-                    color: '#f8fafc',
+                    color: 'var(--text-primary, #f8fafc)',
                     borderRadius: '8px',
-                    outline: 'none',
                     boxSizing: 'border-box'
                   }}
                 />
@@ -2348,18 +2350,18 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
               padding: isMobile ? 0 : '1rem',
               animation: 'fadeIn 0.2s ease-out'
             }}>
-              <div style={{
-                background: 'rgba(15, 23, 42, 0.96)',
+              <div role="dialog" aria-modal="true" style={{
+                background: 'var(--bg-modal, rgba(15, 23, 42, 0.96))',
                 backdropFilter: 'blur(24px)',
                 WebkitBackdropFilter: 'blur(24px)',
-                color: '#f8fafc',
+                color: 'var(--text-primary, #f8fafc)',
                 width: '100%',
                 maxWidth: isMobile ? '100%' : '860px',
                 height: isMobile ? '100dvh' : 'auto',
                 maxHeight: isMobile ? '100dvh' : '90vh',
                 borderRadius: isMobile ? 0 : '16px',
                 boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.65)',
-                border: isMobile ? 'none' : '1px solid rgba(148, 163, 184, 0.24)',
+                border: isMobile ? 'none' : '1px solid var(--border-color, rgba(148, 163, 184, 0.24))',
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden'
@@ -2369,7 +2371,7 @@ export default function AdminPanel({ companyEntity: initialCompanyEntity, curren
                   padding: isMobile
                     ? 'calc(0.75rem + env(safe-area-inset-top, 0px)) 1rem 0.75rem 1rem'
                     : '1.2rem 1.6rem',
-                  background: 'rgba(30, 41, 59, 0.72)',
+                  background: 'var(--bg-subtle, rgba(30, 41, 59, 0.72))',
                   borderBottom: '1px solid var(--border-light)',
                   display: 'flex',
                   alignItems: 'center',

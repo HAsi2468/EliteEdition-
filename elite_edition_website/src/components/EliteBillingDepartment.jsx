@@ -312,17 +312,13 @@ export default function EliteBillingDepartment({
   const [ledgerDateEnd, setLedgerDateEnd] = useState('');
   const [ledgerFormat, setLedgerFormat] = useState('pdf'); // 'excel', 'pdf', 'csv', 'print'
   const [isExportingLedger, setIsExportingLedger] = useState(false);
-  // ── Purchase Module States ─────────────────────────────────────────────
+  // ── Purchase Module States (Strictly Scoped to Active Company) ─────────
   const [purchases, setPurchases] = useState(() => {
     try {
       const saved = localStorage.getItem(`elite_purchases_${companyEntity || 'edp'}`);
-      if (saved) return JSON.parse(saved);
-      for (const k of ['elite_purchases_edp', 'elite_purchases_Elite Digital Prints', 'elite_purchases_Elite Edition', 'elite_purchases_Elite Fabtex', 'elite_purchases_Sobise']) {
-        const anySaved = localStorage.getItem(k);
-        if (anySaved) {
-          const parsed = JSON.parse(anySaved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed : [];
       }
       return [];
     } catch (e) {
@@ -1704,33 +1700,22 @@ export default function EliteBillingDepartment({
 
       setPurchases(prev => prev.filter(cleanFilter));
 
-      // Authoritatively purge from all localStorage cache keys so it never resurrects
-      const legacyKeys = [
-        `elite_purchases_${companyEntity || 'edp'}`,
-        'elite_purchases_edp',
-        'elite_purchases_Elite Digital Prints',
-        'elite_purchases_Elite Digital Print',
-        'elite_purchases_Elite Edition',
-        'elite_purchases_Elite Fabtex',
-        'elite_purchases_Sobise'
-      ];
-      legacyKeys.forEach(k => {
-        try {
-          const raw = localStorage.getItem(k);
-          if (raw) {
-            const arr = JSON.parse(raw);
-            if (Array.isArray(arr)) {
-              const cleaned = arr.filter(cleanFilter);
-              localStorage.setItem(k, JSON.stringify(cleaned));
-            }
+      // Purge only from active company's localStorage cache key
+      const companyKey = `elite_purchases_${companyEntity || 'edp'}`;
+      try {
+        const raw = localStorage.getItem(companyKey);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) {
+            localStorage.setItem(companyKey, JSON.stringify(arr.filter(cleanFilter)));
           }
-        } catch (e) { }
-      });
+        }
+      } catch (e) { }
 
       triggerPushNotification('🗑️ Purchase Deleted', 'Purchase record deleted successfully.', 'success');
     } catch (err) {
       console.error('Error deleting purchase:', err);
-      setPurchases(prev => prev.filter(p => p._id !== id && p.id !== id && (purchaseNo ? p.purchaseNo !== purchaseNo : true)));
+      triggerPushNotification('Delete Failed', err?.message || 'Could not delete purchase record from server.', 'error');
     }
   };
 
@@ -11100,8 +11085,10 @@ export default function EliteBillingDepartment({
             background: 'var(--bg-card, #1a2035)',
             border: '1px solid rgba(124,58,237,0.35)',
             borderRadius: '16px',
-            padding: '2rem',
-            width: '380px',
+            padding: '1.5rem',
+            width: 'min(100%, 380px)',
+            maxWidth: 'calc(100vw - 24px)',
+            boxSizing: 'border-box',
             boxShadow: '0 20px 60px rgba(76,29,149,0.4)',
           }}>
             {/* Header */}

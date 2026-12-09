@@ -98,44 +98,21 @@ export default function ClientPortal({ client, onLogout }) {
     }
   }, [client]);
 
-  // Fetch fresh client profile from server on mount
+  // Fetch fresh client profile from server on mount using self-scoped endpoints
   useEffect(() => {
     const refreshProfile = async () => {
-      const activeMobile = clientData.mobile || mobile;
-      const activeUsername = clientData.username || username;
       const activeId = clientData._id || clientData.id;
+      try {
+        const meRes = await api.getMyClientProfile().catch(() => null);
+        const meData = meRes?.data || meRes?.client || null;
+        if (meData) {
+          setClientData((prev) => ({ ...prev, ...meData }));
+          localStorage.setItem('elite_client_data', JSON.stringify(meData));
+          localStorage.setItem('elite_user', JSON.stringify({ ...api.getCurrentUser(), ...meData, id: meData._id, role: 'Client', isClient: true }));
+          return;
+        }
+      } catch (e) {}
 
-      // 1. Prioritize lookup by mobile number to get the real, fresh DB record
-      if (activeMobile) {
-        try {
-          const cRes = await api.getClients({ search: activeMobile });
-          const list = cRes?.data || [];
-          const matched = list.find((c) => c.mobile === activeMobile) || list[0];
-          if (matched) {
-            setClientData((prev) => ({ ...prev, ...matched }));
-            localStorage.setItem('elite_client_data', JSON.stringify(matched));
-            localStorage.setItem('elite_user', JSON.stringify({ ...api.getCurrentUser(), ...matched, id: matched._id, role: 'Client', isClient: true }));
-            return;
-          }
-        } catch (e) {}
-      }
-
-      // 2. If username exists, query by username
-      if (activeUsername) {
-        try {
-          const cRes = await api.getClients({ search: activeUsername });
-          const list = cRes?.data || [];
-          const matched = list.find((c) => c.username === activeUsername) || list[0];
-          if (matched) {
-            setClientData((prev) => ({ ...prev, ...matched }));
-            localStorage.setItem('elite_client_data', JSON.stringify(matched));
-            localStorage.setItem('elite_user', JSON.stringify({ ...api.getCurrentUser(), ...matched, id: matched._id, role: 'Client', isClient: true }));
-            return;
-          }
-        } catch (e) {}
-      }
-
-      // 3. Fallback to activeId if mobile and username didn't match
       if (activeId) {
         try {
           const res = await api.getClientById(activeId).catch(() => null);

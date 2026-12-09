@@ -122,25 +122,32 @@ const getChallans = async (req, res) => {
       if (minMs) dateQuery.$gte = new Date(minMs);
       if (maxMs) dateQuery.$lte = new Date(maxMs);
 
-      filter.$or = [
-        { date: dateQuery },
-        { date: { $gte: dsStr, $lte: deStr } },
-        { created_at: dateQuery },
-        { createdAt: dateQuery }
-      ];
+      filter.$and = filter.$and || [];
+      filter.$and.push({
+        $or: [
+          { date: dateQuery },
+          { date: { $gte: dsStr, $lte: deStr } },
+          { created_at: dateQuery },
+          { createdAt: dateQuery }
+        ]
+      });
     }
 
     if (search) {
-      const re = new RegExp(search, 'i');
-      filter.$or = [
-        { challanNo: re },
-        { partyName: re },
-        { billTo: re },
-        { deliveryBy: re },
-        { notes: re },
-        { 'items.designNo': re },
-        { 'items.particulars': re },
-      ];
+      const escapedSearch = String(search).slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(escapedSearch, 'i');
+      filter.$and = filter.$and || [];
+      filter.$and.push({
+        $or: [
+          { challanNo: re },
+          { partyName: re },
+          { billTo: re },
+          { deliveryBy: re },
+          { notes: re },
+          { 'items.designNo': re },
+          { 'items.particulars': re },
+        ]
+      });
     }
 
     const { normalizeImageUrl } = require('../utils/imageUrlHelper');

@@ -401,14 +401,19 @@ export default function AdminChangeApprovalQueue({ onCountChange, companyEntity 
         </div>
       </div>
 
-      {/* KPI Stats Cards (Glassmorphic) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem' }}>
+      {/* KPI Stats Cards (Horizontal Scroll Strip) */}
+      <div className="glass-scroll-track" style={{ gap: '0.85rem' }}>
         {/* Pending */}
-        <div
+        <button
+          type="button"
+          className="glass-calc-card"
           onClick={() => { setStatusFilter('PENDING'); setPage(1); }}
           style={{
-            background: statusFilter === 'PENDING' ? 'rgba(37, 99, 235, 0.2)' : 'rgba(15, 23, 42, 0.72)',
-            border: statusFilter === 'PENDING' ? '1.5px solid #3b82f6' : '1px solid var(--border-color)',
+            flex: '0 0 auto',
+            minWidth: '210px',
+            textAlign: 'left',
+            background: statusFilter === 'PENDING' ? 'var(--primary-subtle, rgba(37, 99, 235, 0.2))' : 'var(--bg-card, rgba(15, 23, 42, 0.72))',
+            border: statusFilter === 'PENDING' ? '1.5px solid #2563eb' : '1px solid var(--border-color)',
             borderRadius: '12px',
             padding: '1rem 1.25rem',
             cursor: 'pointer',
@@ -416,24 +421,29 @@ export default function AdminChangeApprovalQueue({ onCountChange, companyEntity 
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#93c5fd', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--primary, #3b82f6)', textTransform: 'uppercase' }}>
               Pending Review
             </span>
-            <Clock size={18} color="#60a5fa" />
+            <Clock size={18} color="#3b82f6" aria-hidden="true" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#f8fafc', marginTop: '0.3rem' }}>
+          <div className="glass-calc-value" style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--text-primary, #f8fafc)', marginTop: '0.3rem' }}>
             {stats.pending || 0}
           </div>
-          <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '2px' }}>
+          <div className="glass-calc-sub" style={{ fontSize: '0.7rem', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
             Awaiting Admin authorization
           </div>
-        </div>
+        </button>
 
         {/* Approved */}
-        <div
+        <button
+          type="button"
+          className="glass-calc-card"
           onClick={() => { setStatusFilter('APPROVED'); setPage(1); }}
           style={{
-            background: statusFilter === 'APPROVED' ? 'rgba(16, 185, 129, 0.18)' : 'rgba(15, 23, 42, 0.72)',
+            flex: '0 0 auto',
+            minWidth: '210px',
+            textAlign: 'left',
+            background: statusFilter === 'APPROVED' ? 'rgba(16, 185, 129, 0.18)' : 'var(--bg-card, rgba(15, 23, 42, 0.72))',
             border: statusFilter === 'APPROVED' ? '1.5px solid #10b981' : '1px solid var(--border-color)',
             borderRadius: '12px',
             padding: '1rem 1.25rem',
@@ -442,24 +452,29 @@ export default function AdminChangeApprovalQueue({ onCountChange, companyEntity 
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#6ee7b7', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#10b981', textTransform: 'uppercase' }}>
               Approved & Applied
             </span>
-            <CheckCircle size={18} color="#34d399" />
+            <CheckCircle size={18} color="#10b981" aria-hidden="true" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#f8fafc', marginTop: '0.3rem' }}>
+          <div className="glass-calc-value" style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--text-primary, #f8fafc)', marginTop: '0.3rem' }}>
             {stats.approved || 0}
           </div>
-          <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '2px' }}>
+          <div className="glass-calc-sub" style={{ fontSize: '0.7rem', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
             Applied into production
           </div>
-        </div>
+        </button>
 
         {/* Rejected */}
-        <div
+        <button
+          type="button"
+          className="glass-calc-card"
           onClick={() => { setStatusFilter('REJECTED'); setPage(1); }}
           style={{
-            background: statusFilter === 'REJECTED' ? 'rgba(239, 68, 68, 0.18)' : 'rgba(15, 23, 42, 0.72)',
+            flex: '0 0 auto',
+            minWidth: '210px',
+            textAlign: 'left',
+            background: statusFilter === 'REJECTED' ? 'rgba(239, 68, 68, 0.18)' : 'var(--bg-card, rgba(15, 23, 42, 0.72))',
             border: statusFilter === 'REJECTED' ? '1.5px solid #ef4444' : '1px solid var(--border-color)',
             borderRadius: '12px',
             padding: '1rem 1.25rem',
@@ -468,25 +483,30 @@ export default function AdminChangeApprovalQueue({ onCountChange, companyEntity 
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#fca5a5', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#ef4444', textTransform: 'uppercase' }}>
               Rejected
             </span>
-            <XCircle size={18} color="#f87171" />
+            <XCircle size={18} color="#ef4444" aria-hidden="true" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#f8fafc', marginTop: '0.3rem' }}>
+          <div className="glass-calc-value" style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--text-primary, #f8fafc)', marginTop: '0.3rem' }}>
             {stats.rejected || 0}
           </div>
-          <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '2px' }}>
+          <div className="glass-calc-sub" style={{ fontSize: '0.7rem', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
             Discarded change requests
           </div>
-        </div>
+        </button>
 
         {/* Total */}
-        <div
+        <button
+          type="button"
+          className="glass-calc-card"
           onClick={() => { setStatusFilter('ALL'); setPage(1); }}
           style={{
-            background: statusFilter === 'ALL' ? 'rgba(59, 130, 246, 0.2)' : 'rgba(15, 23, 42, 0.72)',
-            border: statusFilter === 'ALL' ? '1.5px solid #3b82f6' : '1px solid var(--border-color)',
+            flex: '0 0 auto',
+            minWidth: '210px',
+            textAlign: 'left',
+            background: statusFilter === 'ALL' ? 'var(--primary-subtle, rgba(59, 130, 246, 0.2))' : 'var(--bg-card, rgba(15, 23, 42, 0.72))',
+            border: statusFilter === 'ALL' ? '1.5px solid #2563eb' : '1px solid var(--border-color)',
             borderRadius: '12px',
             padding: '1rem 1.25rem',
             cursor: 'pointer',
@@ -494,18 +514,18 @@ export default function AdminChangeApprovalQueue({ onCountChange, companyEntity 
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#cbd5e1', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary, #cbd5e1)', textTransform: 'uppercase' }}>
               Total Requests
             </span>
-            <FileText size={18} color="#94a3b8" />
+            <FileText size={18} color="var(--text-muted, #94a3b8)" aria-hidden="true" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#f8fafc', marginTop: '0.3rem' }}>
+          <div className="glass-calc-value" style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--text-primary, #f8fafc)', marginTop: '0.3rem' }}>
             {stats.total || 0}
           </div>
-          <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '2px' }}>
+          <div className="glass-calc-sub" style={{ fontSize: '0.7rem', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
             All submission history
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Control Bar: Filters, Search & Bulk Actions */}

@@ -208,12 +208,16 @@ async function deleteUserById(userId, requesterUser) {
 
 	const requesterEmail = (requesterUser?.email || '').toLowerCase();
 	const isMasterAdmin = requesterEmail === MASTER_ADMIN_EMAIL;
-	const isMainAdmin = requesterUser?.isMainAdmin === true || isMasterAdmin;
-	const isCompanyAdmin = requesterUser?.role === 'admin' && !isMainAdmin;
+	const isMainAdmin = requesterUser?.isMainAdmin === true || requesterUser?.role === 'super_admin' || isMasterAdmin;
+	const isAdminCaller = requesterUser?.role === 'admin' || requesterUser?.isAdmin === true || isMainAdmin;
 
-	if (isCompanyAdmin) {
-		if (targetUser.role === 'admin' || targetUser.isMainAdmin) {
-			throw new ApiError(httpStatus.FORBIDDEN, 'Company Admins cannot delete other Administrators.');
+	if (!isAdminCaller) {
+		throw new ApiError(httpStatus.FORBIDDEN, 'Administrative privileges required to delete users.');
+	}
+
+	if (!isMainAdmin) {
+		if (targetUser.role === 'admin' || targetUser.role === 'super_admin' || targetUser.isMainAdmin) {
+			throw new ApiError(httpStatus.FORBIDDEN, 'Only Main Admin can delete Administrators.');
 		}
 		const allowed = Array.isArray(requesterUser?.allowedCompanies) ? requesterUser.allowedCompanies : [];
 		const hasOverlap = (targetUser.allowedCompanies || []).some(c => allowed.includes(c));
@@ -254,8 +258,12 @@ async function updateUser(req) {
 	const requesterEmail = (req.user?.email || '').toLowerCase();
 	const targetEmail = String(targetUser.email).toLowerCase();
 	const isMasterAdmin = requesterEmail === MASTER_ADMIN_EMAIL;
-	const isMainAdmin = req.user?.isMainAdmin === true || isMasterAdmin;
-	const isCompanyAdmin = req.user?.role === 'admin' && !isMainAdmin;
+	const isMainAdmin = req.user?.isMainAdmin === true || req.user?.role === 'super_admin' || isMasterAdmin;
+	const isAdminCaller = req.user?.role === 'admin' || req.user?.isAdmin === true || isMainAdmin;
+
+	if (!isAdminCaller) {
+		throw new ApiError(httpStatus.FORBIDDEN, 'Administrative privileges required to update user accounts.');
+	}
 
 	// Master Admin Protection
 	if (targetEmail === MASTER_ADMIN_EMAIL) {
@@ -268,11 +276,12 @@ async function updateUser(req) {
 		req.body.status = 'Active';
 	}
 
-	if (isCompanyAdmin) {
-		if (req.body.isMainAdmin) {
-			delete req.body.isMainAdmin;
+	if (!isMainAdmin) {
+		delete req.body.isMainAdmin;
+		if (req.body.role === 'admin' || req.body.role === 'super_admin') {
+			delete req.body.role;
 		}
-		if (targetUser.role === 'admin' && requesterEmail !== targetEmail) {
+		if ((targetUser.role === 'admin' || targetUser.role === 'super_admin' || targetUser.isMainAdmin) && requesterEmail !== targetEmail) {
 			throw new ApiError(httpStatus.FORBIDDEN, 'Company Admins cannot modify other Administrators.');
 		}
 		if (Array.isArray(req.body.allowedCompanies)) {
@@ -283,6 +292,12 @@ async function updateUser(req) {
 			}
 		}
 	}
+
+	delete req.body.sessionRevokedAt;
+	delete req.body.tokenVersion;
+	delete req.body.__proto__;
+	delete req.body.constructor;
+	delete req.body.prototype;
 
 	if (password && String(password).trim()) {
 		const hashedPassword = await encryptData(String(password).trim());

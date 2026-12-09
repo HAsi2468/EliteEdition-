@@ -137,37 +137,38 @@ export default function PartyAgeingDashboard({ companyEntity = 'ALL', allowCompa
       </div>
 
       {/* Ageing Bucket Summary KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.6rem', marginBottom: '0.9rem' }}>
-        <div style={{ background: 'rgba(11, 17, 32, 0.75)', border: '1px solid rgba(56, 189, 248, 0.25)', borderRadius: '10px', padding: '0.65rem 0.8rem' }}>
-          <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 700 }}>TOTAL RECEIVABLE</div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#38bdf8', marginTop: '2px' }}><CountUpNumber value={summary.totalDue} prefix="₹ " /></div>
+      <div className="glass-scroll-track" style={{ gap: '0.6rem', marginBottom: '0.9rem' }}>
+        <div className="glass-calc-card" style={{ flex: '0 0 auto', minWidth: '165px', background: 'var(--bg-card, rgba(11, 17, 32, 0.75))', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: '10px', padding: '0.65rem 0.85rem' }}>
+          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted, #94a3b8)', fontWeight: 700 }}>TOTAL RECEIVABLE</div>
+          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0284c7', marginTop: '2px' }}><CountUpNumber value={summary.totalDue} prefix="₹ " /></div>
         </div>
-        <div style={{ background: 'rgba(11, 17, 32, 0.75)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '10px', padding: '0.65rem 0.8rem' }}>
-          <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 700 }}>0–30 DAYS</div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#34d399', marginTop: '2px' }}><CountUpNumber value={summary.b0_30} prefix="₹ " /></div>
+        <div className="glass-calc-card" style={{ flex: '0 0 auto', minWidth: '165px', background: 'var(--bg-card, rgba(11, 17, 32, 0.75))', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px', padding: '0.65rem 0.85rem' }}>
+          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted, #94a3b8)', fontWeight: 700 }}>0–30 DAYS</div>
+          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#10b981', marginTop: '2px' }}><CountUpNumber value={summary.b0_30} prefix="₹ " /></div>
         </div>
-        <div style={{ background: 'rgba(11, 17, 32, 0.75)', border: '1px solid rgba(251, 191, 36, 0.25)', borderRadius: '10px', padding: '0.65rem 0.8rem' }}>
-          <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 700 }}>31–60 DAYS</div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fbbf24', marginTop: '2px' }}><CountUpNumber value={summary.b31_60} prefix="₹ " /></div>
+        <div className="glass-calc-card" style={{ flex: '0 0 auto', minWidth: '165px', background: 'var(--bg-card, rgba(11, 17, 32, 0.75))', border: '1px solid rgba(251, 191, 36, 0.3)', borderRadius: '10px', padding: '0.65rem 0.85rem' }}>
+          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted, #94a3b8)', fontWeight: 700 }}>31–60 DAYS</div>
+          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#d97706', marginTop: '2px' }}><CountUpNumber value={summary.b31_60} prefix="₹ " /></div>
         </div>
-        <div style={{ background: 'rgba(11, 17, 32, 0.75)', border: '1px solid rgba(249, 115, 22, 0.3)', borderRadius: '10px', padding: '0.65rem 0.8rem' }}>
-          <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 700 }}>61–90 DAYS</div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fb923c', marginTop: '2px' }}><CountUpNumber value={summary.b61_90} prefix="₹ " /></div>
+        <div className="glass-calc-card" style={{ flex: '0 0 auto', minWidth: '165px', background: 'var(--bg-card, rgba(11, 17, 32, 0.75))', border: '1px solid rgba(249, 115, 22, 0.35)', borderRadius: '10px', padding: '0.65rem 0.85rem' }}>
+          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted, #94a3b8)', fontWeight: 700 }}>61–90 DAYS</div>
+          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#ea580c', marginTop: '2px' }}><CountUpNumber value={summary.b61_90} prefix="₹ " /></div>
         </div>
-        <div style={{ background: 'rgba(127, 29, 29, 0.25)', border: '1px solid rgba(248, 113, 113, 0.38)', borderRadius: '10px', padding: '0.65rem 0.8rem' }}>
-          <div style={{ fontSize: '0.68rem', color: '#fca5a5', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <AlertTriangle size={11} /> 90+ DAYS CRITICAL
+        <div className="glass-calc-card" style={{ flex: '0 0 auto', minWidth: '175px', background: 'var(--danger-bg, rgba(127, 29, 29, 0.25))', border: '1px solid var(--danger-border, rgba(248, 113, 113, 0.38))', borderRadius: '10px', padding: '0.65rem 0.85rem' }}>
+          <div style={{ fontSize: '0.68rem', color: 'var(--danger-text, #fca5a5)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <AlertTriangle size={11} aria-hidden="true" /> 90+ DAYS CRITICAL
           </div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#f87171', marginTop: '2px' }}><CountUpNumber value={summary.b90_plus} prefix="₹ " /></div>
+          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#ef4444', marginTop: '2px' }}><CountUpNumber value={summary.b90_plus} prefix="₹ " /></div>
         </div>
       </div>
 
       {/* Filters */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.85rem', alignItems: 'center' }}>
         <div style={{ position: 'relative', flex: '1 1 220px' }}>
-          <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+          <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted, #94a3b8)' }} />
           <input
             type="text"
+            aria-label="Search party name, phone, or GSTIN"
             placeholder="Search party name, phone, GSTIN..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -175,9 +176,9 @@ export default function PartyAgeingDashboard({ companyEntity = 'ALL', allowCompa
               width: '100%',
               padding: '0.45rem 0.7rem 0.45rem 2rem',
               borderRadius: '8px',
-              border: '1px solid rgba(148, 163, 184, 0.28)',
-              background: 'rgba(11, 17, 32, 0.85)',
-              color: '#f8fafc',
+              border: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))',
+              background: 'var(--bg-input, rgba(11, 17, 32, 0.85))',
+              color: 'var(--text-primary, #f8fafc)',
               fontSize: '0.8rem',
               boxSizing: 'border-box',
             }}
@@ -186,14 +187,15 @@ export default function PartyAgeingDashboard({ companyEntity = 'ALL', allowCompa
 
         {allowCompanyFilter && (
           <select
+            aria-label="Filter by company"
             value={selectedCompany}
             onChange={(e) => setSelectedCompany(e.target.value)}
             style={{
               padding: '0.45rem 0.7rem',
               borderRadius: '8px',
-              border: '1px solid rgba(148, 163, 184, 0.28)',
-              background: 'rgba(11, 17, 32, 0.85)',
-              color: '#f8fafc',
+              border: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))',
+              background: 'var(--bg-input, rgba(11, 17, 32, 0.85))',
+              color: 'var(--text-primary, #f8fafc)',
               fontSize: '0.8rem',
             }}
           >

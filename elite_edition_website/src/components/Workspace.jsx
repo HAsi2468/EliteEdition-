@@ -1712,8 +1712,8 @@ const Workspace = ({ currentUser }) => {
     createTaskChip: {
       position: 'absolute', top: '-15px', right: '-10px', backgroundColor: '#2563eb', color: 'white', padding: '4px 10px', borderRadius: '16px', fontSize: '0.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', zIndex: 10, border: 'none'
     },
-    modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(5px)' },
-    modalContent: { width: '450px', backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)', color: '#0f172a' },
+    modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, padding: '12px', backgroundColor: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(5px)' },
+    modalContent: { width: 'min(100%, 450px)', maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box', backgroundColor: 'var(--bg-card, #ffffff)', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: '16px', padding: '24px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)', color: 'var(--text-primary, #0f172a)' },
     modalContentLarge: { width: '800px', maxWidth: '90%', backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)', color: '#0f172a', display: 'flex', flexDirection: 'column', maxHeight: '90vh', overflowY: 'auto' },
     kanbanContainer: { display: 'flex', gap: '20px', height: '100%', overflowX: 'auto', paddingBottom: '20px' },
     kanbanColumn: { flex: '1', minWidth: '300px', backgroundColor: '#f8fafc', borderRadius: '16px', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1px solid #e2e8f0' },

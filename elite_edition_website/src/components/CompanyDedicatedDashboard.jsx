@@ -49,6 +49,25 @@ export default function CompanyDedicatedDashboard({ companyEntity = 'Elite Editi
   const [expenseStats, setExpenseStats] = useState({ totalIn: 0, totalOut: 0 });
 
   useEffect(() => {
+    setComplaintStats({ total: 0, open: 0, resolved: 0 });
+    setExpenseStats({ totalIn: 0, totalOut: 0 });
+    try {
+      const saved = localStorage.getItem(`elite_dashboard_stats_${companyEntity}`);
+      if (saved) {
+        setStats(JSON.parse(saved));
+      } else {
+        setStats({
+          totalRevenue: 0,
+          invoiceCount: 0,
+          paidAmount: 0,
+          balanceDue: 0,
+          paidCount: 0,
+          unpaidCount: 0,
+          partiallyPaidCount: 0,
+          recentInvoices: []
+        });
+      }
+    } catch (e) {}
     fetchDashboardData();
   }, [companyEntity]);
 

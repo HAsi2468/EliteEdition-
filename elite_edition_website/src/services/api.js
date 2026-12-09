@@ -431,7 +431,10 @@ const _executeRequest = async (path, options = {}, methodOverride, isMutatingOve
           }
         }
       } catch (e) { }
-      throw new Error(errMsg);
+      const err = new Error(errMsg);
+      err.status = response.status;
+      err.response = { status: response.status, data: { message: errMsg } };
+      throw err;
     }
 
     const json = await response.json();
@@ -615,22 +618,13 @@ export const api = {
       try {
         let clientData = null;
 
-        // 1. Prioritize lookup by mobile number to auto-heal stale IDs
-        if (user.mobile) {
-          const cRes = await this.getClients({ search: user.mobile }).catch(() => null);
-          const list = cRes?.data || [];
-          clientData = list.find((c) => c.mobile === user.mobile) || list[0];
+        // 1. Use self-scoped endpoint to avoid 403 on admin-only /clients directory
+        const meRes = await this.getMyClientProfile().catch(() => null);
+        if (meRes && (meRes.data || meRes.client)) {
+          clientData = meRes.data || meRes.client;
         }
 
-        // 2. Lookup by username if still not found
-        if (!clientData && (user.username || user.name)) {
-          const query = user.username || user.name;
-          const cRes = await this.getClients({ search: query }).catch(() => null);
-          const list = cRes?.data || [];
-          clientData = list.find((c) => c.username === query) || list[0];
-        }
-
-        // 3. Fallback to getClientById if id exists and no clientData found
+        // 2. Fallback to getClientById (self-guarded) if id exists and no clientData found
         if (!clientData && userId) {
           const res = await this.getClientById(userId).catch(() => null);
           if (res && (res.data || res.client)) {
@@ -869,15 +863,18 @@ export const api = {
     });
   },
 
-  // Products Catalog Cache
-  _productsCatalogCache: null,
-  _productsCatalogCacheTime: 0,
+  // Products Catalog Cache (namespaced per active company)
+  _productsCatalogCache: {},
+  _productsCatalogCacheTime: {},
 
   async getProductsCatalog(params = {}) {
     const { limit = 10000, search, forceRefresh = false } = (typeof params === 'object' && params !== null) ? params : {};
+    const deptKey = (() => {
+      try { return localStorage.getItem('elite_active_department') || localStorage.getItem('elite_active_dept') || 'default'; } catch { return 'default'; }
+    })();
     const now = Date.now();
-    if (!forceRefresh && !search && this._productsCatalogCache && (now - this._productsCatalogCacheTime < 60000)) {
-      return this._productsCatalogCache;
+    if (!forceRefresh && !search && this._productsCatalogCache[deptKey] && (now - (this._productsCatalogCacheTime[deptKey] || 0) < 60000)) {
+      return this._productsCatalogCache[deptKey];
     }
     const query = new URLSearchParams();
     query.set('limit', limit);
@@ -885,14 +882,14 @@ export const api = {
 
     const result = await request(`/products/list?${query.toString()}`);
     if (!search && result) {
-      this._productsCatalogCache = result;
-      this._productsCatalogCacheTime = now;
+      this._productsCatalogCache[deptKey] = result;
+      this._productsCatalogCacheTime[deptKey] = now;
     }
     return result;
   },
 
   async createProductCatalog(data) {
-    this._productsCatalogCache = null;
+    this._productsCatalogCache = {};
     return request('/products', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -944,7 +941,10 @@ export const api = {
         const errJson = await response.json();
         errMsg = errJson.message || errJson.error || errMsg;
       } catch (_) { }
-      throw new Error(errMsg);
+      const err = new Error(errMsg);
+      err.status = response.status;
+      err.response = { status: response.status, data: { message: errMsg } };
+      throw err;
     }
 
     // If server offloaded large report (> 5,000 rows) to async background job
@@ -1715,9 +1715,10 @@ export const api = {
       });
     },
 
-  async dispatchMyntraOrder(orderId) {
-      return request(`/myntra/order/${orderId}/dispatch`, {
+  async dispatchMyntraOrder(orderId, payload = {}) {
+      return request('/myntra/order/readyToDispatch', {
         method: 'POST',
+        body: JSON.stringify({ orderId, ...payload }),
       });
     },
 
@@ -1809,10 +1810,10 @@ export const api = {
       return request('/workspace/tasks');
     },
 
-  async getPresignedUrl(fileType) {
-      return request('/workspace/presign', {
+  async getPresignedUrl(fileType, fileName = 'upload.bin') {
+      return request('/upload/presign', {
         method: 'POST',
-        body: JSON.stringify({ fileType }),
+        body: JSON.stringify({ fileName, fileType }),
       });
     },
 
@@ -3706,6 +3707,10 @@ export const api = {
       if (params.limit) qs.set('limit', params.limit);
       const query = qs.toString() ? `?${qs.toString()}` : '';
       return request(`/clients${query}`);
+    },
+
+  async getMyClientProfile() {
+      return request('/clients/me');
     },
 
   async getClientById(id) {

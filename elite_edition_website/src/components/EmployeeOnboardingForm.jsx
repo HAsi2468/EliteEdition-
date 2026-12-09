@@ -342,11 +342,23 @@ export default function EmployeeOnboardingForm({
     return '';
   };
 
+  const errorBannerRef = React.useRef(null);
+
+  const focusErrorBanner = () => {
+    setTimeout(() => {
+      if (errorBannerRef.current) {
+        errorBannerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        errorBannerRef.current.focus();
+      }
+    }, 10);
+  };
+
   const handleAction = async (actionType) => {
     const strict = actionType === 'submit';
     const validationErr = validateClient(strict);
     if (validationErr) {
       setError(validationErr);
+      focusErrorBanner();
       return;
     }
 
@@ -367,6 +379,7 @@ export default function EmployeeOnboardingForm({
       if (onSaved) await onSaved(res?.data || res, actionType);
     } catch (err) {
       setError(err.message || 'Failed to save employee profile.');
+      focusErrorBanner();
     } finally {
       setSavingMode('');
     }
@@ -377,6 +390,7 @@ export default function EmployeeOnboardingForm({
     if (!id) return;
     if (decision === 'reject' && !rejectReason.trim()) {
       setError('Please enter a short reason before rejecting so the staff member knows what to fix.');
+      focusErrorBanner();
       return;
     }
     setError('');
@@ -444,20 +458,25 @@ export default function EmployeeOnboardingForm({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
       {error && (
-        <div style={{
-          padding: '0.65rem 0.9rem',
-          borderRadius: '10px',
-          background: 'rgba(239, 68, 68, 0.16)',
-          border: '1px solid rgba(239, 68, 68, 0.4)',
-          color: '#fca5a5',
-          fontSize: '0.82rem',
-          fontWeight: 600,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          marginBottom: '0.5rem',
-        }}>
-          <AlertCircle size={16} />
+        <div
+          ref={errorBannerRef}
+          role="alert"
+          tabIndex={-1}
+          style={{
+            padding: '0.65rem 0.9rem',
+            borderRadius: '10px',
+            background: 'var(--danger-bg, rgba(239, 68, 68, 0.16))',
+            border: '1px solid var(--danger-border, rgba(239, 68, 68, 0.42))',
+            color: 'var(--danger-text, #ef4444)',
+            fontSize: '0.82rem',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            marginBottom: '0.5rem',
+          }}
+        >
+          <AlertCircle size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
           <span>{error}</span>
         </div>
       )}

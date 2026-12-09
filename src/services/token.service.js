@@ -115,8 +115,8 @@ async function rotateRefreshToken(refreshToken) {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'Invalid or expired refresh token');
   }
 
-  const { userId, familyId, jti } = payload || {};
-  if (!userId || !familyId) {
+  const { userId, familyId, jti, tokenType } = payload || {};
+  if (!userId || !familyId || (tokenType && tokenType !== 'refresh')) {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'Malformed refresh token payload');
   }
 

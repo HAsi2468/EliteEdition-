@@ -5,11 +5,12 @@ const {
   dropTable,
 } = require('../../controllers/salesList.controller');
 const salesReportController = require('../../controllers/salesReport.controller');
+const { requireAdmin } = require('../../middlewares/auth.middleware');
 
 const router = express.Router();
 router.route('/getData').get(getSalseList);
-router.route('/save').get(saveCsvData);
-router.route('/drop').get(dropTable);
+router.route('/save').post(requireAdmin, saveCsvData);
+router.route('/drop').delete(requireAdmin, dropTable);
 
 router.get('/report/pdf', (req, res) => {
   if (req.query.type === 'brand') {

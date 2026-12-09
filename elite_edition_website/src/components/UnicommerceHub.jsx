@@ -208,12 +208,10 @@ export default function UnicommerceHub() {
     addLog('system', 'Fetching dispatch queue orders from database...');
     try {
       const res = await api.getSales({ limit: 50 });
-      if (res && res.results) {
-        setOrdersData(res.results);
-        addLog('success', `Loaded ${res.results.length} orders into the dispatch queue.`);
-      } else if (Array.isArray(res)) {
-        setOrdersData(res);
-        addLog('success', `Loaded ${res.length} orders into the dispatch queue.`);
+      const rows = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.results) ? res.results : null));
+      if (rows) {
+        setOrdersData(rows);
+        addLog('success', `Loaded ${rows.length} orders into the dispatch queue.`);
       } else {
         setOrdersData([]);
       }

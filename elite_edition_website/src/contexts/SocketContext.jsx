@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { socketManager } from '../services/socketManager';
 
 const SocketContext = createContext(null);
@@ -141,56 +141,57 @@ export const SocketProvider = ({ children }) => {
     };
   }, []);
 
-  // Backwards compatible: context value allows both direct socket access and helper properties
-  // When accessed as socket directly (e.g. `const socket = useSocket()`), proxy returns socket methods.
-  const contextValue = {
-    socket: socket || socketManager.socket,
-    connectionStatus,
-    isConnected: connectionStatus === 'connected',
-    isOffline: connectionStatus === 'offline' || connectionStatus === 'reconnecting',
-    resync: () => socketManager.resync('user-trigger'),
-    setCompany: (id, code) => socketManager.setCompany(id, code)
-  };
+  // Memoize Proxy identity on socket + connectionStatus so listeners in heavy components
+  // don't tear down & re-subscribe on unrelated parent re-renders
+  const proxyValue = useMemo(() => {
+    const activeSocket = socket || socketManager.socket;
+    const contextValue = {
+      socket: activeSocket,
+      connectionStatus,
+      isConnected: connectionStatus === 'connected',
+      isOffline: connectionStatus === 'offline' || connectionStatus === 'reconnecting',
+      resync: () => socketManager.resync('user-trigger'),
+      setCompany: (id, code) => socketManager.setCompany(id, code)
+    };
 
-  // Safe fallback delegator for socket methods
-  const safeDelegate = {
-    emit: (...args) => {
-      const active = socket || socketManager.socket;
-      if (active && typeof active.emit === 'function') {
-        return active.emit(...args);
+    const safeDelegate = {
+      emit: (...args) => {
+        const active = socket || socketManager.socket;
+        if (active && typeof active.emit === 'function') {
+          return active.emit(...args);
+        }
+      },
+      on: (...args) => {
+        const active = socket || socketManager.socket;
+        if (active && typeof active.on === 'function') {
+          return active.on(...args);
+        }
+      },
+      off: (...args) => {
+        const active = socket || socketManager.socket;
+        if (active && typeof active.off === 'function') {
+          return active.off(...args);
+        }
       }
-    },
-    on: (...args) => {
-      const active = socket || socketManager.socket;
-      if (active && typeof active.on === 'function') {
-        return active.on(...args);
-      }
-    },
-    off: (...args) => {
-      const active = socket || socketManager.socket;
-      if (active && typeof active.off === 'function') {
-        return active.off(...args);
-      }
-    }
-  };
+    };
 
-  // Allow `useSocket()` to be used both as `socket` (with `.on()`, `.emit()`, `.off()`) and as object `{ socket, connectionStatus }`
-  const activeTarget = socket || socketManager.socket || safeDelegate;
-  const proxyValue = new Proxy(activeTarget, {
-    get(targetObj, prop) {
-      if (prop in contextValue) {
-        return contextValue[prop];
+    const activeTarget = activeSocket || safeDelegate;
+    return new Proxy(activeTarget, {
+      get(targetObj, prop) {
+        if (prop in contextValue) {
+          return contextValue[prop];
+        }
+        if (prop in targetObj) {
+          const val = targetObj[prop];
+          return typeof val === 'function' ? val.bind(targetObj) : val;
+        }
+        if (prop in safeDelegate) {
+          return safeDelegate[prop];
+        }
+        return undefined;
       }
-      if (prop in targetObj) {
-        const val = targetObj[prop];
-        return typeof val === 'function' ? val.bind(targetObj) : val;
-      }
-      if (prop in safeDelegate) {
-        return safeDelegate[prop];
-      }
-      return undefined;
-    }
-  });
+    });
+  }, [socket, connectionStatus]);
 
   return (
     <SocketContext.Provider value={proxyValue}>

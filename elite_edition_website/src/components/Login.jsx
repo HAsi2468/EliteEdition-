@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { api, fetchCsrfToken } from '../services/api';
 
 export default function Login({ onLoginSuccess, onSwitchToClient }) {
@@ -69,7 +70,7 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
   };
 
   return (
-    <div style={styles.container}>
+    <main style={styles.container}>
       <div style={styles.card}>
         <div style={styles.header}>
           <div style={styles.logoCapsule} className="glass-logo-badge">
@@ -86,25 +87,31 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
         </div>
 
         {/* Mode Switcher: ERP Email vs Staff Mobile + PIN */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: '0.4rem',
-          padding: '0.28rem',
-          borderRadius: '10px',
-          background: 'rgba(15, 23, 42, 0.72)',
-          border: '1px solid rgba(148, 163, 184, 0.2)',
-          marginBottom: '1rem',
-        }}>
+        <div
+          role="tablist"
+          aria-label="Sign in method"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '0.4rem',
+            padding: '0.28rem',
+            borderRadius: '10px',
+            background: 'rgba(15, 23, 42, 0.72)',
+            border: '1px solid rgba(148, 163, 184, 0.2)',
+            marginBottom: '1rem',
+          }}
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={loginMode === 'email'}
             onClick={() => { setLoginMode('email'); setError(''); }}
             style={{
               padding: '0.46rem 0.6rem',
               borderRadius: '8px',
               border: 'none',
               background: loginMode === 'email' ? '#2563eb' : 'transparent',
-              color: loginMode === 'email' ? '#ffffff' : '#94a3b8',
+              color: loginMode === 'email' ? '#ffffff' : '#cbd5e1',
               fontSize: '0.78rem',
               fontWeight: 700,
               cursor: 'pointer',
@@ -114,13 +121,15 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={loginMode === 'employee'}
             onClick={() => { setLoginMode('employee'); setError(''); }}
             style={{
               padding: '0.46rem 0.6rem',
               borderRadius: '8px',
               border: 'none',
               background: loginMode === 'employee' ? '#2563eb' : 'transparent',
-              color: loginMode === 'employee' ? '#ffffff' : '#94a3b8',
+              color: loginMode === 'employee' ? '#ffffff' : '#cbd5e1',
               fontSize: '0.78rem',
               fontWeight: 700,
               cursor: 'pointer',
@@ -130,16 +139,24 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
           </button>
         </div>
 
-        {error && <div style={styles.error}>{error}</div>}
+        {error && (
+          <div role="alert" aria-live="assertive" style={{ ...styles.error, display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AlertCircle size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+            <span>{error}</span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} noValidate style={styles.form}>
           {loginMode === 'employee' ? (
             <>
               <div style={styles.inputGroup}>
-                <label style={styles.label}>Primary Mobile Number</label>
+                <label htmlFor="employee-login-mobile" style={styles.label}>Primary Mobile Number</label>
                 <input
+                  id="employee-login-mobile"
+                  name="contactNumber"
                   type="tel"
                   inputMode="numeric"
+                  autoComplete="tel-national"
                   value={contactNumber}
                   onChange={(e) => setContactNumber(e.target.value)}
                   placeholder="10-digit mobile number"
@@ -150,18 +167,24 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
 
               <div style={styles.inputGroup}>
                 <div style={styles.labelRow}>
-                  <label style={styles.label}>Login PIN</label>
+                  <label htmlFor="employee-login-pin" style={styles.label}>Login PIN</label>
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide PIN' : 'Show PIN'}
+                    aria-pressed={showPassword}
                     style={styles.toggleBtn}
                   >
-                    {showPassword ? 'Hide' : 'Show'}
+                    {showPassword ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                    <span>{showPassword ? 'Hide' : 'Show'}</span>
                   </button>
                 </div>
                 <input
+                  id="employee-login-pin"
+                  name="pin"
                   type={showPassword ? 'text' : 'password'}
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={8}
                   value={pin}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
@@ -169,7 +192,7 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
                   style={styles.input}
                   required
                 />
-                <span style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '0.2rem' }}>
+                <span style={{ fontSize: '0.72rem', color: '#cbd5e1', marginTop: '0.2rem' }}>
                   First time onboarding? Try the last 4 digits of your mobile number.
                 </span>
               </div>
@@ -177,9 +200,12 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
           ) : (
             <>
               <div style={styles.inputGroup}>
-                <label style={styles.label}>Email</label>
+                <label htmlFor="erp-login-email" style={styles.label}>Email</label>
                 <input
+                  id="erp-login-email"
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
@@ -190,17 +216,23 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
 
               <div style={styles.inputGroup}>
                 <div style={styles.labelRow}>
-                  <label style={styles.label}>Password</label>
+                  <label htmlFor="erp-login-password" style={styles.label}>Password</label>
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
                     style={styles.toggleBtn}
                   >
-                    {showPassword ? 'Hide' : 'Show'}
+                    {showPassword ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                    <span>{showPassword ? 'Hide' : 'Show'}</span>
                   </button>
                 </div>
                 <input
+                  id="erp-login-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
@@ -232,7 +264,7 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -318,8 +350,12 @@ const styles = {
     fontSize: '0.75rem',
     fontWeight: '700',
     cursor: 'pointer',
-    padding: '0 4px',
-    minHeight: 'auto',
+    padding: '6px 10px',
+    minHeight: '36px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    borderRadius: '6px',
   },
   input: {
     width: '100%',

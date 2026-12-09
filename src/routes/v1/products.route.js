@@ -1,14 +1,16 @@
 const express = require('express');
 const productsController = require('../../controllers/products.controller');
 const { getSalseList } = require('../../controllers/salesList.controller');
+const { requireAdmin } = require('../../middlewares/auth.middleware');
+const catchAsync = require('../../utils/catchAsync');
 
 const router = express.Router();
 
-router.get('/clear-sales', async (req, res) => {
+router.delete('/clear-sales', requireAdmin, catchAsync(async (req, res) => {
   const db = require('../../db/models');
   await db.SaleOrder.deleteMany({});
   res.json({ success: true, message: 'SaleOrder collection cleared.' });
-});
+}));
 
 router.route('/')
   .get(productsController.getAllProductsList)
@@ -42,10 +44,7 @@ router.route('/:id')
   .put(productsController.updateProduct)
   .delete(productsController.deleteProduct);
 
-// router.route('/update').get(productsController.updateSaleCount);
-router.route('/delete').get(productsController.deletaAllProduct);
-// router.route('/skim').get(productsController.deleteDuplicateProducts)
-
-router.get('/reimportCsv', productsController.reimportCsv);
+router.route('/delete').delete(requireAdmin, catchAsync(productsController.deletaAllProduct));
+router.get('/reimportCsv', requireAdmin, catchAsync(productsController.reimportCsv));
 
 module.exports = router;

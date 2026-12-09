@@ -148,7 +148,8 @@ import {
   Plus,
   HelpCircle,
   Sun,
-  Moon
+  Moon,
+  Crown
 } from 'lucide-react';
 
 import NotificationToastContainer, { triggerPushNotification, triggerGlobalDataRefresh, requestNotificationPermission, NotificationHistoryDrawer, getNotificationHistory } from './components/NotificationToast';
@@ -516,12 +517,14 @@ export default function App() {
 
   useEffect(() => {
     let isMounted = true;
-    api.getSystemLockStatus().then((res) => {
-      if (isMounted && res) {
-        setIsSystemLocked(Boolean(res.isSystemLocked));
-        setSystemLockData(res);
-      }
-    }).catch(() => { });
+    if (isAuthenticated) {
+      api.getSystemLockStatus().then((res) => {
+        if (isMounted && res) {
+          setIsSystemLocked(Boolean(res.isSystemLocked));
+          setSystemLockData(res);
+        }
+      }).catch(() => { });
+    }
 
     const unsubSocket = socketManager.onSystemLockChange((payload) => {
       if (isMounted && payload) {
@@ -543,7 +546,7 @@ export default function App() {
       unsubSocket();
       window.removeEventListener('elite-system-lock-status', handleLockEvent);
     };
-  }, []);
+  }, [isAuthenticated]);
 
   const handleQuickAdminUnlock = async () => {
     if (!window.confirm('🔓 Unlock ERP system for all non-admin users now?')) return;
@@ -1342,6 +1345,16 @@ export default function App() {
 
   // Preserve activeTab and activeDepartment across hard refreshes and browser history
   useEffect(() => {
+    if (!isAuthenticated) {
+      if (typeof document !== 'undefined') {
+        const hash = String(window.location.hash || '').toLowerCase();
+        document.title = hash.includes('client')
+          ? 'Client Login · Elite Edition ERP'
+          : 'Sign In · Elite Edition ERP';
+      }
+      return;
+    }
+
     if (activeTab) {
       if (activeTab !== 'not-found' && activeTab !== 'no-access') {
         localStorage.setItem('elite_active_tab', activeTab);
@@ -1362,7 +1375,7 @@ export default function App() {
         document.title = `${unreadPrefix}${titleLabel} · Elite Edition ERP`;
       }
     }
-  }, [activeTab, chatUnreadCount]);
+  }, [isAuthenticated, activeTab, chatUnreadCount]);
 
   useEffect(() => {
     if (activeDepartment) {
@@ -3040,6 +3053,9 @@ export default function App() {
 
   return (
     <div style={{ ...styles.appContainer, paddingBottom: isMobile ? 'var(--app-padding, 12px)' : '44px' }} className="app-container">
+      <a href="#erp-main-content" className="erp-skip-link">
+        Skip to main content
+      </a>
       {/* Zero-Mouse Enterprise Keyboard Navigation Quickstart Banner (Desktop Only) */}
       {!isMobile && <KeyboardNavOnboardingBanner />}
 
@@ -3296,10 +3312,10 @@ export default function App() {
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              background: '#f1f5f9',
+              background: 'var(--bg-subtle, rgba(15, 23, 42, 0.72))',
               borderRadius: '10px',
               padding: '3px 6px',
-              border: '1px solid #e2e8f0',
+              border: '1px solid var(--border-color, rgba(148, 163, 184, 0.24))',
               gap: '3px',
               flexShrink: 0
             }}
@@ -3552,16 +3568,17 @@ export default function App() {
                 onClick={() => setShowQuickActions((prev) => !prev)}
                 className="btn-icon"
                 title="Quick Actions"
+                aria-label="Quick Actions"
                 style={{
-                  minWidth: '34px',
-                  minHeight: '34px',
-                  width: '34px',
-                  height: '34px',
+                  minWidth: '36px',
+                  minHeight: '36px',
+                  width: '36px',
+                  height: '36px',
                   padding: '6px',
                   borderRadius: '8px',
-                  border: '1px solid #bfdbfe',
-                  background: '#eff6ff',
-                  color: '#2563eb',
+                  border: '1px solid var(--primary-border, rgba(59, 130, 246, 0.4))',
+                  background: 'var(--primary-subtle, rgba(59, 130, 246, 0.16))',
+                  color: 'var(--primary, #3b82f6)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -3569,23 +3586,24 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <Plus size={16} strokeWidth={2.5} />
+                <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() => setShowGlobalSearch(true)}
                 className="btn-icon"
                 title="Global Search"
+                aria-label="Global Search"
                 style={{
-                  minWidth: '34px',
-                  minHeight: '34px',
-                  width: '34px',
-                  height: '34px',
+                  minWidth: '36px',
+                  minHeight: '36px',
+                  width: '36px',
+                  height: '36px',
                   padding: '6px',
                   borderRadius: '8px',
-                  border: '1px solid #e2e8f0',
-                  background: 'var(--bg-card, #ffffff)',
-                  color: 'var(--text-secondary, #475569)',
+                  border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
+                  background: 'var(--bg-card, rgba(15, 23, 42, 0.78))',
+                  color: 'var(--text-secondary, #cbd5e1)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -3593,7 +3611,7 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <Search size={16} />
+                <Search size={16} aria-hidden="true" />
               </button>
 
               <button
@@ -3601,16 +3619,17 @@ export default function App() {
                 onClick={() => setShowNotificationDrawer(true)}
                 className="btn-icon"
                 title="Notifications & Alerts"
+                aria-label="Notifications and Alerts"
                 style={{
-                  minWidth: '34px',
-                  minHeight: '34px',
-                  width: '34px',
-                  height: '34px',
+                  minWidth: '36px',
+                  minHeight: '36px',
+                  width: '36px',
+                  height: '36px',
                   padding: '6px',
                   borderRadius: '8px',
-                  border: '1px solid #e2e8f0',
-                  background: 'var(--bg-card, #ffffff)',
-                  color: 'var(--text-secondary, #475569)',
+                  border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
+                  background: 'var(--bg-card, rgba(15, 23, 42, 0.78))',
+                  color: 'var(--text-secondary, #cbd5e1)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -3619,12 +3638,12 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <Bell size={16} />
+                <Bell size={16} aria-hidden="true" />
                 {unreadNotifCount > 0 && (
                   <span style={{
                     position: 'absolute',
-                    top: '3px',
-                    right: '3px',
+                    top: '4px',
+                    right: '4px',
                     width: '7px',
                     height: '7px',
                     borderRadius: '50%',
@@ -3638,16 +3657,18 @@ export default function App() {
                 onClick={() => setMobileHeaderMoreOpen(prev => !prev)}
                 className="btn-icon"
                 title="More Actions"
+                aria-label="More Actions"
+                aria-expanded={mobileHeaderMoreOpen}
                 style={{
-                  minWidth: '34px',
-                  minHeight: '34px',
-                  width: '34px',
-                  height: '34px',
+                  minWidth: '36px',
+                  minHeight: '36px',
+                  width: '36px',
+                  height: '36px',
                   padding: '6px',
                   borderRadius: '8px',
-                  border: '1px solid #e2e8f0',
-                  background: mobileHeaderMoreOpen ? '#f1f5f9' : 'var(--bg-card, #ffffff)',
-                  color: 'var(--text-secondary, #475569)',
+                  border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
+                  background: mobileHeaderMoreOpen ? 'var(--bg-active, rgba(37, 99, 235, 0.22))' : 'var(--bg-card, rgba(15, 23, 42, 0.78))',
+                  color: 'var(--text-secondary, #cbd5e1)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -3655,7 +3676,7 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <MoreHorizontal size={16} />
+                <MoreHorizontal size={16} aria-hidden="true" />
               </button>
 
               {mobileHeaderMoreOpen && (
@@ -3822,12 +3843,12 @@ export default function App() {
                         borderRadius: '6px',
                         fontSize: '0.82rem',
                         fontWeight: 500,
-                        color: '#1e293b',
+                        color: 'var(--text-primary, #1e293b)',
                         cursor: 'pointer',
                         textAlign: 'left'
                       }}
                     >
-                      <RefreshCw size={15} />
+                      <RefreshCw size={15} aria-hidden="true" />
                       <span>{loading ? 'Refreshing...' : 'Refresh Data'}</span>
                     </button>
 
@@ -3843,23 +3864,23 @@ export default function App() {
                           alignItems: 'center',
                           gap: '8px',
                           padding: '8px 10px',
-                          background: '#eff6ff',
+                          background: 'var(--primary-subtle, rgba(59, 130, 246, 0.16))',
                           border: 'none',
                           borderRadius: '6px',
                           fontSize: '0.82rem',
                           fontWeight: 600,
-                          color: '#2563eb',
+                          color: 'var(--primary, #3b82f6)',
                           cursor: 'pointer',
                           textAlign: 'left'
                         }}
                       >
-                        <ShoppingBag size={15} />
+                        <ShoppingBag size={15} aria-hidden="true" />
                         <span>Install App</span>
                       </button>
                     )}
 
                     {currentUser && (
-                      <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '4px', marginTop: '2px' }}>
+                      <div style={{ borderTop: '1px solid var(--border-color, rgba(148, 163, 184, 0.24))', paddingTop: '4px', marginTop: '2px' }}>
                         <button
                           type="button"
                           onClick={() => {
@@ -3870,21 +3891,21 @@ export default function App() {
                             width: '100%',
                             textAlign: 'left',
                             padding: '7px 10px',
-                            background: 'rgba(37, 99, 235, 0.06)',
+                            background: 'var(--primary-subtle, rgba(37, 99, 235, 0.12))',
                             border: 'none',
                             borderRadius: '6px',
                             cursor: 'pointer',
                             fontSize: '0.76rem',
-                            color: '#1e293b',
+                            color: 'var(--text-primary, #e2e8f0)',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: '2px',
                             marginBottom: '2px',
                           }}
                         >
-                          <span>Signed in as <strong style={{ color: '#0f172a' }}>{currentUser.name}</strong></span>
-                          <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#2563eb' }}>
-                            View & Update My Profile / KYC →
+                          <span>Signed in as <strong style={{ color: 'var(--text-primary, #ffffff)' }}>{currentUser.name}</strong></span>
+                          <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary, #3b82f6)' }}>
+                            View &amp; Update My Profile / KYC →
                           </span>
                         </button>
                         <button
@@ -4061,7 +4082,7 @@ export default function App() {
                   alignItems: 'center',
                   gap: '8px',
                   paddingLeft: '6px',
-                  borderLeft: '1px solid #e2e8f0'
+                  borderLeft: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))'
                 }}>
                   <button
                     type="button"
@@ -4096,9 +4117,13 @@ export default function App() {
                       lineHeight: 1.15,
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '4px'
+                      gap: '5px'
                     }}>
-                      {isMasterOrMainAdmin ? <span>👑</span> : (currentUser.role === 'admin' || currentUser.isAdmin) ? <span>🛡️</span> : null}
+                      {isMasterOrMainAdmin ? (
+                        <Crown size={13} color="#fbbf24" aria-hidden="true" style={{ flexShrink: 0 }} />
+                      ) : (currentUser.role === 'admin' || currentUser.isAdmin) ? (
+                        <ShieldCheck size={13} color="#38bdf8" aria-hidden="true" style={{ flexShrink: 0 }} />
+                      ) : null}
                       <span>{currentUser.name}</span>
                       {(myOnboardingStatus === 'pending_submission' || myOnboardingStatus === 'rejected') && (
                         <span
@@ -4585,7 +4610,7 @@ export default function App() {
       )}
 
       {/* Main Layout */}
-      <main style={styles.mainLayout} className={`main-layout-container ${['communication', 'workspace', 'task_management'].includes(activeTab) ? 'is-comm-active' : ''}`}>
+      <main id="erp-main-content" tabIndex={-1} style={styles.mainLayout} className={`main-layout-container ${['communication', 'workspace', 'task_management'].includes(activeTab) ? 'is-comm-active' : ''}`}>
 
         {/* Left Navigation Sidebar - Hidden on Chat and Task Management */}
         {!['communication', 'workspace', 'task_management'].includes(activeTab) && (

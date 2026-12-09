@@ -1,5 +1,6 @@
 const express = require('express');
 const myntraController = require('../../controllers/myntra.controller');
+const { requireAdmin } = require('../../middlewares/auth.middleware');
 
 const router = express.Router();
 
@@ -47,7 +48,7 @@ router.post('/mock/order/:id/unhold', myntraController.mockUnholdOrder);
 
 // Webhooks
 router.post('/webhook', myntraController.receiveWebhook);
-router.get('/webhook/events', myntraController.getWebhookEvents);
-router.delete('/webhook/events', myntraController.clearWebhookEvents);
+router.get('/webhook/events', requireAdmin, myntraController.getWebhookEvents);
+router.delete('/webhook/events', requireAdmin, myntraController.clearWebhookEvents);
 
 module.exports = router;

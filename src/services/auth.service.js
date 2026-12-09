@@ -22,6 +22,13 @@ async function loginUserWithEmailAndPassword(req) {
 		);
 	}
 
+    if (user.status === 'Inactive' || user.isActive === false) {
+		throw new ApiError(
+			httpStatus.FORBIDDEN,
+			'Your account is inactive. Please contact an administrator.'
+		);
+	}
+
 	delete user.password;
 
 	return user;

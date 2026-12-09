@@ -156,6 +156,8 @@ const executeApprovedAction = async (approval, adminUser) => {
 
   // 1. Primary execution: Replay original HTTP request to API with Admin privileges
   try {
+    const { signInternalApproval } = require('../utils/internalApprovalSig');
+    const internalSig = signInternalApproval(approval._id);
     const fetchOptions = {
       method: approval.httpMethod,
       headers: {
@@ -164,6 +166,9 @@ const executeApprovedAction = async (approval, adminUser) => {
         'Cookie': adminToken ? `accessToken=${adminToken}` : '',
         'X-Company-Entity': approval.companyEntity || 'Elite Digital Print',
         'X-Approval-Execution': 'true',
+        'X-Approval-Id': internalSig.id,
+        'X-Approval-Ts': internalSig.ts,
+        'X-Internal-Approval-Sig': internalSig.sig,
         'X-User-Id': String(adminUser?._id || adminUser?.id || 'admin'),
         'X-User-Name': adminUser?.name || 'Admin',
         'X-User-Role': 'admin',

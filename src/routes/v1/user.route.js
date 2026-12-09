@@ -4,13 +4,13 @@ const userValidation = require('../../validations/user.validation');
 const userController = require('../../controllers/user.controller');
 const { grantAccess } = require('../../middlewares/validateAccessControl');
 const { resources } = require('../../config/roles');
-const { requireAuth } = require('../../middlewares/auth.middleware');
+const { requireAuth, requireAdmin } = require('../../middlewares/auth.middleware');
 
 const router = express.Router();
 
 router
 	.route('/')
-	.post(requireAuth, grantAccess('createAny', resources.USERINFO), validate(userValidation.createUser), userController.createUser)
+	.post(requireAuth, requireAdmin, validate(userValidation.createUser), userController.createUser)
 	.get(
 		requireAuth,
 		(req, res, next) => {
@@ -118,17 +118,20 @@ router.patch('/me', requireAuth, async (req, res) => {
 router
 	.route('/:id')
 	.get(
+		requireAuth,
 		grantAccess('readAny', resources.USERINFO),
 		validate(userValidation.getUser),
 		userController.getUser
 	)
 	.patch(
-		grantAccess('updateAny', resources.USERINFO),
+		requireAuth,
+		requireAdmin,
 		validate(userValidation.updateUser),
 		userController.updateUser
 	)
 	.delete(
-		grantAccess('deleteAny', resources.USERINFO),
+		requireAuth,
+		requireAdmin,
 		validate(userValidation.deleteUser),
 		userController.deleteUser
 	);

@@ -10,6 +10,7 @@ const fs = require('fs');
 
 const { isR2Configured, uploadToR2, getPresignedR2UploadUrl } = require('../../utils/r2Storage');
 const { decodeUnicodeFileName, sanitizeUnicodeKeyName } = require('../../utils/unicodeFileHelper');
+const { syncCommunicationGroups } = require('../../utils/syncCommunicationGroups');
 const communicationController = require('../../controllers/communication.controller');
 const { requireAdmin, requireGroupAccess } = require('../../middlewares/auth.middleware');
 
@@ -33,12 +34,12 @@ const diskStorage = multer.diskStorage({
 const FORBIDDEN_EXTENSIONS = [
   '.exe', '.bat', '.cmd', '.sh', '.bash', '.php', '.phtml',
   '.cgi', '.pl', '.py', '.vbs', '.msi', '.jar', '.scr', '.html', '.htm',
-  '.bin', '.dll', '.so', '.com'
+  '.svg', '.xhtml', '.bin', '.dll', '.so', '.com'
 ];
 
 const ALLOWED_EXTENSIONS = [
-  // Images
-  '.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.bmp', '.ico', '.avif',
+  // Images (SVG intentionally excluded to prevent stored XSS payloads)
+  '.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.ico', '.avif',
   // Documents
   '.pdf', '.doc', '.docx', '.txt', '.rtf', '.odt',
   // Spreadsheets
@@ -298,7 +299,7 @@ router.get('/rooms', communicationController.getGroups);
 // Broadcast Today's Operational Data across Auto Screen Groups
 router.post('/broadcast-today-data', requireAdmin, async (req, res) => {
   try {
-    await ensureAutoScreenGroupsExist();
+    await syncCommunicationGroups();
     
     const now = new Date();
     const startOfDay = new Date(now.setHours(0, 0, 0, 0));
