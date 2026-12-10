@@ -1040,6 +1040,10 @@
 }
 
 @media (max-width: 768px) {
+  .fusing-btn-primary,
+  .fusing-btn-secondary {
+    min-height: 44px !important;
+  }
   .fusing-chip-btn,
   .fusing-quick-pill {
     min-width: 44px !important;

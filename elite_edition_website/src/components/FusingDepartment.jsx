@@ -2526,9 +2526,9 @@ export default function FusingDepartment() {
                           border: '1px solid rgba(56, 189, 248, 0.35)',
                           color: '#38bdf8',
                           borderRadius: '6px',
-                          padding: '4px 10px',
-                          minHeight: '36px',
-                          fontSize: '0.72rem',
+                          padding: '6px 12px',
+                          minHeight: '44px',
+                          fontSize: '0.74rem',
                           fontWeight: 700,
                           cursor: 'pointer'
                         }}
@@ -3021,9 +3021,9 @@ export default function FusingDepartment() {
                     <button
                       type="button"
                       onClick={() => setShowPannaManagerModal(true)}
-                      style={{ background: 'none', border: 'none', color: '#38bdf8', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '2px', fontSize: '0.7rem', fontWeight: 800 }}
+                      style={{ background: 'none', border: 'none', color: '#38bdf8', cursor: 'pointer', padding: '0 8px', minWidth: '44px', minHeight: '44px', margin: '-10px -8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '3px', fontSize: '0.72rem', fontWeight: 800 }}
                     >
-                      <Settings size={12} /> Edit
+                      <Settings size={13} /> Edit
                     </button>
                   </div>
                   <select
@@ -3554,9 +3554,9 @@ export default function FusingDepartment() {
                                 onClick={() => openNewRunForCard(c)}
                                 className="fusing-btn-primary"
                                 style={{
-                                  padding: '0.35rem 0.65rem',
+                                  padding: '0.45rem 0.75rem',
                                   fontSize: '0.78rem',
-                                  minHeight: '32px',
+                                  minHeight: '44px',
                                   background: '#059669',
                                   borderColor: '#059669',
                                   display: 'inline-flex',
@@ -3573,9 +3573,9 @@ export default function FusingDepartment() {
                                 onClick={() => openFusingModal(c)}
                                 className="fusing-btn-secondary"
                                 style={{
-                                  padding: '0.35rem 0.65rem',
+                                  padding: '0.45rem 0.75rem',
                                   fontSize: '0.78rem',
-                                  minHeight: '32px',
+                                  minHeight: '44px',
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '4px'
@@ -3939,7 +3939,7 @@ export default function FusingDepartment() {
                                 type="button"
                                 onClick={() => openFusingModal(matchingCard, run)}
                                 className="fusing-btn-primary"
-                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.74rem', minHeight: '30px' }}
+                                style={{ padding: '0.45rem 0.75rem', fontSize: '0.74rem', minHeight: '44px' }}
                                 title="Edit this run record"
                               >
                                 <Edit2 size={12} /> Edit
@@ -3948,7 +3948,7 @@ export default function FusingDepartment() {
                                 type="button"
                                 onClick={() => handleDeleteFusingLog(run._id || run.id, run.jobNo)}
                                 className="fusing-btn-secondary"
-                                style={{ padding: '0.35rem 0.55rem', fontSize: '0.74rem', minHeight: '30px', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                                style={{ padding: '0.45rem 0.65rem', fontSize: '0.74rem', minHeight: '44px', minWidth: '44px', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.4)' }}
                                 title="Delete this run record"
                               >
                                 <Trash2 size={12} />
@@ -4079,7 +4079,7 @@ export default function FusingDepartment() {
                                   window.scrollTo({ top: 120, behavior: 'smooth' });
                                 }}
                                 className="fusing-btn-primary"
-                                style={{ padding: '0.4rem 0.85rem', fontSize: '0.78rem', minHeight: '34px' }}
+                                style={{ padding: '0.45rem 0.85rem', fontSize: '0.78rem', minHeight: '44px' }}
                                 aria-label={`Start fusing for Job ${c.jobNo}`}
                               >
                                 <Zap size={14} /> Start Fusing
