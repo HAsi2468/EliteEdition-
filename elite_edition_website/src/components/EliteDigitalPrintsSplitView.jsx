@@ -251,7 +251,7 @@ export default function EliteDigitalPrintsSplitView({ initialJobCard = null }) {
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '1.25rem', minHeight: 'calc(100dvh - 120px)' }}>
+    <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '1.25rem', minHeight: 'calc(100dvh - 120px)' }}>
       
       {/* ─────────────────────────────────────────────────────────────────── */}
       {/* LEFT PANEL: ELITE DIGITAL PRINTS JOB BILLING & PROOFING ENGINE (60%) */}
@@ -379,7 +379,7 @@ export default function EliteDigitalPrintsSplitView({ initialJobCard = null }) {
             </div>
 
             {/* Stepper Steps */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0.4rem', marginTop: '0.2rem' }}>
+            <div className="glass-scroll-track" style={{ gap: '0.4rem', marginTop: '0.2rem' }}>
               {PRODUCTION_STAGES.map((st, idx) => {
                 const currentIdx = PRODUCTION_STAGES.indexOf(selectedCard.productionStage || 'Order Received');
                 const isPassed = idx <= currentIdx;
@@ -390,7 +390,8 @@ export default function EliteDigitalPrintsSplitView({ initialJobCard = null }) {
                     key={st}
                     onClick={() => handleStageChange(st)}
                     style={{
-                      padding: '0.5rem 0.2rem',
+                      minWidth: '105px',
+                      padding: '0.5rem 0.4rem',
                       borderRadius: 6,
                       border: '1px solid',
                       borderColor: isCurrent ? '#38bdf8' : isPassed ? 'rgba(52,211,153,0.4)' : 'var(--border-light)',

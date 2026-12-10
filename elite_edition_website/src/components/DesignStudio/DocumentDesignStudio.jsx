@@ -728,7 +728,7 @@ export default function DocumentDesignStudio({
       {/* ================================================================= */}
       {/* 3-PANEL STUDIO WORKSPACE                                          */}
       {/* ================================================================= */}
-      <div style={styles.workspaceGrid}>
+      <div className="responsive-form-grid" style={styles.workspaceGrid}>
         {/* LEFT PANEL: Elements & Tokens */}
         <div style={styles.leftPanel}>
           <TokenPalette
@@ -993,7 +993,7 @@ export default function DocumentDesignStudio({
                 <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
                   Statutory Copy Selection:
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem' }}>
                   {[
                     { id: 'ORIGINAL', title: 'Original Only', sub: 'Recipient copy (1 page/doc)', color: '#0284c7', bg: '#f0f9ff' },
                     { id: 'DUPLICATE', title: 'Duplicate Only', sub: 'Transporter copy (1 page/doc)', color: '#dc2626', bg: '#fef2f2' },

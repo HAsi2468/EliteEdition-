@@ -184,6 +184,9 @@ export function resolveModuleRouteTarget({
   if (scope.includes('stitching')) {
     return { tab: 'jobcards_stitching_challan', department: 'stitching', companyEntity: 'Elite Stitching', moduleKey: 'stitching_challan' };
   }
+  if (scope.includes('printing') || action === 'EDP_EXEC_SUMMARY_REPORT') {
+    return { tab: 'jobcards_printing_log', department: 'digital_print', companyEntity: 'Elite Digital Prints', moduleKey: 'printing_log' };
+  }
   if (scope.includes('fabric')) {
     return { tab: 'jobcards_fabric', department: 'digital_print', companyEntity: 'Elite Digital Prints', moduleKey: 'fabric' };
   }

@@ -767,12 +767,8 @@ export default function BalanceSheetPanel({ companyEntity = 'Elite Digital Print
 
             {showPnL && (
               <div
-                style={{
-                  padding: '0.9rem 1.15rem',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-                  gap: '0.7rem',
-                }}
+                className="glass-scroll-track"
+                style={{ padding: '0.9rem 1.15rem' }}
               >
                 <MiniStat
                   label="Sales Revenue (Taxable)"

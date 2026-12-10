@@ -864,7 +864,7 @@ export default function EliteBillingDepartment({
   const handleDirectSaveItemToCatalog = async (index) => {
     const it = (purchaseForm.items || [])[index] || (calculatedPurchase?.items || [])[index];
     if (!it || !it.itemName || !it.itemName.trim()) {
-      alert('Please enter an item name before saving to Item Master.');
+      triggerEliteAlert('Validation Warning', 'Please enter an item name before saving to Item Master.', 'warning');
       return;
     }
     const cleanName = it.itemName.trim();
@@ -1399,7 +1399,7 @@ export default function EliteBillingDepartment({
       } catch (err) {
         console.error('Error saving contra voucher:', err);
         const errMsg = err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to save contra voucher.';
-        alert(`⚠️ Save Failed: ${errMsg}`);
+        triggerEliteAlert('Save Failed', errMsg, 'error');
         setIsSavingPurchase(false);
         return;
       } finally {
@@ -1423,7 +1423,7 @@ export default function EliteBillingDepartment({
     }
 
     if (duplicatePurchaseMatch) {
-      alert(`⚠️ Duplicate Purchase Blocked: Purchase #${duplicatePurchaseMatch.purchaseNo} already exists for Vendor "${duplicatePurchaseMatch.vendorName || duplicatePurchaseMatch.vendor?.businessName || duplicatePurchaseMatch.vendor?.name}", Bill #${duplicatePurchaseMatch.billNo || 'N/A'} (Total: ₹${(Number(duplicatePurchaseMatch.grandTotal || duplicatePurchaseMatch.totalAmount || 0)).toFixed(2)} on ${duplicatePurchaseMatch.date ? new Date(duplicatePurchaseMatch.date).toLocaleDateString('en-GB') : 'N/A'}). Duplicate purchase bills are not permitted.`);
+      triggerEliteAlert('Duplicate Purchase Blocked', `Purchase #${duplicatePurchaseMatch.purchaseNo} already exists for Vendor "${duplicatePurchaseMatch.vendorName || duplicatePurchaseMatch.vendor?.businessName || duplicatePurchaseMatch.vendor?.name}", Bill #${duplicatePurchaseMatch.billNo || 'N/A'} (Total: ₹${(Number(duplicatePurchaseMatch.grandTotal || duplicatePurchaseMatch.totalAmount || 0)).toFixed(2)} on ${duplicatePurchaseMatch.date ? new Date(duplicatePurchaseMatch.date).toLocaleDateString('en-GB') : 'N/A'}). Duplicate purchase bills are not permitted.`, 'warning');
       return;
     }
     const vendorFinalName = purchaseForm.vendor?.businessName || purchaseForm.vendor?.name || purchaseForm.vendorName;
@@ -4833,7 +4833,7 @@ export default function EliteBillingDepartment({
       await loadData();
       triggerPushNotification('🗑️ Invoice Deleted', `Invoice "${invNo}" deleted successfully.`, 'info');
     } catch (err) {
-      alert(err.message || 'Failed to delete invoice');
+      triggerEliteAlert('Delete Failed', err.message || 'Failed to delete invoice', 'error');
     }
   };
 
@@ -4841,7 +4841,7 @@ export default function EliteBillingDepartment({
   const handleSavePayment = async () => {
     const numAmt = parseFloat(payAmount);
     if (!payAmount || isNaN(numAmt) || numAmt <= 0) {
-      alert('Please enter a valid payment amount greater than zero.');
+      triggerEliteAlert('Validation Error', 'Please enter a valid payment amount greater than zero.', 'warning');
       return;
     }
     // BUG-063: Prevent overpayment beyond outstanding balance due
@@ -4851,7 +4851,7 @@ export default function EliteBillingDepartment({
           : Math.max(0, parseFloat(((paymentModalInvoice.grandTotal || 0) - (paymentModalInvoice.paidAmount || 0)).toFixed(2))))
       : 0;
     if (numAmt > maxDue + 0.01) {
-      alert(`Payment amount (₹${numAmt.toFixed(2)}) cannot exceed outstanding balance due (₹${maxDue.toFixed(2)}). Overpayment is not permitted.`);
+      triggerEliteAlert('Overpayment Blocked', `Payment amount (₹${numAmt.toFixed(2)}) cannot exceed outstanding balance due (₹${maxDue.toFixed(2)}). Overpayment is not permitted.`, 'warning');
       return;
     }
     setSubmittingPay(true);
@@ -4862,14 +4862,14 @@ export default function EliteBillingDepartment({
         referenceNo: payRef,
         notes: payNotes
       });
-      alert('Payment recorded successfully!');
+      triggerPushNotification('Payment Recorded', 'Payment recorded successfully!', 'success');
       setPaymentModalInvoice(null);
       setPayAmount('');
       setPayRef('');
       setPayNotes('');
       await loadData();
     } catch (err) {
-      alert(err.message || 'Failed to record payment');
+      triggerEliteAlert('Payment Error', err.message || 'Failed to record payment', 'error');
     } finally {
       setSubmittingPay(false);
     }
@@ -9933,7 +9933,7 @@ export default function EliteBillingDepartment({
             {(viewPurchaseModal.entryType === 'contra' || viewPurchaseModal.purchaseType === 'contra') ? (
               <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem', color: '#ffffff' }}>
                 {/* Contra Overview */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', background: 'rgba(11, 17, 32, 0.65)', padding: '1.1rem', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.12)' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', background: 'rgba(11, 17, 32, 0.65)', padding: '1.1rem', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.12)' }}>
                   <div>
                     <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', marginBottom: 4 }}>DEBIT (Dr.) ACCOUNT</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: 900, color: '#ffffff' }}>{viewPurchaseModal.contraDetails?.debitParty || viewPurchaseModal.vendorName}</div>
@@ -9958,7 +9958,7 @@ export default function EliteBillingDepartment({
                 </div>
 
                 {/* Details Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', background: 'rgba(11, 17, 32, 0.65)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '8px', padding: '0.85rem' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', background: 'rgba(11, 17, 32, 0.65)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '8px', padding: '0.85rem' }}>
                   <div>
                     <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 700 }}>VOUCHER DATE:</span>
                     <div style={{ fontWeight: 800, fontSize: '0.85rem', color: '#ffffff' }}>{viewPurchaseModal.date ? (typeof viewPurchaseModal.date === 'string' && viewPurchaseModal.date.includes('T') ? viewPurchaseModal.date.split('T')[0] : (viewPurchaseModal.date instanceof Date ? viewPurchaseModal.date.toISOString().split('T')[0] : viewPurchaseModal.date)) : ''}</div>
@@ -9986,7 +9986,7 @@ export default function EliteBillingDepartment({
             ) : (
               <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem', color: '#ffffff' }}>
               {/* Metadata & Vendor Info */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', background: 'rgba(11, 17, 32, 0.65)', padding: '1.1rem', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.12)' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', background: 'rgba(11, 17, 32, 0.65)', padding: '1.1rem', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.12)' }}>
                 <div>
                   <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', marginBottom: 4 }}>SUPPLIED BY VENDOR</div>
                   <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#ffffff' }}>{viewPurchaseModal.vendor?.businessName || viewPurchaseModal.vendorName}</div>
@@ -10339,7 +10339,7 @@ export default function EliteBillingDepartment({
             ) : (
               <>
             {/* Billed To & Status Box */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem', background: 'rgba(11, 17, 32, 0.65)', padding: '1.1rem', borderRadius: 10, border: '1px solid rgba(255, 255, 255, 0.12)', fontSize: '0.85rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem', background: 'rgba(11, 17, 32, 0.65)', padding: '1.1rem', borderRadius: 10, border: '1px solid rgba(255, 255, 255, 0.12)', fontSize: '0.85rem' }}>
               <div>
                 <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', marginBottom: 4, letterSpacing: '0.04em' }}>BILLED TO CUSTOMER</div>
                 <div style={{ fontWeight: 900, fontSize: '1.05rem', color: '#ffffff' }}>{viewInvoiceModal.customer?.businessName || viewInvoiceModal.customer?.name || 'Walk-in Client'}</div>
@@ -10470,7 +10470,7 @@ export default function EliteBillingDepartment({
             </div>
 
             {/* Financial Totals Breakdown */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '1rem', marginBottom: '1.25rem', fontSize: '0.85rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '1rem', marginBottom: '1.25rem', fontSize: '0.85rem' }}>
               <div>
                 {viewInvoiceModal.notes && (
                   <div style={{ marginBottom: '0.6rem' }}>
@@ -10659,7 +10659,7 @@ export default function EliteBillingDepartment({
               <input type="text" value={custForm.businessName} onChange={e => setCustForm(f => ({ ...f, businessName: e.target.value }))} style={inputStyle} />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>Phone Number</label>
                 <input type="text" value={custForm.phone} onChange={e => setCustForm(f => ({ ...f, phone: e.target.value }))} style={inputStyle} />
@@ -10691,7 +10691,7 @@ export default function EliteBillingDepartment({
               <textarea rows={2} value={custForm.billingAddress} onChange={e => setCustForm(f => ({ ...f, billingAddress: e.target.value }))} style={inputStyle} />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>
                   PIN Code {pincodeLoadingCust && <RefreshCw size={11} className="spin" color="#6366f1" style={{ display: 'inline', marginLeft: 4 }} />}
@@ -10721,7 +10721,7 @@ export default function EliteBillingDepartment({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>State</label>
                 <input
@@ -10797,7 +10797,7 @@ export default function EliteBillingDepartment({
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>Phone Number</label>
                 <input
@@ -10834,7 +10834,7 @@ export default function EliteBillingDepartment({
               </select>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>Email Address</label>
                 <input
@@ -10872,7 +10872,7 @@ export default function EliteBillingDepartment({
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>
                   PIN Code {pincodeLoadingVendor && <RefreshCw size={11} className="spin" color="#6366f1" style={{ display: 'inline', marginLeft: 4 }} />}
@@ -10902,7 +10902,7 @@ export default function EliteBillingDepartment({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>State</label>
                 <input
@@ -11000,7 +11000,7 @@ export default function EliteBillingDepartment({
               </select>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>HSN / SAC Code * (4-8 digits)</label>
                 <input type="text" required value={itemForm.hsnCode} onChange={e => setItemForm(f => ({ ...f, hsnCode: e.target.value }))} style={inputStyle} placeholder="e.g. 998821 or 5407" />
@@ -11021,7 +11021,7 @@ export default function EliteBillingDepartment({
               </select>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
               <div>
                 <label style={labelStyle}>Unit</label>
                 <select value={itemForm.unit} onChange={e => setItemForm(f => ({ ...f, unit: e.target.value }))} style={inputStyle}>
@@ -11174,7 +11174,7 @@ export default function EliteBillingDepartment({
             </div>
 
             {/* Mode Selector Tabs */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', background: 'rgba(11, 17, 32, 0.85)', border: '1px solid rgba(255, 255, 255, 0.14)', padding: '0.35rem', borderRadius: '10px' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', background: 'rgba(11, 17, 32, 0.85)', border: '1px solid rgba(255, 255, 255, 0.14)', padding: '0.35rem', borderRadius: '10px' }}>
               <button
                 onClick={() => setLedgerMode('party')}
                 style={{
@@ -11266,7 +11266,7 @@ export default function EliteBillingDepartment({
               </div>
 
               {ledgerPreset === 'custom' && (
-                <div style={{
+                <div className="responsive-form-grid" style={{
                   display: 'grid',
                   gridTemplateColumns: '1fr 1fr',
                   gap: '0.85rem',
@@ -11325,7 +11325,7 @@ export default function EliteBillingDepartment({
             {/* Export Format Selector — 5 Formats (Excel, PDF, CSV, Tally XML, Quick Print) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#cbd5e1' }}>Select Export Format</label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))', gap: '0.5rem' }}>
                 {[
                   { id: 'excel', label: '📊 Excel (.xlsx)', icon: FileSpreadsheet },
                   { id: 'pdf', label: '📄 PDF Document', icon: FileText },
@@ -11371,7 +11371,7 @@ export default function EliteBillingDepartment({
               if (ledgerMode === 'party') {
                 const ledger = computePartyLedger(selectedPartyId, startD, endD);
                 return (
-                  <div style={{ background: 'rgba(11, 17, 32, 0.65)', borderRadius: '12px', padding: '1rem', border: '1.5px solid rgba(255, 255, 255, 0.14)', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem', textAlign: 'center' }}>
+                  <div style={{ background: 'rgba(11, 17, 32, 0.65)', borderRadius: '12px', padding: '1rem', border: '1.5px solid rgba(255, 255, 255, 0.14)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.65rem', textAlign: 'center' }}>
                     <div>
                       <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 800, textTransform: 'uppercase' }}>Opening Balance</div>
                       <div style={{ fontSize: '1rem', fontWeight: 900, color: '#ffffff', marginTop: 2 }}>{fmtINR(ledger.openingBalance)}</div>
@@ -11401,7 +11401,7 @@ export default function EliteBillingDepartment({
                   grandBal += pL.closingBalance;
                 });
                 return (
-                  <div style={{ background: 'rgba(11, 17, 32, 0.65)', borderRadius: '12px', padding: '1rem', border: '1.5px solid rgba(255, 255, 255, 0.14)', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem', textAlign: 'center' }}>
+                  <div style={{ background: 'rgba(11, 17, 32, 0.65)', borderRadius: '12px', padding: '1rem', border: '1.5px solid rgba(255, 255, 255, 0.14)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.65rem', textAlign: 'center' }}>
                     <div>
                       <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 800, textTransform: 'uppercase' }}>Parties Count</div>
                       <div style={{ fontSize: '1rem', fontWeight: 900, color: '#ffffff', marginTop: 2 }}>{customers.length} Accounts</div>

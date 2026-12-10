@@ -89,10 +89,10 @@
   --entity-code:       'EDP';
   --entity-name:       'Elite Digital Print';
 
-  /* Brand & Action Blues */
-  --primary:        #3b82f6;
-  --primary-hover:  #2563eb;
-  --primary-dark:   #1d4ed8;
+  /* Brand & Action Blues (WCAG AA >= 4.5:1 with #ffffff) */
+  --primary:        #2563eb;
+  --primary-hover:  #1d4ed8;
+  --primary-dark:   #1e40af;
   --primary-subtle: rgba(59, 130, 246, 0.16);
   --primary-light:  rgba(59, 130, 246, 0.22);
   --primary-glow:   rgba(56, 189, 248, 0.25);
@@ -1604,10 +1604,11 @@ tr:hover td {
 @media (max-width: 850px) {
   .mobile-company-pill {
     display: inline-flex !important;
-    max-width: 125px !important;
+    max-width: 110px !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
+    flex-shrink: 1 !important;
   }
   .mobile-menu-toggle {
     display: inline-flex !important;
@@ -1619,6 +1620,7 @@ tr:hover td {
     border-radius: 8px !important;
     align-items: center !important;
     justify-content: center !important;
+    flex-shrink: 0 !important;
   }
   .sidebar-wrap {
     display: none !important;
@@ -1629,6 +1631,9 @@ tr:hover td {
   .app-header {
     height: auto !important;
     min-height: calc(52px + env(safe-area-inset-top, 0px)) !important;
+    max-height: none !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
     padding-top: calc(env(safe-area-inset-top, 0px) + 6px) !important;
     padding-left: calc(10px + env(safe-area-inset-left, 0px)) !important;
     padding-right: calc(10px + env(safe-area-inset-right, 0px)) !important;
@@ -1639,8 +1644,9 @@ tr:hover td {
     box-sizing: border-box !important;
   }
   .main-layout-container {
-    height: calc(100% - 52px) !important;
-    height: calc(100dvh - 52px - env(safe-area-inset-top, 0px)) !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
     padding: 8px 10px !important;
     gap: 0 !important;
   }

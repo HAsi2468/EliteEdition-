@@ -582,7 +582,7 @@ export const LocationShareModal = ({ onSendLocation, onClose }) => {
 
           {geoErr && <div style={{ color: '#fbbf24', fontSize: '0.76rem' }}>{geoErr}</div>}
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
             <div>
               <div style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', marginBottom: '3px' }}>Latitude</div>
               <input value={lat} onChange={(e) => setLat(e.target.value)} placeholder="21.1702" style={inputStyle} />

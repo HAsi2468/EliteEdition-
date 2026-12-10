@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../services/api';
-import { Search, RefreshCw, Save, Check, Clipboard, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Download, Zap, X } from 'lucide-react';
+import { Search, RefreshCw, Save, Check, Clipboard, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Download, Zap, X, QrCode } from 'lucide-react';
 import JobCardTooltip from './JobCardTooltip';
 import DateRangePicker, { getDatePresetRange } from './DateRangePicker';
 import InfiniteScrollPagination from './InfiniteScrollPagination';
+import { useHardwareBarcodeSniffer } from '../hooks/useHardwareBarcodeSniffer';
+import { extractJobCardIdentifierFromScan } from '../utils/jobCardQrHelper';
+import { ERP_DEEPLINK_EVENT, peekErpDeepLink, clearErpDeepLink } from '../utils/erpDeepLink';
 
 const formatDateDDMMYYYY = (d) => {
   if (!d) return '—';
@@ -214,6 +217,40 @@ export default function JobCardTracking({ onPreview }) {
       window.removeEventListener('elite-data-refresh', handleDataRefresh);
     };
   }, [fetchCards]);
+
+  // Support QR Hardware Scanner & Deep-Link Search in Tracking Job Card
+  const applyQrTrackSearch = useCallback((rawScan) => {
+    const id = extractJobCardIdentifierFromScan(rawScan);
+    if (!id) return;
+    setDatePreset('all');
+    setDateStart('');
+    setDateEnd('');
+    setPrintStatusFilter('All');
+    setFusingStatusFilter('All');
+    setDeliveryStatusFilter('All');
+    setSearch(id);
+    setPage(1);
+  }, []);
+
+  useHardwareBarcodeSniffer((code) => {
+    applyQrTrackSearch(code);
+  }, true);
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || (dl.moduleKey && dl.moduleKey !== 'jobcards' && dl.tab !== 'jobcards_list')) return;
+      const targetVal = dl.jobNo || dl.recordRef || dl.doc?.jobNo;
+      if (targetVal) {
+        applyQrTrackSearch(targetVal);
+      }
+      clearErpDeepLink(dl.docId || dl.recordRef || dl.jobNo);
+    };
+    const pending = peekErpDeepLink('jobcards');
+    if (pending) applyDeepLink(pending);
+    const onDl = (e) => applyDeepLink(e?.detail || peekErpDeepLink('jobcards'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDl);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDl);
+  }, [applyQrTrackSearch]);
 
   // Helpers to resolve delivery meters and invoice date for a card
   const getCardDeliveryMtr = (c) => {
@@ -786,9 +823,32 @@ export default function JobCardTracking({ onPreview }) {
               aria-label="Search Job No, Party, or Bill No"
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Search Job No, Party, Bill No..."
+              placeholder="Scan QR or Search Job No, Party, Bill No..."
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('elite-open-smart-qr-scanner', { detail: { preferredModule: 'jobcards' } }))}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '0 0.75rem',
+              minHeight: '38px',
+              borderRadius: '8px',
+              border: '1px solid rgba(56, 189, 248, 0.45)',
+              background: 'rgba(14, 165, 233, 0.14)',
+              color: '#38bdf8',
+              fontSize: '0.8rem',
+              fontWeight: 800,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap'
+            }}
+            title="Scan Job Card QR Code"
+          >
+            <QrCode size={15} /> Scan QR
+          </button>
           
           <DateRangePicker
             preset={datePreset}

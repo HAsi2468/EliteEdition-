@@ -659,7 +659,7 @@ export default function CorporateDeliveryChallanPanel({
         <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
             <thead>
-              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <tr style={{ background: 'var(--bg-th, #f8fafc)', borderBottom: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-secondary, #475569)', fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 <th style={{ padding: '12px 16px', fontWeight: 800 }}>Challan No</th>
                 <th style={{ padding: '12px 16px', fontWeight: 800 }}>Status</th>
                 <th style={{ padding: '12px 16px', fontWeight: 800 }}>Date</th>

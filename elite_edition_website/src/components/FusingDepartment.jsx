@@ -5,7 +5,7 @@ import {
   AlertCircle, Cpu, Calendar, Clock, User, Layers, ArrowUpRight, Check,
   X, Download, Eye, Layers3, Activity, Tag, FileText, FileSpreadsheet,
   AlertTriangle, Gauge, Thermometer, Zap, Scale, Settings, XCircle, ChevronDown,
-  ChevronUp, PlayCircle, Filter, ArrowRight, Sparkles, ListFilter
+  ChevronUp, PlayCircle, Filter, ArrowRight, Sparkles, ListFilter, QrCode, Printer
 } from 'lucide-react';
 import { triggerPushNotification, triggerGlobalDataRefresh } from './NotificationToast';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY, toLocalYMD } from '../utils/dateUtils';
@@ -20,6 +20,9 @@ import QuickActionMenu from './common/QuickActionMenu';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
 import { Table, LayoutGrid } from 'lucide-react';
 import '../styles/fusingEnterprise.css';
+import { useHardwareBarcodeSniffer } from '../hooks/useHardwareBarcodeSniffer';
+import { extractJobCardIdentifierFromScan, findJobCardByScan, resolveJobCardStageInfo } from '../utils/jobCardQrHelper';
+import { ERP_DEEPLINK_EVENT, peekErpDeepLink, clearErpDeepLink, dispatchErpDeepLink } from '../utils/erpDeepLink';
 
 function getAutoShift() {
   const hours = new Date().getHours();
@@ -208,6 +211,24 @@ export default function FusingDepartment() {
   const [showJobDropdown, setShowJobDropdown] = useState(false);
   const [showAllCardsFilter, setShowAllCardsFilter] = useState(false);
   const jobDropdownRef = React.useRef(null);
+  const fusingJobInputRef = React.useRef(null);
+  const freshMtrInputRef = React.useRef(null);
+
+  const FUSING_PREFS_KEY = 'elite_fusing_station_prefs';
+  const loadFusingStationPrefs = () => {
+    try {
+      const raw = localStorage.getItem(FUSING_PREFS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  };
+  const saveFusingStationPrefs = (patch) => {
+    try {
+      const cur = loadFusingStationPrefs();
+      localStorage.setItem(FUSING_PREFS_KEY, JSON.stringify({ ...cur, ...patch }));
+    } catch { /* ignore */ }
+  };
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -292,6 +313,7 @@ export default function FusingDepartment() {
   };
 
   // ── TOP FORM STATE (New Fusing Entry / Edit Run) ─────────────────────────
+  const initialFusingPrefs = loadFusingStationPrefs();
   const [topForm, setTopForm] = useState({
     logId: null,
     date: toLocalYMD(),
@@ -300,7 +322,7 @@ export default function FusingDepartment() {
     offTime: '19:00',
     jobCardId: '',
     jobNo: '',
-    fusingMachine: DEFAULT_FUSING_MACHINES[0],
+    fusingMachine: initialFusingPrefs.fusingMachine || DEFAULT_FUSING_MACHINES[0],
     fusingTemp: '210°C',
     fusingSpeed: '80',
     panna: '58"',
@@ -315,7 +337,7 @@ export default function FusingDepartment() {
     printFaultMtr: '0',
     genuineFaultMtr: '0',
     fusingMtr: '',
-    fusingOperator: accountFullName,
+    fusingOperator: initialFusingPrefs.fusingOperator || accountFullName,
     notes: ''
   });
   const [showAiModal, setShowAiModal] = useState(false);
@@ -590,6 +612,57 @@ export default function FusingDepartment() {
     };
   }, []);
 
+  // Express QR Scan & Deep-Link Resolver for Fusing Department
+  const handleFusingQrResolve = async (rawScan) => {
+    const id = extractJobCardIdentifierFromScan(rawScan);
+    if (!id) return;
+    let matched = findJobCardByScan(cards, rawScan);
+    if (!matched) {
+      try {
+        const res = await api.getJobCards({ search: id, limit: 20, department: 'digital_print', skipStats: 'true' });
+        const remote = res?.data || (Array.isArray(res) ? res : []);
+        matched = findJobCardByScan(remote, rawScan);
+        if (matched) {
+          setCards(prev => (prev.some(c => c._id === matched._id) ? prev : [matched, ...prev]));
+        }
+      } catch { /* ignore */ }
+    }
+    if (matched) {
+      setActiveFusingTab('entry');
+      setIsFormExpanded(true);
+      setShowJobDropdown(false);
+      handleTopJobCardSelect(matched);
+      setTimeout(() => freshMtrInputRef.current?.focus(), 140);
+    } else {
+      setJobSearchText(id);
+      setShowJobDropdown(true);
+      triggerPushNotification('QR Scanned', `Searching Job Card "${id}" in Fusing`, 'info');
+    }
+  };
+
+  useHardwareBarcodeSniffer((code) => {
+    handleFusingQrResolve(code);
+  }, activeFusingTab === 'entry');
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || (dl.moduleKey && dl.moduleKey !== 'fusing_log' && dl.tab !== 'fusing')) return;
+      const targetVal = dl.doc || dl.jobNo || dl.recordRef || dl.docId;
+      if (targetVal) {
+        if (dl.doc && dl.doc._id) {
+          setCards(prev => (prev.some(c => c._id === dl.doc._id) ? prev : [dl.doc, ...prev]));
+        }
+        handleFusingQrResolve(dl.doc?.jobNo || dl.jobNo || dl.recordRef || dl.docId);
+      }
+      clearErpDeepLink(dl.docId || dl.recordRef || dl.jobNo);
+    };
+    const pending = peekErpDeepLink('fusing_log');
+    if (pending) applyDeepLink(pending);
+    const onDl = (e) => applyDeepLink(e?.detail || peekErpDeepLink('fusing_log'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDl);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDl);
+  }, [cards.length]);
+
   const fetchData = async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     setError('');
@@ -803,7 +876,7 @@ export default function FusingDepartment() {
     }
     const card = typeof cardOrId === 'object' && cardOrId !== null
       ? (cardOrId.target ? cards.find(c => String(c._id) === String(cardOrId.target.value) || String(c.id) === String(cardOrId.target.value)) : cardOrId)
-      : cards.find(c => String(c._id) === String(cardOrId) || String(c.id) === String(cardOrId) || String(c.jobNo) === String(cardOrId));
+      : findJobCardByScan(cards, cardOrId);
 
     if (card) {
       const pStatus = String(card.printStatus || '').toLowerCase();
@@ -1064,8 +1137,12 @@ export default function FusingDepartment() {
       }
 
       triggerGlobalDataRefresh('fusing');
-      
-      // Reset form
+      saveFusingStationPrefs({
+        fusingMachine: topForm.fusingMachine,
+        fusingOperator: topForm.fusingOperator
+      });
+
+      // Reset form while preserving sticky machine & operator for ultra-fast next QR scan
       setTopForm({
         logId: null,
         date: toLocalYMD(),
@@ -1074,7 +1151,7 @@ export default function FusingDepartment() {
         offTime: '19:00',
         jobCardId: '',
         jobNo: '',
-        fusingMachine: DEFAULT_FUSING_MACHINES[0],
+        fusingMachine: topForm.fusingMachine || DEFAULT_FUSING_MACHINES[0],
         fusingTemp: '210°C',
         fusingSpeed: '80',
         panna: '58"',
@@ -1089,10 +1166,11 @@ export default function FusingDepartment() {
         printFaultMtr: '0',
         genuineFaultMtr: '0',
         fusingMtr: '',
-        fusingOperator: accountFullName,
+        fusingOperator: topForm.fusingOperator || accountFullName,
         notes: ''
       });
       setJobSearchText('');
+      setTimeout(() => fusingJobInputRef.current?.focus(), 100);
 
       fetchData();
     } catch (err) {
@@ -2151,36 +2229,58 @@ export default function FusingDepartment() {
                     <label className="fusing-field-label" style={{ color: '#38bdf8', margin: 0 }}>
                       JOB TYPE / JOBCARD NO. *
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowAllCardsFilter(prev => !prev)}
-                      style={{
-                        background: showAllCardsFilter ? 'rgba(56, 189, 248, 0.16)' : 'rgba(16, 185, 129, 0.16)',
-                        color: showAllCardsFilter ? '#38bdf8' : '#34d399',
-                        border: `1px solid ${showAllCardsFilter ? 'rgba(56, 189, 248, 0.35)' : 'rgba(16, 185, 129, 0.35)'}`,
-                        padding: '2px 8px',
-                        borderRadius: '6px',
-                        fontSize: '0.7rem',
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                      title="Toggle between only Ready for Fusing jobs vs All Job Cards"
-                    >
-                      <span>{showAllCardsFilter ? '🔍 Showing All Cards' : `⚡ Ready Queue (${eligibleFusingCards.length})`}</span>
-                      <span style={{ textDecoration: 'underline', opacity: 0.85 }}>({showAllCardsFilter ? 'Show Ready' : 'Show All'})</span>
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => window.dispatchEvent(new CustomEvent('elite-open-smart-qr-scanner', { detail: { preferredModule: 'fusing_log' } }))}
+                        style={{
+                          background: 'rgba(56, 189, 248, 0.16)',
+                          color: '#38bdf8',
+                          border: '1px solid rgba(56, 189, 248, 0.42)',
+                          padding: '2px 8px',
+                          borderRadius: '6px',
+                          fontSize: '0.7rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                        title="Scan Job Card QR via Camera or Scanner"
+                      >
+                        <QrCode size={11} /> Scan QR
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowAllCardsFilter(prev => !prev)}
+                        style={{
+                          background: showAllCardsFilter ? 'rgba(56, 189, 248, 0.16)' : 'rgba(16, 185, 129, 0.16)',
+                          color: showAllCardsFilter ? '#38bdf8' : '#34d399',
+                          border: `1px solid ${showAllCardsFilter ? 'rgba(56, 189, 248, 0.35)' : 'rgba(16, 185, 129, 0.35)'}`,
+                          padding: '2px 8px',
+                          borderRadius: '6px',
+                          fontSize: '0.7rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                        title="Toggle between only Ready for Fusing jobs vs All Job Cards"
+                      >
+                        <span>{showAllCardsFilter ? '🔍 All Cards' : `⚡ Ready (${eligibleFusingCards.length})`}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Search Input Box with Clear & Dropdown Caret */}
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                     <Search size={16} color="#38bdf8" style={{ position: 'absolute', left: '10px', pointerEvents: 'none' }} />
                     <input
+                      ref={fusingJobInputRef}
                       type="text"
                       required
-                      placeholder="Search Job No, Party, Design..."
+                      placeholder="Scan QR or Search Job No, Party, Design..."
                       value={jobSearchText}
                       onFocus={() => setShowJobDropdown(true)}
                       onChange={e => {
@@ -2188,6 +2288,12 @@ export default function FusingDepartment() {
                         setShowJobDropdown(true);
                         if (!e.target.value) {
                           handleTopJobCardSelect('');
+                        }
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && jobSearchText && !jobSearchText.includes('—')) {
+                          e.preventDefault();
+                          handleFusingQrResolve(jobSearchText);
                         }
                       }}
                       className="fusing-field-input"
@@ -2432,7 +2538,9 @@ export default function FusingDepartment() {
                     </div>
                   </div>
                   <input
+                    ref={freshMtrInputRef}
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.25"
                     required
@@ -2449,11 +2557,100 @@ export default function FusingDepartment() {
                       fontSize: '0.95rem'
                     }}
                   />
+                  {/* 1-Click Express Quarter-Meter Pills */}
+                  {parseFloat(topForm.printedMtr) > 0 && (
+                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '5px' }}>
+                      {[
+                        { label: 'Full Printed', val: parseFloat(topForm.printedMtr) },
+                        { label: '-1m', val: Math.max(0, (parseFloat(topForm.printedMtr) || 0) - 1) },
+                        { label: '-2m', val: Math.max(0, (parseFloat(topForm.printedMtr) || 0) - 2) },
+                        { label: '95%', val: Math.max(0, (parseFloat(topForm.printedMtr) || 0) * 0.95) }
+                      ].map(p => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => handleFreshMtrChange(finalizeQuarterBlur(p.val))}
+                          style={{
+                            padding: '2px 7px',
+                            borderRadius: '5px',
+                            border: '1px solid rgba(52, 211, 153, 0.4)',
+                            background: 'rgba(16, 185, 129, 0.14)',
+                            color: '#6ee7b7',
+                            fontSize: '0.66rem',
+                            fontWeight: 800,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {p.label} ({finalizeQuarterBlur(p.val)}m)
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div style={{ fontSize: '0.64rem', color: '#34d399', marginTop: '3px', fontWeight: 700 }}>
                     Accepted decimals: .00, .25, .50, .75 only
                   </div>
                 </div>
               </div>
+
+              {/* Wrong-Stage / Already Fused Express Redirect Banner */}
+              {(() => {
+                if (!topForm.jobCardId || topForm.logId) return null;
+                const activeCard = cards.find(c => String(c._id || c.id) === String(topForm.jobCardId));
+                if (!activeCard) return null;
+                const stage = resolveJobCardStageInfo(activeCard);
+                if (!stage.isFusingDone) return null;
+                return (
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    flexWrap: 'wrap',
+                    padding: '0.55rem 0.9rem',
+                    borderRadius: '8px',
+                    background: 'rgba(16, 185, 129, 0.12)',
+                    border: '1px solid rgba(16, 185, 129, 0.4)',
+                    color: '#34d399'
+                  }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                      ✓ Job #{activeCard.jobNo} already has <strong>Fusing Done</strong> ({parseFloat(String(activeCard.freshMtr || activeCard.fusingMtr || 0).replace(/[^\d.]/g, '')) || 0}m). Ready for Dispatch Challan!
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dispatchErpDeepLink({
+                          tab: 'jobcards_fabric',
+                          department: 'digital_print',
+                          companyEntity: 'Elite Digital Prints',
+                          moduleKey: 'fabric',
+                          docType: 'challan',
+                          action: 'open_challan',
+                          jobNo: activeCard.jobNo,
+                          recordRef: activeCard.jobNo,
+                          docId: activeCard._id,
+                          doc: activeCard
+                        });
+                        window.location.hash = `#fabric?qrJob=${encodeURIComponent(activeCard.jobNo)}&qrAction=challan`;
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '4px 11px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        background: 'linear-gradient(135deg, #059669, #10b981)',
+                        color: '#ffffff',
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Open Dispatch Challan <ArrowRight size={13} />
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* TIER 1.5: DEDICATED WASTAGE BREAKDOWN MATRIX (ALL 4 FAULT TYPES) */}
               <div className="fusing-wastage-matrix">
@@ -2543,6 +2740,7 @@ export default function FusingDepartment() {
                     </div>
                     <input
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="0.25"
                       placeholder="0.00"
@@ -2591,6 +2789,7 @@ export default function FusingDepartment() {
                     </div>
                     <input
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="0.25"
                       placeholder="0.00"
@@ -2639,6 +2838,7 @@ export default function FusingDepartment() {
                     </div>
                     <input
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="0.25"
                       placeholder="0.00"
@@ -2687,6 +2887,7 @@ export default function FusingDepartment() {
                     </div>
                     <input
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="0.25"
                       placeholder="0.00"
@@ -4041,7 +4242,7 @@ export default function FusingDepartment() {
               })()}
               
               {/* Fresh Output MTR & Total Fabric Used formula box */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 
                 {/* 1. Fresh Output (Net Usable MTR) */}
                 <div>
@@ -4093,7 +4294,7 @@ export default function FusingDepartment() {
                   <span style={{ background: 'rgba(239, 68, 68, 0.25)', color: '#ffffff', border: '1px solid rgba(248, 113, 113, 0.45)', padding: '2px 10px', borderRadius: '6px' }}>Total Wastage: <b>{calculatedWastageMtr} Mtr</b></span>
                 </div>
                 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.85rem' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.85rem' }}>
                   <div>
                     <label style={{ fontSize: '0.72rem', fontWeight: 800, color: '#fca5a5', marginBottom: '0.2rem', display: 'block' }}>1. Fabric Fault (Mtr)</label>
                     <input
@@ -4150,7 +4351,7 @@ export default function FusingDepartment() {
               </div>
 
               {/* Butter Paper Specs */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#c084fc', marginBottom: '0.25rem', textTransform: 'uppercase' }}>
                     Butter Paper Used?
@@ -4185,7 +4386,7 @@ export default function FusingDepartment() {
               </div>
 
               {/* Machine Specs: Panna, Temp, Speed, Status */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.75rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#cbd5e1', marginBottom: '0.25rem', textTransform: 'uppercase' }}>Panna</label>
                   <select
@@ -4241,7 +4442,7 @@ export default function FusingDepartment() {
               </div>
 
               {/* Operator Name & Remarks */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#cbd5e1', marginBottom: '0.25rem', textTransform: 'uppercase' }}>Operator Name</label>
                   <input
@@ -4667,7 +4868,7 @@ export default function FusingDepartment() {
               </button>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#cbd5e1', marginBottom: '0.3rem' }}>INWARD DATE *</label>
                 <input
@@ -4691,7 +4892,7 @@ export default function FusingDepartment() {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#cbd5e1', marginBottom: '0.3rem' }}>NO. OF ROLLS *</label>
                 <input

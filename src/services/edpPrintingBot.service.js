@@ -423,7 +423,7 @@ async function postExecutiveSummaryReportToGroup({
     attachment,
     activityMeta: {
       action: 'EDP_EXEC_SUMMARY_REPORT',
-      module: 'Fabric',
+      module: 'Printing',
       department: 'Elite Digital Prints',
       recordRef: reportKey || `${resolvedPeriodLabel} (${shiftLabel})`,
       recordData: {

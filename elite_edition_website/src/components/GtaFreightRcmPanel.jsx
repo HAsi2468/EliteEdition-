@@ -574,7 +574,7 @@ export default function GtaFreightRcmPanel({
       </div>
 
       {/* ── 4 KPI METRIC CARDS ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.85rem' }}>
+      <div className="glass-scroll-track">
         {/* 1. Total Freight */}
         <div className="glass-panel" style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: '#ffffff', border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1071,7 +1071,7 @@ export default function GtaFreightRcmPanel({
             {/* Modal Form */}
             <form onSubmit={handleSaveBill} style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem', maxHeight: '75vh', overflowY: 'auto' }}>
               {/* Row 1: LR No & Bill Date */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: '#334155' }}>
                     LR / Bilty Number <span style={{ color: '#dc2626' }}>*</span>
@@ -1137,7 +1137,7 @@ export default function GtaFreightRcmPanel({
               </div>
 
               {/* Row 3: Origin & Destination States */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: '#334155' }}>Origin State</label>
                   <select
@@ -1169,7 +1169,7 @@ export default function GtaFreightRcmPanel({
               </div>
 
               {/* Row 4: Freight Amount & RCM Rate */}
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: '#334155' }}>
                     Freight Amount (₹) <span style={{ color: '#dc2626' }}>*</span>
@@ -1215,7 +1215,7 @@ export default function GtaFreightRcmPanel({
               </div>
 
               {/* Row 5: Settlement & Vehicle */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: '#334155' }}>Settlement Status</label>
                   <select
@@ -1345,7 +1345,7 @@ export default function GtaFreightRcmPanel({
               </div>
 
               {/* Meta Grid */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.75rem' }}>
                 <div>
                   <div><strong>Self-Invoice No:</strong> {viewingSelfInvoice.selfInvoiceNumber}</div>
                   <div><strong>Date of Issue:</strong> {formatDateDDMMYYYY(viewingSelfInvoice.selfInvoiceDate || viewingSelfInvoice.billDate)}</div>

@@ -1927,7 +1927,7 @@ export default function ScanAndPackScreen({ currentUser }) {
           : '(All Scans)';
 
         return (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem' }}>
+          <div className="glass-scroll-track">
             
             {/* Metric 1: Dispatched Today */}
             <div className="glass-panel" style={{ padding: '1rem', borderLeft: '4px solid #0ea5e9', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
@@ -4313,7 +4313,7 @@ export default function ScanAndPackScreen({ currentUser }) {
                 <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#475569', display: 'block', marginBottom: '6px' }}>
                   Select Batch Operation Action
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
                   <button
                     type="button"
                     onClick={() => setBulkActionType('DELIVERY')}
@@ -4917,7 +4917,7 @@ export default function ScanAndPackScreen({ currentUser }) {
               </div>
 
               {/* Status and Claim ID */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', display: 'block', marginBottom: '2px' }}>
                     Claim Status

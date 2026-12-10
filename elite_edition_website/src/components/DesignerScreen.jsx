@@ -6054,7 +6054,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
 
             {/* Modal Form */}
             <form onSubmit={handleSubmitTask} style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
                   <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', marginBottom: '0.35rem', display: 'block' }}>
                     Design Date
@@ -6145,7 +6145,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
               </div>
 
               {/* Category & Colors */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
                   <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', marginBottom: '0.35rem', display: 'block' }}>
                     Category
@@ -6588,7 +6588,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
               </div>
 
               {/* Grid 2-col parameters */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ fontSize: '0.73rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', marginBottom: '0.3rem', display: 'block' }}>
                     Category
@@ -6638,7 +6638,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ fontSize: '0.73rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', marginBottom: '0.3rem', display: 'block' }}>
                     Colour Match

@@ -47,7 +47,7 @@ export default function ClientLogin({ onLoginSuccess, onSwitchToStaff }) {
   };
 
   return (
-    <div style={styles.container}>
+    <main style={styles.container}>
       <div style={styles.card}>
         <div style={styles.header}>
           <div style={styles.logoCapsule} className="glass-logo-badge">
@@ -63,13 +63,17 @@ export default function ClientLogin({ onLoginSuccess, onSwitchToStaff }) {
           <h1 style={styles.title}>Client Portal</h1>
         </div>
 
-        {error && <div style={styles.error}>{error}</div>}
+        {error && <div role="alert" aria-live="assertive" style={styles.error}>{error}</div>}
 
         <form onSubmit={handleSubmit} style={styles.form}>
           <div style={styles.inputGroup}>
-            <label style={styles.label}>Mobile Number</label>
+            <label htmlFor="client-login-mobile" style={styles.label}>Mobile Number</label>
             <input
+              id="client-login-mobile"
+              name="mobile"
               type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
               value={mobile}
               onChange={(e) => setMobile(e.target.value)}
               placeholder="Enter 10-digit mobile"
@@ -79,24 +83,29 @@ export default function ClientLogin({ onLoginSuccess, onSwitchToStaff }) {
           </div>
 
           <div style={styles.inputGroup}>
-            <div style={styles.labelRow}>
-              <label style={styles.label}>Password</label>
+            <label htmlFor="client-login-password" style={styles.label}>Password</label>
+            <div style={styles.passwordWrap}>
+              <input
+                id="client-login-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                style={{ ...styles.input, paddingRight: '72px' }}
+                required
+              />
               <button
                 type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
                 onClick={() => setShowPassword(!showPassword)}
                 style={styles.toggleBtn}
               >
                 {showPassword ? 'Hide' : 'Show'}
               </button>
             </div>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              style={styles.input}
-              required
-            />
           </div>
 
           <button
@@ -128,7 +137,7 @@ export default function ClientLogin({ onLoginSuccess, onSwitchToStaff }) {
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -207,15 +216,28 @@ const styles = {
     textTransform: 'uppercase',
     letterSpacing: '0.04em',
   },
+  passwordWrap: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+  },
   toggleBtn: {
+    position: 'absolute',
+    right: '4px',
+    top: '50%',
+    transform: 'translateY(-50%)',
     background: 'none',
     border: 'none',
     color: '#38bdf8',
     fontSize: '0.75rem',
     fontWeight: '700',
     cursor: 'pointer',
-    padding: '0 4px',
-    minHeight: 'auto',
+    padding: '0 10px',
+    minHeight: '44px',
+    minWidth: '44px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     width: '100%',

@@ -771,9 +771,9 @@ export default function DesignerModule({ currentUser, isAdmin = false, onNavigat
         </div>
       </div>
 
-      {/* ─── QUICK METRICS STATS BAR (WHITE & BLUE) ─────────────────────────── */}
+      {/* ─── QUICK METRICS STATS BAR ─────────────────────────── */}
       {stats && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem' }}>
+        <div className="glass-scroll-track">
           {[
             { label: 'Total Designs', val: stats.total || 0, color: '#2563eb', icon: Layers },
             { label: 'New / Assigned', val: (stats.new || 0) + (stats.assigned || 0), color: '#3b82f6', icon: Clock },
@@ -782,33 +782,34 @@ export default function DesignerModule({ currentUser, isAdmin = false, onNavigat
             { label: 'Sample Proof Ready', val: stats.sampleReady || 0, color: '#7c3aed', icon: Sparkles },
             { label: 'Approved Ready', val: stats.approved || 0, color: '#10b981', icon: CheckCircle },
             { label: 'Urgent / High', val: (stats.urgent || 0) + (stats.high || 0), color: '#ef4444', icon: AlertTriangle },
-          ].map((item, idx) => {
+          ].map((item) => {
             const Icon = item.icon;
             return (
               <div
-                key={idx}
+                key={item.label}
                 style={{
-                  background: '#ffffff',
-                  border: '1px solid #e2e8f0',
+                  background: 'var(--bg-card, #ffffff)',
+                  border: '1px solid var(--border-color, #e2e8f0)',
                   boxShadow: '0 2px 8px rgba(37, 99, 235, 0.05)',
                   padding: '0.85rem 1rem',
                   borderRadius: '10px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  borderLeft: `3px solid ${item.color}`
+                  borderLeft: `3px solid ${item.color}`,
+                  minWidth: '170px'
                 }}
               >
                 <div>
-                  <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted, #64748b)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                     {item.label}
                   </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary, #0f172a)', marginTop: '2px' }}>
                     {item.val}
                   </div>
                 </div>
                 <div style={{ width: 32, height: 32, borderRadius: 8, background: `${item.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: item.color }}>
-                  <Icon size={16} />
+                  <Icon size={16} aria-hidden="true" />
                 </div>
               </div>
             );
@@ -1446,7 +1447,7 @@ export default function DesignerModule({ currentUser, isAdmin = false, onNavigat
             <form onSubmit={handleSubmitTask} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               
               {/* Row 1: Date & Priority */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', display: 'block', marginBottom: '0.3rem' }}>
                     Entry Date <span style={{ color: '#ef4444' }}>*</span>

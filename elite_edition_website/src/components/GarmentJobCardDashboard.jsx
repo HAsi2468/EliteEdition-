@@ -968,7 +968,7 @@ export default function GarmentJobCardDashboard() {
                 );
               })()}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={modalLabelStyle}>Passed / Completed Pcs *</label>
                   <input
@@ -993,7 +993,7 @@ export default function GarmentJobCardDashboard() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={modalLabelStyle}>Operator / Tailor Name</label>
                   <input

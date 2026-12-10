@@ -565,7 +565,7 @@ export default function QADepartment({ department = 'digital_print' }) {
 
             {/* Row 2: Lot/Roll No, Total Meters & 4 White Fabric Defect Categories */}
             <div style={{ background: 'rgba(15, 23, 42, 0.65)', padding: '1rem', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.12)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: 'rgba(255,255,255,0.78)', marginBottom: '0.3rem', textTransform: 'uppercase' }}>Lot / Roll No.</label>
                   <input

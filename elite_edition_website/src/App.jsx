@@ -93,6 +93,7 @@ import LiquidGlassInteractionEngine from './components/common/LiquidGlassInterac
 import MobileGestureEngine from './components/common/MobileGestureEngine';
 import ToggleSwitch from './components/common/ToggleSwitch';
 import SpotlightCommandPalette from './components/common/SpotlightCommandPalette';
+const SmartJobQrScannerModal = lazyWithRetry(() => import('./components/SmartJobQrScannerModal'));
 import { webPushClient } from './services/webPushClient';
 import { matchSkuOrBrandCode } from './utils/skuHelper';
 import { COMPANIES, getCompanyById } from './config/companiesConfig';
@@ -149,7 +150,8 @@ import {
   HelpCircle,
   Sun,
   Moon,
-  Crown
+  Crown,
+  QrCode
 } from 'lucide-react';
 
 import NotificationToastContainer, { triggerPushNotification, triggerGlobalDataRefresh, requestNotificationPermission, NotificationHistoryDrawer, getNotificationHistory } from './components/NotificationToast';
@@ -613,6 +615,59 @@ export default function App() {
     if ((search.get('view') === 'jobcard' || hash.includes('jobcard_view')) && jcId) {
       window.location.replace(`/verify/jobcard/${encodeURIComponent(jcId)}`);
     }
+  }, []);
+
+  const [showSmartQrModal, setShowSmartQrModal] = useState(false);
+  const [smartQrInitialCode, setSmartQrInitialCode] = useState('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const applyQrParamsFromLocation = () => {
+      const hashStr = window.location.hash || '';
+      const qIdx = hashStr.indexOf('?');
+      const hashQuery = qIdx >= 0 ? hashStr.slice(qIdx + 1) : '';
+      const params = new URLSearchParams(hashQuery || window.location.search || '');
+      const qrScan = params.get('qrScan');
+      const qrJob = params.get('qrJob');
+      const qrAction = params.get('qrAction');
+      if (qrScan) {
+        setSmartQrInitialCode(String(qrScan).trim());
+        setShowSmartQrModal(true);
+      } else if (qrJob) {
+        const cleanTab = hashStr.replace(/^#/, '').split('?')[0].toLowerCase();
+        const modKey = cleanTab.includes('fusing')
+          ? 'fusing_log'
+          : cleanTab.includes('fabric')
+            ? 'fabric'
+            : (cleanTab.includes('tracking') || cleanTab.includes('jobcard'))
+              ? 'jobcards'
+              : 'printing_log';
+        dispatchErpDeepLink({
+          tab: activeTabRef.current,
+          department: 'digital_print',
+          companyEntity: 'Elite Digital Prints',
+          moduleKey: modKey,
+          action: qrAction || (modKey === 'fabric' ? 'open_challan' : 'qr_stage_route'),
+          recordRef: String(qrJob).trim(),
+          jobNo: String(qrJob).trim(),
+          docNumber: String(qrJob).trim(),
+          autoFocus: true,
+        });
+      }
+    };
+    const timer = setTimeout(applyQrParamsFromLocation, 250);
+    const onOpenQrEvent = (e) => {
+      const initCode = e?.detail?.initialCode || '';
+      setSmartQrInitialCode(initCode);
+      setShowSmartQrModal(true);
+    };
+    window.addEventListener('hashchange', applyQrParamsFromLocation);
+    window.addEventListener('elite-open-smart-qr-scanner', onOpenQrEvent);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('hashchange', applyQrParamsFromLocation);
+      window.removeEventListener('elite-open-smart-qr-scanner', onOpenQrEvent);
+    };
   }, []);
 
   const [activeTab, setActiveTab] = useState(initialNav.tab);
@@ -1177,7 +1232,26 @@ export default function App() {
   const prevTabForHistoryRef = useRef(activeTab);
   const lastMobileExitSwipeRef = useRef(0);
   const isPoppingHistoryTabRef = useRef(false);
+  const lastKnownHashRef = useRef(typeof window !== 'undefined' ? window.location.hash : '');
   const [showExitSwipeHint, setShowExitSwipeHint] = useState(false);
+
+  const syncHashWithoutPopstate = (targetHash) => {
+    if (typeof window === 'undefined' || !targetHash) return;
+    lastKnownHashRef.current = targetHash;
+    const currentState = window.history.state;
+    const isMobileOrPwaNow =
+      window.innerWidth <= 1024 ||
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      window.navigator?.standalone === true;
+    const nextState = currentState && typeof currentState === 'object'
+      ? currentState
+      : (isMobileOrPwaNow ? { eliteAppGuard: true } : null);
+    try {
+      window.history.replaceState(nextState, '', targetHash);
+    } catch (_) {
+      window.location.hash = targetHash;
+    }
+  };
 
   useEffect(() => {
     const prev = prevTabForHistoryRef.current;
@@ -1209,6 +1283,16 @@ export default function App() {
     }
 
     const handlePopState = (e) => {
+      // Programmatic window.location.hash assignments emit a synthetic popstate (state: null)
+      // with a changed hash; never mistake them for a hardware/swipe Back press.
+      if (window.location.hash !== lastKnownHashRef.current) {
+        lastKnownHashRef.current = window.location.hash;
+        if (isMobileOrPwa() && !e.state?.eliteAppGuard) {
+          try { window.history.replaceState({ eliteAppGuard: true }, '', window.location.href); } catch (_) { }
+        }
+        return;
+      }
+
       // If an open chat room inside Communication is being closed by Back, NEVER leave Communication
       if (
         window.__eliteChatRoomOpen ||
@@ -1351,9 +1435,16 @@ export default function App() {
     if (!isAuthenticated) {
       if (typeof document !== 'undefined') {
         const hash = String(window.location.hash || '').toLowerCase();
-        document.title = hash.includes('client')
+        document.title = (isClientPortalMode || hash.includes('client'))
           ? 'Client Login · Elite Edition ERP'
           : 'Sign In · Elite Edition ERP';
+      }
+      return;
+    }
+
+    if (isClientPortalMode) {
+      if (typeof document !== 'undefined') {
+        document.title = 'Client Portal · Elite Edition ERP';
       }
       return;
     }
@@ -1365,7 +1456,9 @@ export default function App() {
         const targetHash = getCanonicalHashForTab(activeTab, queryString);
         const currentRoute = resolveActiveRoute(window.location.hash);
         if (currentRoute.tab !== activeTab) {
-          window.history.replaceState(null, '', targetHash);
+          syncHashWithoutPopstate(targetHash);
+        } else {
+          lastKnownHashRef.current = window.location.hash;
         }
       }
       if (typeof document !== 'undefined') {
@@ -1378,7 +1471,7 @@ export default function App() {
         document.title = `${unreadPrefix}${titleLabel} · Elite Edition ERP`;
       }
     }
-  }, [isAuthenticated, activeTab, chatUnreadCount]);
+  }, [isAuthenticated, isClientPortalMode, activeTab, chatUnreadCount]);
 
   useEffect(() => {
     if (activeDepartment) {
@@ -1574,6 +1667,7 @@ export default function App() {
 
   useEffect(() => {
     const handleHashChange = () => {
+      lastKnownHashRef.current = window.location.hash;
       const route = resolveActiveRoute(window.location.hash);
       window.__ELITE_ROUTER_QUERY = route.query;
       window.dispatchEvent(new CustomEvent('elite-route-change', { detail: route }));
@@ -1718,7 +1812,7 @@ export default function App() {
 
     setActiveTab(target);
     if (typeof window !== 'undefined' && target !== 'no-access') {
-      window.location.hash = getCanonicalHashForTab(target);
+      syncHashWithoutPopstate(getCanonicalHashForTab(target));
     }
   };
 
@@ -1829,7 +1923,7 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const canonical = getCanonicalHashForTab(tab);
       if (canonical) {
-        window.location.hash = canonical;
+        syncHashWithoutPopstate(canonical);
       }
     }
   };
@@ -1863,26 +1957,31 @@ export default function App() {
     // Keep catalogItems & parties cached across company switches to avoid re-fetching 10,000+ records
     setSales([]);
     triggerGlobalDataRefresh('company-switch');
+    let nextTab = 'dashboard';
     if (dept === 'digital_print') {
-      const firstTab = getFirstJobCardsTab();
-      setActiveTab(firstTab);
+      nextTab = getFirstJobCardsTab();
     } else if (dept === 'stitching') {
-      setActiveTab('es_dashboard');
+      nextTab = 'es_dashboard';
     } else if (dept === 'elite_edition') {
-      setActiveTab('ee_dashboard');
+      nextTab = 'ee_dashboard';
     } else if (dept === 'elite_fabtex') {
-      setActiveTab('ef_dashboard');
+      nextTab = 'ef_dashboard';
     } else if (dept === 'sobise') {
-      setActiveTab('so_dashboard');
+      nextTab = 'so_dashboard';
     } else if (dept === 'ethno_wear') {
-      setActiveTab('ew_invoices');
+      nextTab = 'ew_invoices';
     } else if (dept === 'yamunaji') {
-      setActiveTab(getFirstYJTab());
+      nextTab = getFirstYJTab();
     } else if (dept === 'elite_online') {
-      const firstTab = getFirstOnlineTab();
-      setActiveTab(firstTab);
+      nextTab = getFirstOnlineTab();
     } else if (dept === 'exedp') {
-      setActiveTab('exedp_invoices');
+      nextTab = 'exedp_invoices';
+    }
+    mobileTabHistoryRef.current = [];
+    prevTabForHistoryRef.current = nextTab;
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined' && nextTab && nextTab !== 'no-access') {
+      syncHashWithoutPopstate(getCanonicalHashForTab(nextTab));
     }
   };
 
@@ -3281,10 +3380,10 @@ export default function App() {
                   height: '34px',
                   minHeight: '34px',
                   maxHeight: '34px',
-                  maxWidth: '125px',
+                  maxWidth: isMobile ? '90px' : '125px',
                   padding: '4px 8px',
                   fontSize: '0.80rem',
-                  fontWeight: 600,
+                  fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
@@ -3293,16 +3392,16 @@ export default function App() {
                   whiteSpace: 'nowrap',
                   overflow: 'hidden'
                 }}
-                title="Switch company"
+                title={activeComp?.name ? `Switch company (${activeComp.name})` : 'Switch company'}
                 type="button"
               >
                 <span style={{
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
-                  maxWidth: '95px'
+                  maxWidth: isMobile ? '64px' : '95px'
                 }}>
-                  {activeTab === 'task_management' ? 'Tasks' : isCommActive ? 'Chat' : (activeComp?.shortName || activeComp?.code || (activeComp?.name ? activeComp.name.replace('Elite ', '') : 'Company'))}
+                  {activeTab === 'task_management' ? 'Tasks' : isCommActive ? 'Chat' : (activeComp?.code || activeComp?.shortName || (activeComp?.name ? activeComp.name.replace('Elite ', '') : 'Company'))}
                 </span>
                 <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', flexShrink: 0 }}>▾</span>
               </button>
@@ -3489,7 +3588,7 @@ export default function App() {
 
         <div style={styles.headerRight} className="header-right-wrap">
           {isMobile ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', position: 'relative', flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', position: 'relative', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '100%' }}>
               <OfflineSyncBadge />
               {hasCommunicationAccess && (
                 <button
@@ -3499,11 +3598,11 @@ export default function App() {
                   title="Team Chat"
                   aria-label="Team Chat"
                   style={{
-                    minWidth: '34px',
-                    minHeight: '34px',
-                    width: '34px',
-                    height: '34px',
-                    padding: '6px',
+                    minWidth: '32px',
+                    minHeight: '32px',
+                    width: '32px',
+                    height: '32px',
+                    padding: '5px',
                     borderRadius: '8px',
                     border: (activeTab === 'communication' || activeTab === 'workspace') ? '1px solid #2563eb' : '1px solid #e2e8f0',
                     background: (activeTab === 'communication' || activeTab === 'workspace') ? '#eff6ff' : 'var(--bg-card, #ffffff)',
@@ -3516,7 +3615,7 @@ export default function App() {
                     flexShrink: 0
                   }}
                 >
-                  <MessageSquare size={16} />
+                  <MessageSquare size={15} />
                   {chatUnreadCount > 0 && (
                     <span style={{
                       position: 'absolute',
@@ -3547,11 +3646,11 @@ export default function App() {
                   title="Task Manager"
                   aria-label="Task Manager"
                   style={{
-                    minWidth: '34px',
-                    minHeight: '34px',
-                    width: '34px',
-                    height: '34px',
-                    padding: '6px',
+                    minWidth: '32px',
+                    minHeight: '32px',
+                    width: '32px',
+                    height: '32px',
+                    padding: '5px',
                     borderRadius: '8px',
                     border: activeTab === 'task_management' ? '1px solid #2563eb' : '1px solid #e2e8f0',
                     background: activeTab === 'task_management' ? '#eff6ff' : 'var(--bg-card, #ffffff)',
@@ -3563,7 +3662,7 @@ export default function App() {
                     flexShrink: 0
                   }}
                 >
-                  <CheckSquare size={16} />
+                  <CheckSquare size={15} />
                 </button>
               )}
               <button
@@ -3573,11 +3672,11 @@ export default function App() {
                 title="Quick Actions"
                 aria-label="Quick Actions"
                 style={{
-                  minWidth: '36px',
-                  minHeight: '36px',
-                  width: '36px',
-                  height: '36px',
-                  padding: '6px',
+                  minWidth: '32px',
+                  minHeight: '32px',
+                  width: '32px',
+                  height: '32px',
+                  padding: '5px',
                   borderRadius: '8px',
                   border: '1px solid var(--primary-border, rgba(59, 130, 246, 0.4))',
                   background: 'var(--primary-subtle, rgba(59, 130, 246, 0.16))',
@@ -3589,7 +3688,7 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
+                <Plus size={15} strokeWidth={2.5} aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -3598,11 +3697,11 @@ export default function App() {
                 title="Global Search"
                 aria-label="Global Search"
                 style={{
-                  minWidth: '36px',
-                  minHeight: '36px',
-                  width: '36px',
-                  height: '36px',
-                  padding: '6px',
+                  minWidth: '32px',
+                  minHeight: '32px',
+                  width: '32px',
+                  height: '32px',
+                  padding: '5px',
                   borderRadius: '8px',
                   border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
                   background: 'var(--bg-card, rgba(15, 23, 42, 0.78))',
@@ -3614,7 +3713,36 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <Search size={16} aria-hidden="true" />
+                <Search size={15} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSmartQrInitialCode('');
+                  setShowSmartQrModal(true);
+                }}
+                className="btn-icon"
+                title="Scan Job Card QR"
+                aria-label="Scan Job Card QR"
+                style={{
+                  minWidth: '32px',
+                  minHeight: '32px',
+                  width: '32px',
+                  height: '32px',
+                  padding: '5px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                  background: 'rgba(14, 165, 233, 0.14)',
+                  color: '#38bdf8',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0
+                }}
+              >
+                <QrCode size={15} aria-hidden="true" />
               </button>
 
               <button
@@ -3624,11 +3752,11 @@ export default function App() {
                 title="Notifications & Alerts"
                 aria-label="Notifications and Alerts"
                 style={{
-                  minWidth: '36px',
-                  minHeight: '36px',
-                  width: '36px',
-                  height: '36px',
-                  padding: '6px',
+                  minWidth: '32px',
+                  minHeight: '32px',
+                  width: '32px',
+                  height: '32px',
+                  padding: '5px',
                   borderRadius: '8px',
                   border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
                   background: 'var(--bg-card, rgba(15, 23, 42, 0.78))',
@@ -3641,7 +3769,7 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <Bell size={16} aria-hidden="true" />
+                <Bell size={15} aria-hidden="true" />
                 {unreadNotifCount > 0 && (
                   <span style={{
                     position: 'absolute',
@@ -3663,11 +3791,11 @@ export default function App() {
                 aria-label="More Actions"
                 aria-expanded={mobileHeaderMoreOpen}
                 style={{
-                  minWidth: '36px',
-                  minHeight: '36px',
-                  width: '36px',
-                  height: '36px',
-                  padding: '6px',
+                  minWidth: '32px',
+                  minHeight: '32px',
+                  width: '32px',
+                  height: '32px',
+                  padding: '5px',
                   borderRadius: '8px',
                   border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
                   background: mobileHeaderMoreOpen ? 'var(--bg-active, rgba(37, 99, 235, 0.22))' : 'var(--bg-card, rgba(15, 23, 42, 0.78))',
@@ -3679,7 +3807,7 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <MoreHorizontal size={16} aria-hidden="true" />
+                <MoreHorizontal size={15} aria-hidden="true" />
               </button>
 
               {mobileHeaderMoreOpen && (
@@ -4012,6 +4140,36 @@ export default function App() {
 
               {/* What's New Feature Changelog Drawer */}
               <ChangelogDrawer />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSmartQrInitialCode('');
+                  setShowSmartQrModal(true);
+                }}
+                className="btn-secondary"
+                title="Scan Job Card QR (Auto-detect stage)"
+                aria-label="Scan Job Card QR"
+                style={{
+                  minHeight: '38px',
+                  height: '38px',
+                  padding: '0 10px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  borderRadius: '8px',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                  background: 'rgba(14, 165, 233, 0.12)',
+                  color: '#0284c7',
+                  cursor: 'pointer'
+                }}
+              >
+                <QrCode size={15} style={{ flexShrink: 0 }} />
+                <span>Scan QR</span>
+              </button>
 
               <button
                 type="button"
@@ -4459,7 +4617,7 @@ export default function App() {
                       <button
                         key={mod.id}
                         onClick={() => {
-                          setActiveTab(mod.id);
+                          handleNavClick(mod.id);
                           setMobileMenuOpen(false);
                         }}
                         className={`mobile-drawer-item ${isActive ? 'active' : ''}`}
@@ -6054,7 +6212,7 @@ export default function App() {
           activeDepartment={activeDepartment}
           activeTab={activeTab}
           onSelectTab={(tab) => {
-            setActiveTab(tab);
+            handleNavClick(tab);
             setMobileMenuOpen(false);
           }}
           onOpenMenu={() => setMobileMenuOpen(true)}
@@ -6108,6 +6266,20 @@ export default function App() {
         items={items}
         parties={parties}
       />
+
+      {showSmartQrModal && (
+        <Suspense fallback={null}>
+          <SmartJobQrScannerModal
+            isOpen={showSmartQrModal}
+            initialCode={smartQrInitialCode}
+            onClose={() => {
+              setShowSmartQrModal(false);
+              setSmartQrInitialCode('');
+            }}
+            onNavigateTab={(tab, dept) => handleNavClick(tab, dept)}
+          />
+        </Suspense>
+      )}
 
       {/* Live Centered Admin System Notice Modal */}
       {adminBroadcastBanner && (

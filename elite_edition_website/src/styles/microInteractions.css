@@ -114,8 +114,8 @@ body.theme-industrial-hud {
   --border-light:   #0369a1 !important;
   --border-focus:   #38bdf8 !important;
 
-  --primary:        #0284c7 !important;
-  --primary-hover:  #0ea5e9 !important;
+  --primary:        #0369a1 !important;
+  --primary-hover:  #0284c7 !important;
   --primary-glow:   rgba(56, 189, 248, 0.4) !important;
 
   --success:        #22c55e !important;

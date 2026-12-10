@@ -5,7 +5,8 @@ import {
   AlertCircle, Cpu, Calendar, Clock, User, Layers, ArrowUpRight, Check,
   X, Download, Eye, Layers3, Activity, Tag, Sparkles, FileText, ArrowUpFromLine, ArrowDownToLine,
   Zap, Droplets, TrendingUp, BarChart3, ListFilter, PlayCircle,
-  ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ArrowUpDown, History, Filter, FileSpreadsheet
+  ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ArrowUpDown, History, Filter, FileSpreadsheet,
+  QrCode, Flame, ArrowRight
 } from 'lucide-react';
 import { triggerPushNotification, triggerGlobalDataRefresh } from './NotificationToast';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY, toLocalYMD, formatForInputDate } from '../utils/dateUtils';
@@ -18,6 +19,9 @@ import DateRangePicker, { getDatePresetRange } from './DateRangePicker';
 import UnifiedFilterPopover from './common/UnifiedFilterPopover';
 import QuickActionMenu from './common/QuickActionMenu';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
+import { useHardwareBarcodeSniffer } from '../hooks/useHardwareBarcodeSniffer';
+import { extractJobCardIdentifierFromScan, findJobCardByScan, resolveJobCardStageInfo } from '../utils/jobCardQrHelper';
+import { ERP_DEEPLINK_EVENT, peekErpDeepLink, clearErpDeepLink, dispatchErpDeepLink } from '../utils/erpDeepLink';
 
 // Automatic Shift Calculator:
 // Morning Shift: 9:00 AM (09:00) to 8:59 PM (20:59)
@@ -114,16 +118,36 @@ export default function JobPrintingLog() {
   const user = api.getCurrentUser();
   const accountFullName = user ? (user.name || user.fullName || user.username || '') : '';
 
+  const PRINTING_PREFS_KEY = 'elite_printing_station_prefs';
+  const loadPrintingStationPrefs = () => {
+    try {
+      const raw = localStorage.getItem(PRINTING_PREFS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  };
+  const savePrintingStationPrefs = (patch) => {
+    try {
+      const cur = loadPrintingStationPrefs();
+      localStorage.setItem(PRINTING_PREFS_KEY, JSON.stringify({ ...cur, ...patch }));
+    } catch { /* ignore */ }
+  };
+
+  const initialPrefs = loadPrintingStationPrefs();
+  const jobNoInputRef = useRef(null);
+  const metersInputRef = useRef(null);
+
   // Form State
   const [selectedJob, setSelectedJob] = useState(null);
   const [form, setForm] = useState({
     jobNo: '',
     jobCardId: '',
-    machineName: '',
-    pass: '1 PASS',
+    machineName: initialPrefs.machineName || '',
+    pass: initialPrefs.pass || '1 PASS',
     meters: '',
     date: toLocalYMD(),
-    operatorName: accountFullName, // BY DEFAULT PRE-FILLED WITH ACCOUNT FULL NAME
+    operatorName: initialPrefs.operatorName || accountFullName, // BY DEFAULT PRE-FILLED WITH STATION / ACCOUNT FULL NAME
     shift: getAutoShift(), // AUTOMATICALLY SET BASED ON TIME (Morning/Night)
     notes: ''
   });
@@ -484,7 +508,7 @@ export default function JobPrintingLog() {
       });
 
       if (inwardPayload.length === 0 && outwardPayload.length === 0) {
-        alert('Please enter at least one Inward or Outward Ink (in Liters) or Paper Roll quantity.');
+        triggerEliteAlert('Validation Warning', 'Please enter at least one Inward or Outward Ink (in Liters) or Paper Roll quantity.', 'warning');
         return;
       }
 
@@ -520,7 +544,7 @@ export default function JobPrintingLog() {
 
       setShowRawMaterialModal(false);
     } catch (err) {
-      alert(err.message || 'Failed to save raw material entry.');
+      triggerEliteAlert('Save Failed', err.message || 'Failed to save raw material entry.', 'error');
     } finally {
       setRawMaterialSubmitting(false);
     }
@@ -803,7 +827,7 @@ export default function JobPrintingLog() {
         limit: 1000,
         department: 'digital_print',
         skipStats: 'true',
-        select: '_id,jobNo,party,designNo,designName,fabric,panna,pass,totalMtr,consumption,printMtr,pendingPrintMtr,printStatus,status,createdBy,createdByName'
+        select: '_id jobNo party designNo designName fabric panna pass totalMtr consumption printMtr pendingPrintMtr printStatus machineName fusingStatus freshMtr fusingMtr deliveryStatus deliveredMtr status createdBy createdByName'
       });
       if (res.data) setJobCards(res.data);
     } catch (err) {
@@ -945,6 +969,72 @@ export default function JobPrintingLog() {
     window.addEventListener('elite-data-refresh', handleDataRefresh);
     return () => window.removeEventListener('elite-data-refresh', handleDataRefresh);
   }, []);
+
+  // Express QR Scan & Deep-Link Resolver for Printing Log
+  const handleExpressQrResolve = async (rawScan) => {
+    const id = extractJobCardIdentifierFromScan(rawScan);
+    if (!id) return;
+    let matched = findJobCardByScan(jobCards, rawScan);
+    if (!matched) {
+      try {
+        const res = await api.getJobCards({ search: id, limit: 20, department: 'digital_print', skipStats: 'true' });
+        const remote = res?.data || (Array.isArray(res) ? res : []);
+        matched = findJobCardByScan(remote, rawScan);
+        if (matched) {
+          setJobCards(prev => (prev.some(c => c._id === matched._id) ? prev : [matched, ...prev]));
+        }
+      } catch { /* ignore */ }
+    }
+    if (matched) {
+      setActiveView('log');
+      setIsFormCollapsed(false);
+      setSelectedJob(matched);
+      setForm(prev => ({
+        ...prev,
+        jobNo: matched.jobNo || id,
+        jobCardId: matched._id,
+        pass: matched.pass || prev.pass,
+        machineName: prev.machineName || matched.machineName || ''
+      }));
+      setShowJobSuggestions(false);
+      const stage = resolveJobCardStageInfo(matched);
+      const printedNum = parseFloat(String(matched.printMtr || 0).replace(/[^\d.]/g, '')) || 0;
+      triggerPushNotification(
+        stage.isPrintDone ? 'ℹ️ Already Printed' : '🖨️ QR Job Loaded',
+        stage.isPrintDone
+          ? `Job #${matched.jobNo} already has Printing Done (${printedNum} mtr).`
+          : `Job #${matched.jobNo} (${matched.party || '—'}) ready — enter meters & press Enter.`,
+        stage.isPrintDone ? 'warning' : 'success'
+      );
+      setTimeout(() => metersInputRef.current?.focus(), 120);
+    } else {
+      handleJobSelect(id);
+      triggerPushNotification('QR Scanned', `Searched Job Card "${id}"`, 'info');
+    }
+  };
+
+  useHardwareBarcodeSniffer((code) => {
+    handleExpressQrResolve(code);
+  }, activeView === 'log');
+
+  useEffect(() => {
+    const applyDeepLink = (dl) => {
+      if (!dl || (dl.moduleKey && dl.moduleKey !== 'printing_log' && dl.tab !== 'printing')) return;
+      const targetVal = dl.doc || dl.jobNo || dl.recordRef || dl.docId;
+      if (targetVal) {
+        if (dl.doc && dl.doc._id) {
+          setJobCards(prev => (prev.some(c => c._id === dl.doc._id) ? prev : [dl.doc, ...prev]));
+        }
+        handleExpressQrResolve(dl.doc?.jobNo || dl.jobNo || dl.recordRef || dl.docId);
+      }
+      clearErpDeepLink(dl.docId || dl.recordRef || dl.jobNo);
+    };
+    const pending = peekErpDeepLink('printing_log');
+    if (pending) applyDeepLink(pending);
+    const onDl = (e) => applyDeepLink(e?.detail || peekErpDeepLink('printing_log'));
+    window.addEventListener(ERP_DEEPLINK_EVENT, onDl);
+    return () => window.removeEventListener(ERP_DEEPLINK_EVENT, onDl);
+  }, [jobCards.length]);
 
   // Reset to page 1 whenever filters change
   useEffect(() => {
@@ -1199,10 +1289,13 @@ export default function JobPrintingLog() {
     setForm(prev => ({ ...prev, shift: getAutoShift() }));
   }, [form.date]);
 
-  // Find matching Job Card helper
+  // Find exact matching Job Card helper (supports full QR verification URLs & exact Job No. / digits)
   const findMatchingJob = (val) => {
     if (!val) return null;
-    const clean = String(val).trim().toUpperCase();
+    const direct = findJobCardByScan(jobCards, val);
+    if (direct) return direct;
+    const extracted = extractJobCardIdentifierFromScan(val);
+    const clean = String(extracted || val).trim().toUpperCase();
     const digitsOnly = clean.replace(/[^\d]/g, '');
 
     return jobCards.find(c => {
@@ -1212,7 +1305,6 @@ export default function JobPrintingLog() {
 
       if (jNo === clean) return true;
       if (digitsOnly && jDigits === digitsOnly) return true;
-      if (jNo.includes(clean)) return true;
       return false;
     });
   };
@@ -1253,22 +1345,27 @@ export default function JobPrintingLog() {
     return { targetMtr, printedMtr, remainingMtr, progressPct, statusText, statusColor };
   };
 
-  // Handle Job Selection Change
-  const handleJobSelect = (val) => {
+  // Handle Job Selection Change (never overwrite user keystrokes unless commitMatched=true or full QR URL)
+  const handleJobSelect = (val, commitMatched = false) => {
+    const isQrUrl = String(val || '').includes('/verify/jobcard/');
+    const extracted = extractJobCardIdentifierFromScan(val);
+    const displayVal = isQrUrl ? extracted : val;
     const matched = findMatchingJob(val);
 
     if (matched) {
       setSelectedJob(matched);
       setForm(prev => ({
         ...prev,
-        jobNo: val,
-        jobCardId: matched._id
+        jobNo: (commitMatched || isQrUrl) ? (matched.jobNo || displayVal) : displayVal,
+        jobCardId: matched._id,
+        pass: matched.pass || prev.pass,
+        machineName: prev.machineName || matched.machineName || ''
       }));
     } else {
       setSelectedJob(null);
       setForm(prev => ({
         ...prev,
-        jobNo: val,
+        jobNo: displayVal,
         jobCardId: ''
       }));
     }
@@ -1323,18 +1420,27 @@ export default function JobPrintingLog() {
         triggerGlobalDataRefresh('jobcards');
       }
 
-      // Clear meters & notes for next log entry, but keep selected job card & machine
+      // Persist sticky station preferences & clear meters/notes for ultra-fast next scan
+      savePrintingStationPrefs({
+        machineName: form.machineName,
+        pass: form.pass,
+        operatorName: form.operatorName
+      });
       setForm(prev => ({
         ...prev,
         meters: '',
         notes: ''
       }));
 
+      if (!editingLogId) {
+        setTimeout(() => jobNoInputRef.current?.focus(), 80);
+      }
+
       if (viewingJobHistory && viewingJobHistory.jobNo === form.jobNo) {
         loadJobCardHistory(form.jobNo);
       }
     } catch (err) {
-      alert(err.message || 'Failed to save print entry.');
+      triggerEliteAlert('Save Failed', err.message || 'Failed to save print entry.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -1487,7 +1593,7 @@ export default function JobPrintingLog() {
         setViewingJobHistory(res.jobCard);
       }
     } catch (err) {
-      alert(err.message || 'Failed to load Job Card history.');
+      triggerEliteAlert('History Error', err.message || 'Failed to load Job Card history.', 'error');
     } finally {
       setLoadingHistory(false);
     }
@@ -1535,13 +1641,13 @@ export default function JobPrintingLog() {
     if (!jobCards || jobCards.length === 0) return [];
     if (!form.jobNo || !form.jobNo.trim()) return jobCards.slice(0, 25);
 
-    const q = form.jobNo.toLowerCase().trim();
+    const q = extractJobCardIdentifierFromScan(form.jobNo).toLowerCase().trim();
     const digits = q.replace(/[^\d]/g, '');
 
     return jobCards.filter(c => {
       const jNo = String(c.jobNo || '').toLowerCase();
       const jDigits = jNo.replace(/[^\d]/g, '');
-      const party = String(c.partyName || c.clientName || '').toLowerCase();
+      const party = String(c.party || c.partyName || c.clientName || '').toLowerCase();
       const design = String(c.designName || c.designNo || '').toLowerCase();
       return jNo.includes(q) || (digits && jDigits.includes(digits)) || party.includes(q) || design.includes(q);
     }).slice(0, 25);
@@ -1664,7 +1770,16 @@ export default function JobPrintingLog() {
     const printedMtr = parseFloat(String(job.printMtr || '0').replace(/[^\d.]/g, '')) || 0;
     const remainingMtr = Math.max(0, targetMtr - printedMtr) || targetMtr || 10;
 
-    const confirmed = window.confirm(`Quick Complete Printing for Job #${job.jobNo}?\n\nTarget: ${targetMtr} mtr\nRemaining to Log: ${remainingMtr.toFixed(2)} mtr\nMachine: ${machinesList[0] || 'Machine 1 (Grando)'}\nOperator: ${accountFullName || 'Operator'}`);
+    const activeMachine = form.machineName || job.machineName || machinesList[0] || 'GRANDO';
+    const activePass = form.pass || job.pass || '1 PASS';
+    const activeOperator = form.operatorName || accountFullName || 'Operator';
+
+    const confirmed = await triggerEliteConfirm({
+      title: `Quick Complete Job #${job.jobNo}`,
+      message: `Target: ${targetMtr} mtr • Remaining: ${remainingMtr.toFixed(2)} mtr\nMachine: ${activeMachine} (${activePass}) • Operator: ${activeOperator}`,
+      confirmText: `Log ${remainingMtr.toFixed(2)}m & Done`,
+      cancelText: 'Cancel'
+    });
     if (!confirmed) return;
 
     setSubmitting(true);
@@ -1672,15 +1787,16 @@ export default function JobPrintingLog() {
       const res = await api.createJobPrintLog({
         jobCardId: job._id,
         jobNo: job.jobNo,
-        machineName: machinesList[0] || 'Machine 1 (Grando)',
-        pass: job.pass || '4 PASS',
+        machineName: activeMachine,
+        pass: activePass,
         meters: remainingMtr,
         date: toLocalYMD(),
-        operatorName: accountFullName || 'Operator',
+        operatorName: activeOperator,
         shift: getAutoShift(),
         notes: 'Quick Completed via Print Queue Dashboard'
       });
 
+      savePrintingStationPrefs({ machineName: activeMachine, pass: activePass, operatorName: activeOperator });
       triggerPushNotification('⚡ Quick Print Completed', `Job #${job.jobNo} (${remainingMtr.toFixed(2)} mtr) logged and marked Printing Done!`, 'success');
       if (res?.data) {
         setLogs(prev => [res.data, ...prev.filter(l => l._id !== res.data._id)]);
@@ -1690,7 +1806,7 @@ export default function JobPrintingLog() {
       fetchLogs(dateStart, dateEnd, { silent: true });
       triggerGlobalDataRefresh('jobcards');
     } catch (err) {
-      alert(err.message || 'Failed to quick log job.');
+      triggerEliteAlert('Quick Log Failed', err.message || 'Failed to quick log job.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -1943,7 +2059,7 @@ export default function JobPrintingLog() {
                   </div>
 
                   {/* Output KPIs */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '8px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '8px' }}>
                     <div>
                       <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Today Output</div>
                       <div style={{ fontSize: '1.15rem', fontWeight: 900, color: isActiveToday ? '#10b981' : 'var(--text-muted)', marginTop: 2 }}>
@@ -2203,10 +2319,10 @@ export default function JobPrintingLog() {
       {/* ── 2. NEW PRINTING ENTRY FORM (Visible when activeView === 'log') ── */}
       {activeView === 'log' && (
         <>
-        <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: selectedJob ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : '1fr', gap: '1.25rem' }}>
+        <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr)' : (selectedJob ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)'), gap: isMobileScreen ? '0.9rem' : '1.25rem' }}>
 
         {/* Entry Form */}
-        <div className="glass-panel" style={{ padding: '1.25rem', borderLeft: `4px solid ${editingLogId ? '#f59e0b' : '#38bdf8'}` }}>
+        <div className="glass-panel" style={{ padding: isMobileScreen ? '0.9rem' : '1.25rem', minWidth: 0, borderLeft: `4px solid ${editingLogId ? '#f59e0b' : '#38bdf8'}` }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div style={{ fontSize: '0.9rem', fontWeight: 800, color: editingLogId ? '#f59e0b' : '#38bdf8', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
               {editingLogId ? <Edit2 size={16} /> : <PlusCircle size={16} />}
@@ -2371,10 +2487,10 @@ export default function JobPrintingLog() {
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
 
             {/* ── LINE 1: DATE, SHIFT, JOB TYPE ── */}
-            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 2.2fr', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr 1fr 2.2fr', gap: '0.75rem' }}>
 
               {/* Date */}
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <label style={labelStyle}>DATE <span style={{ color: '#ef4444' }}>*</span></label>
                 <input
                   type="date"
@@ -2386,7 +2502,7 @@ export default function JobPrintingLog() {
               </div>
 
               {/* Shift */}
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <label style={labelStyle}>SHIFT <span style={{ color: '#ef4444' }}>*</span></label>
                 <select value={form.shift} onChange={e => setForm(f => ({ ...f, shift: e.target.value }))} style={inputStyle}>
                   <option value="Morning">Morning</option>
@@ -2394,16 +2510,42 @@ export default function JobPrintingLog() {
                 </select>
               </div>
 
-              {/* Jobcard Type / Selection (Input with Live Suggestions Dropdown & Datalist) */}
-              <div style={{ position: 'relative' }}>
-                <div style={{ marginBottom: '0.3rem' }}>
-                  <label style={labelStyle}>JOB TYPE / JOBCARD NO. <span style={{ color: '#ef4444' }}>*</span></label>
+              {/* Jobcard Type / Selection (QR Scan + Live Suggestions Dropdown) */}
+              <div style={{ position: 'relative', minWidth: 0, gridColumn: isMobileScreen ? '1 / -1' : undefined }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.3rem', gap: '6px', flexWrap: 'wrap' }}>
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>JOB TYPE / JOBCARD NO. <span style={{ color: '#ef4444' }}>*</span></label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    {!isMobileScreen && (
+                      <span style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 700 }}>USB/QR Ready</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('elite-open-smart-qr-scanner', { detail: { preferredModule: 'printing_log' } }))}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: isMobileScreen ? '4px 10px' : '2px 8px',
+                        borderRadius: '6px',
+                        border: '1px solid rgba(56, 189, 248, 0.45)',
+                        background: 'rgba(14, 165, 233, 0.14)',
+                        color: '#38bdf8',
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap'
+                      }}
+                      title="Scan Job Card QR via Camera or Scanner"
+                    >
+                      <QrCode size={12} aria-hidden="true" /> Scan QR
+                    </button>
+                  </div>
                 </div>
 
                 <input
+                  ref={jobNoInputRef}
                   type="text"
-                  list="active-jobcards-list"
-                  placeholder="Type or select Job Card No. (e.g. 1001)"
+                  placeholder="Scan QR or type Job No, Party, Design (Enter to select)..."
                   value={form.jobNo}
                   onFocus={() => setShowJobSuggestions(true)}
                   onBlur={() => setTimeout(() => setShowJobSuggestions(false), 200)}
@@ -2411,18 +2553,16 @@ export default function JobPrintingLog() {
                     handleJobSelect(e.target.value);
                     setShowJobSuggestions(true);
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && form.jobNo) {
+                      e.preventDefault();
+                      setShowJobSuggestions(false);
+                      handleExpressQrResolve(form.jobNo);
+                    }
+                  }}
                   style={{ ...inputStyle, width: '100%', fontWeight: 700, fontSize: '0.9rem' }}
                   required
                 />
-
-                {/* Native HTML5 Datalist Fallback */}
-                <datalist id="active-jobcards-list">
-                  {jobCards.map(c => (
-                    <option key={c._id || c.jobNo} value={c.jobNo}>
-                      {c.jobNo} {c.partyName ? `(${c.partyName})` : ''} {c.designName ? `- ${c.designName}` : ''}
-                    </option>
-                  ))}
-                </datalist>
 
                 {/* Custom Interactive Floating Auto-complete Dropdown */}
                 {showJobSuggestions && filteredJobSuggestions.length > 0 && (
@@ -2447,19 +2587,21 @@ export default function JobPrintingLog() {
                     </div>
                     {filteredJobSuggestions.map(c => {
                       const stats = getJobProgressStats(c);
+                      const partyDisplay = c.party || c.partyName || '';
                       return (
                         <div
                           key={c._id || c.jobNo}
                           onMouseDown={() => {
-                            handleJobSelect(c.jobNo);
+                            handleJobSelect(c.jobNo, true);
                             setShowJobSuggestions(false);
+                            setTimeout(() => metersInputRef.current?.focus(), 80);
                           }}
                           style={{
                             padding: '8px 12px',
                             borderBottom: '1px solid #f1f5f9',
                             cursor: 'pointer',
                             display: 'flex',
-                            justify: 'space-between',
+                            justifyContent: 'space-between',
                             alignItems: 'center',
                             transition: 'background 0.15s ease'
                           }}
@@ -2469,7 +2611,7 @@ export default function JobPrintingLog() {
                           <div>
                             <div style={{ fontWeight: 800, color: '#0284c7', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                               <span>JobCard #{c.jobNo}</span>
-                              {c.partyName && <span style={{ color: '#64748b', fontWeight: 500, fontSize: '0.78rem' }}>({c.partyName})</span>}
+                              {partyDisplay && <span style={{ color: '#64748b', fontWeight: 500, fontSize: '0.78rem' }}>({partyDisplay})</span>}
                             </div>
                             {c.designName && (
                               <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: 1 }}>
@@ -2493,13 +2635,72 @@ export default function JobPrintingLog() {
               </div>
             </div>
 
+            {/* ── WRONG-STAGE GUARD BANNER ── */}
+            {selectedJob && resolveJobCardStageInfo(selectedJob).isPrintDone && !editingLogId && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+                padding: '0.6rem 0.9rem',
+                borderRadius: '10px',
+                background: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.45)',
+                color: '#fbbf24'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700 }}>
+                  <Flame size={16} color="#fbbf24" />
+                  <span>
+                    Job #{selectedJob.jobNo} already has <strong>Printing Done</strong> ({parseFloat(String(selectedJob.printMtr || selectedJobStats?.printedMtr || 0).replace(/[^\d.]/g, '')) || 0} mtr). Ready for Fusing!
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatchErpDeepLink({
+                      tab: 'jobcards_fusing_log',
+                      department: 'digital_print',
+                      companyEntity: 'Elite Digital Prints',
+                      moduleKey: 'fusing_log',
+                      action: 'prefill_job',
+                      jobNo: selectedJob.jobNo,
+                      recordRef: selectedJob.jobNo,
+                      docId: selectedJob._id,
+                      doc: selectedJob
+                    });
+                    window.location.hash = `#fusing?qrJob=${encodeURIComponent(selectedJob.jobNo)}`;
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '5px 12px',
+                    borderRadius: '7px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                    color: '#ffffff',
+                    fontSize: '0.76rem',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Switch to Fusing <ArrowRight size={13} />
+                </button>
+              </div>
+            )}
+
             {/* ── LINE 2: PRINTING MACHINE, PASS, METERS PRINTED ── */}
-            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr', gap: '0.75rem' }}>
-              <div>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr 1fr 1.2fr', gap: '0.75rem' }}>
+              <div style={{ minWidth: 0 }}>
                 <label style={labelStyle}>PRINTING MACHINE <span style={{ color: '#ef4444' }}>*</span></label>
                 <select
                   value={form.machineName}
-                  onChange={e => setForm(f => ({ ...f, machineName: e.target.value }))}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setForm(f => ({ ...f, machineName: val }));
+                    savePrintingStationPrefs({ machineName: val });
+                  }}
                   style={inputStyle}
                   required
                 >
@@ -2510,26 +2711,66 @@ export default function JobPrintingLog() {
                 </select>
               </div>
 
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <label style={labelStyle}>PASS</label>
                 <select
                   value={form.pass}
-                  onChange={e => setForm(f => ({ ...f, pass: e.target.value }))}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setForm(f => ({ ...f, pass: val }));
+                    savePrintingStationPrefs({ pass: val });
+                  }}
                   style={inputStyle}
                 >
                   {PASS_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
               </div>
 
-              <div>
-                <label style={labelStyle}>METERS PRINTED (MTR) <span style={{ color: '#ef4444' }}>*</span></label>
+              <div style={{ minWidth: 0, gridColumn: isMobileScreen ? '1 / -1' : undefined }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', gap: '4px', flexWrap: 'wrap' }}>
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>METERS PRINTED (MTR) <span style={{ color: '#ef4444' }}>*</span></label>
+                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                    {selectedJobStats && selectedJobStats.remainingMtr > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setForm(f => ({ ...f, meters: String(Number(selectedJobStats.remainingMtr.toFixed(2))) }))}
+                        style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.45)', borderRadius: '4px', padding: '1px 6px', fontSize: '0.67rem', fontWeight: 800, color: '#34d399', cursor: 'pointer' }}
+                        title="Fill remaining target meters"
+                      >
+                        Rem: {Number(selectedJobStats.remainingMtr.toFixed(2))}m
+                      </button>
+                    )}
+                    {selectedJobStats && selectedJobStats.targetMtr > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setForm(f => ({ ...f, meters: String(Number(selectedJobStats.targetMtr.toFixed(2))) }))}
+                        style={{ background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(56,189,248,0.4)', borderRadius: '4px', padding: '1px 6px', fontSize: '0.67rem', fontWeight: 800, color: '#38bdf8', cursor: 'pointer' }}
+                        title="Fill full target meters"
+                      >
+                        Full: {Number(selectedJobStats.targetMtr.toFixed(2))}m
+                      </button>
+                    )}
+                    {[25, 50, 100].map(inc => (
+                      <button
+                        key={inc}
+                        type="button"
+                        onClick={() => setForm(f => ({ ...f, meters: String(Number(((parseFloat(f.meters) || 0) + inc).toFixed(2))) }))}
+                        style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border-light)', borderRadius: '4px', padding: '1px 5px', fontSize: '0.66rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer' }}
+                      >
+                        +{inc}m
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <input
+                  ref={metersInputRef}
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min="0.01"
                   value={form.meters}
                   onChange={e => setForm(f => ({ ...f, meters: e.target.value }))}
-                  placeholder="e.g. 150.50"
+                  placeholder="e.g. 150.50 (Enter to save)"
                   style={{ ...inputStyle, fontSize: '0.95rem', fontWeight: 800, color: '#38bdf8' }}
                   required
                 />
@@ -2623,17 +2864,17 @@ export default function JobPrintingLog() {
 
         {/* Selected Job Card Status Card (Completion & Pending Indicator) */}
         {selectedJob && selectedJobStats && (
-          <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem', background: 'rgba(56,189,248,0.02)', borderLeft: `4px solid ${selectedJobStats.statusColor}` }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="glass-panel" style={{ padding: isMobileScreen ? '0.9rem' : '1.25rem', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.85rem', background: 'rgba(56,189,248,0.02)', borderLeft: `4px solid ${selectedJobStats.statusColor}` }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
               <div style={{ fontSize: '0.85rem', fontWeight: 800, color: selectedJobStats.statusColor, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Activity size={16} /> Completion Status
+                <Activity size={16} aria-hidden="true" /> Completion Status
               </div>
               <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-primary)' }}>#{selectedJob.jobNo}</span>
             </div>
 
             {/* Large Progress Indicator Badge */}
             <div style={{ padding: '0.85rem 1rem', background: 'rgba(255,255,255,0.03)', borderRadius: 8, border: '1px solid var(--border-light)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '0.4rem', fontWeight: 700 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px', fontSize: '0.78rem', marginBottom: '0.4rem', fontWeight: 700 }}>
                 <span style={{ color: 'var(--text-muted)' }}>Progress: <strong style={{ color: 'var(--text-primary)' }}>{selectedJobStats?.progressPct || 0}%</strong></span>
                 <span style={{ color: selectedJobStats?.statusColor || 'var(--text-primary)' }}>{selectedJobStats?.statusText || ''}</span>
               </div>
@@ -2653,7 +2894,7 @@ export default function JobPrintingLog() {
             </div>
 
             {/* Field Details */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontSize: '0.82rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '0.5rem', fontSize: '0.82rem', overflowWrap: 'anywhere' }}>
               <div><span style={{ color: 'var(--text-muted)' }}>Party:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.party || 'Standard Client'}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Fabric:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.fabric || '—'}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Design:</span> <strong style={{ color: 'var(--primary)' }}>{cleanDesignNameString(selectedJob?.designName || selectedJob?.designNo || '') || '—'}</strong></div>
@@ -2792,7 +3033,7 @@ export default function JobPrintingLog() {
                       </div>
 
                       {/* Card Details: Machine, Pass, Meters, Operator */}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', background: 'rgba(0,0,0,0.1)', padding: '0.5rem', borderRadius: '6px', fontSize: '0.8rem' }}>
+                      <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', background: 'rgba(0,0,0,0.1)', padding: '0.5rem', borderRadius: '6px', fontSize: '0.8rem' }}>
                         <div>
                           <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Machine / Pass</div>
                           <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{log.machineName} <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>({log.pass})</span></div>
@@ -3726,7 +3967,7 @@ export default function JobPrintingLog() {
                                 }
                               );
                             } catch (err) {
-                              alert(err.message || 'Failed to download report PDF.');
+                              triggerEliteAlert('Download Failed', err.message || 'Failed to download report PDF.', 'error');
                             }
                           }}
                           className="btn-secondary"
@@ -4059,7 +4300,7 @@ export default function JobPrintingLog() {
                   ))}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                   <div>
                     <label style={{ ...labelStyle, fontSize: '0.72rem', fontWeight: 800, color: '#38bdf8' }}>FROM DATE <span style={{ color: '#ef4444' }}>*</span></label>
                     <input
@@ -4172,7 +4413,7 @@ export default function JobPrintingLog() {
                     );
                     setShowReportModal(false);
                   } catch (err) {
-                    alert(err.message || 'Failed to download report.');
+                    triggerEliteAlert('Download Failed', err.message || 'Failed to download report.', 'error');
                   } finally {
                     setReportLoadingPdf(false);
                   }
@@ -4608,7 +4849,7 @@ export default function JobPrintingLog() {
                           }
                         );
                       } catch (err) {
-                        alert(err.message || 'Failed to download report PDF.');
+                        triggerEliteAlert('Download Failed', err.message || 'Failed to download report PDF.', 'error');
                       } finally {
                         setPreviewLoadingPdf(false);
                       }
@@ -4712,7 +4953,7 @@ export default function JobPrintingLog() {
             <form onSubmit={handleSaveRawMaterialUsage} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '0.9rem 1.1rem 1rem' }}>
 
               {/* ── INFO BAR: Date / Shift / Start / Stop / Operator ── */}
-              <div style={{
+              <div className="responsive-form-grid" style={{
                 display: 'grid',
                 gridTemplateColumns: '1fr 1.15fr 0.85fr 0.85fr 1.1fr',
                 gap: '0.6rem',
@@ -4761,7 +5002,7 @@ export default function JobPrintingLog() {
               </div>
 
               {/* ── SPLIT COLUMNS: LEFT = INWARD | RIGHT = OUTWARD ── */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
 
                 {/* ════ LEFT: INWARD ════ */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -5166,7 +5407,7 @@ export default function JobPrintingLog() {
 
             <form onSubmit={handleSaveEditModal} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {/* Row 1: Date, Shift, Pass */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label style={labelStyle}>DATE <span style={{ color: '#ef4444' }}>*</span></label>
                   <input
@@ -5204,7 +5445,7 @@ export default function JobPrintingLog() {
               </div>
 
               {/* Row 2: Job Card No, Machine, Meters Printed */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.1fr 1.2fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.1fr 1.2fr', gap: '0.75rem' }}>
                 <div>
                   <label style={labelStyle}>JOB CARD NO. <span style={{ color: '#ef4444' }}>*</span></label>
                   <input
@@ -5258,7 +5499,7 @@ export default function JobPrintingLog() {
               </div>
 
               {/* Row 3: Operator Name & Remarks */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '0.75rem' }}>
                 <div>
                   <label style={labelStyle}>OPERATOR NAME</label>
                   <input

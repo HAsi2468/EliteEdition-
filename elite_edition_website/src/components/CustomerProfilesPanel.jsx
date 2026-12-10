@@ -364,11 +364,11 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* ── Top KPI Stat Cards ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+      <div className="glass-scroll-track">
         <div
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--bg-card, #ffffff)',
+            border: '1px solid var(--border-color, #e2e8f0)',
             borderRadius: '14px',
             padding: '1.1rem',
             boxShadow: '0 2px 6px rgba(15,23,42,0.03)',
@@ -378,21 +378,21 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>
               Total Profiles
             </span>
-            <span style={{ background: '#eff6ff', color: '#2563eb', padding: '4px', borderRadius: '8px' }}>
-              <Users size={16} />
+            <span style={{ background: 'rgba(37, 99, 235, 0.14)', color: '#3b82f6', padding: '4px', borderRadius: '8px' }}>
+              <Users size={16} aria-hidden="true" />
             </span>
           </div>
-          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a' }}>{stats.total || profiles.length}</span>
-          <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Person &amp; Company Directory</span>
+          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary, #0f172a)' }}>{stats.total || profiles.length}</span>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted, #64748b)' }}>Person &amp; Company Directory</span>
         </div>
 
         <div
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--bg-card, #ffffff)',
+            border: '1px solid var(--border-color, #e2e8f0)',
             borderRadius: '14px',
             padding: '1.1rem',
             boxShadow: '0 2px 6px rgba(15,23,42,0.03)',
@@ -402,21 +402,21 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#16a34a', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#22c55e', textTransform: 'uppercase' }}>
               Active Clients
             </span>
-            <span style={{ background: '#f0fdf4', color: '#16a34a', padding: '4px', borderRadius: '8px' }}>
-              <CheckCircle2 size={16} />
+            <span style={{ background: 'rgba(34, 197, 94, 0.14)', color: '#22c55e', padding: '4px', borderRadius: '8px' }}>
+              <CheckCircle2 size={16} aria-hidden="true" />
             </span>
           </div>
-          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#16a34a' }}>{stats.active || 0}</span>
-          <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Regular placing orders</span>
+          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#22c55e' }}>{stats.active || 0}</span>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted, #64748b)' }}>Regular placing orders</span>
         </div>
 
         <div
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--bg-card, #ffffff)',
+            border: '1px solid var(--border-color, #e2e8f0)',
             borderRadius: '14px',
             padding: '1.1rem',
             boxShadow: '0 2px 6px rgba(15,23,42,0.03)',
@@ -426,21 +426,21 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#2563eb', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#3b82f6', textTransform: 'uppercase' }}>
               Leads in Pipeline
             </span>
-            <span style={{ background: '#eff6ff', color: '#2563eb', padding: '4px', borderRadius: '8px' }}>
-              <Clock size={16} />
+            <span style={{ background: 'rgba(37, 99, 235, 0.14)', color: '#3b82f6', padding: '4px', borderRadius: '8px' }}>
+              <Clock size={16} aria-hidden="true" />
             </span>
           </div>
-          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#2563eb' }}>{stats.leads || 0}</span>
-          <span style={{ fontSize: '0.72rem', color: '#64748b' }}>In discussion / quoted</span>
+          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#3b82f6' }}>{stats.leads || 0}</span>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted, #64748b)' }}>In discussion / quoted</span>
         </div>
 
         <div
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--bg-card, #ffffff)',
+            border: '1px solid var(--border-color, #e2e8f0)',
             borderRadius: '14px',
             padding: '1.1rem',
             boxShadow: '0 2px 6px rgba(15,23,42,0.03)',
@@ -450,21 +450,21 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#7c3aed', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#a78bfa', textTransform: 'uppercase' }}>
               VIP / High Value
             </span>
-            <span style={{ background: '#f5f3ff', color: '#7c3aed', padding: '4px', borderRadius: '8px' }}>
-              <Star size={16} />
+            <span style={{ background: 'rgba(124, 58, 237, 0.14)', color: '#a78bfa', padding: '4px', borderRadius: '8px' }}>
+              <Star size={16} aria-hidden="true" />
             </span>
           </div>
-          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#7c3aed' }}>{stats.vip || 0}</span>
-          <span style={{ fontSize: '0.72rem', color: '#64748b' }}>High volume clients</span>
+          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#a78bfa' }}>{stats.vip || 0}</span>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted, #64748b)' }}>High volume clients</span>
         </div>
 
         <div
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--bg-card, #ffffff)',
+            border: '1px solid var(--border-color, #e2e8f0)',
             borderRadius: '14px',
             padding: '1.1rem',
             boxShadow: '0 2px 6px rgba(15,23,42,0.03)',
@@ -474,17 +474,17 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0284c7', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase' }}>
               Pipeline Value
             </span>
-            <span style={{ background: '#f0f9ff', color: '#0284c7', padding: '4px', borderRadius: '8px' }}>
-              <DollarSign size={16} />
+            <span style={{ background: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', padding: '4px', borderRadius: '8px' }}>
+              <DollarSign size={16} aria-hidden="true" />
             </span>
           </div>
-          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0284c7' }}>
+          <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#38bdf8' }}>
             ₹{(stats.totalPipelineValue || 0).toLocaleString('en-IN')}
           </span>
-          <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Estimated cumulative value</span>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted, #64748b)' }}>Estimated cumulative value</span>
         </div>
       </div>
 

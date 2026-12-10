@@ -110,7 +110,7 @@ const BOT_GROUP_MANUALS = [
     senderTag: 'edp-printing-bot',
     localAssetFile: 'EDP_Printing_Department_User_Manual.pdf',
     displayFileName: 'EDP Printing Department — Team User Manual.pdf',
-    moduleName: 'Fabric',
+    moduleName: 'Printing',
     description:
       '📌 EDP | Printing Department Bot: Auto-posts ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT (Mon–Sat 9:30 PM Morning Shift + 9:30 AM Night Shift if active). Commands: `report`, `morning`, `night`, `yesterday`, `week`, `month`, `summary`.',
     quickGuide: [

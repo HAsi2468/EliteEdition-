@@ -171,6 +171,49 @@ html, body, #root {
 }
 
 @media (max-width: 768px) {
+  .form-grid,
+  .responsive-form-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.75rem !important;
+  }
+  .form-grid > *,
+  .responsive-form-grid > *,
+  .keep-grid-cols > * {
+    min-width: 0 !important;
+  }
+  .glass-panel:not(.printable-area):not(.print-a4-sheet) {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: clip !important;
+    box-sizing: border-box !important;
+  }
+  .glass-panel:not(.printable-area):not(.print-a4-sheet) > *,
+  form,
+  form > *,
+  [role="dialog"]:not(.printable-area):not(.print-a4-sheet) form > * {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .glass-panel:not(.printable-area):not(.print-a4-sheet) input:not([type="checkbox"]):not([type="radio"]),
+  .glass-panel:not(.printable-area):not(.print-a4-sheet) select,
+  .glass-panel:not(.printable-area):not(.print-a4-sheet) textarea,
+  [role="dialog"]:not(.printable-area):not(.print-a4-sheet) input:not([type="checkbox"]):not([type="radio"]),
+  [role="dialog"]:not(.printable-area):not(.print-a4-sheet) select,
+  [role="dialog"]:not(.printable-area):not(.print-a4-sheet) textarea,
+  .modal-overlay input:not([type="checkbox"]):not([type="radio"]),
+  .modal-overlay select,
+  .modal-overlay textarea,
+  .modal-backdrop input:not([type="checkbox"]):not([type="radio"]),
+  .modal-backdrop select,
+  .modal-backdrop textarea,
+  form input:not([type="checkbox"]):not([type="radio"]),
+  form select,
+  form textarea {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
   .ent-header-bar,
   .ent-filter-bar,
   .ent-toolbar {
@@ -183,10 +226,26 @@ html, body, #root {
   .modal-overlay > div:not(.printable-area):not(.print-a4-sheet),
   .modal-overlay > form,
   .modal-backdrop > div:not(.printable-area):not(.print-a4-sheet),
-  .modal-backdrop > form {
+  .modal-backdrop > form,
+  [role="dialog"]:not(.printable-area):not(.print-a4-sheet) {
     max-width: calc(100vw - 16px) !important;
     max-height: calc(100dvh - 24px) !important;
   }
+}
+
+@media (max-width: 480px) {
+  .glass-panel:not(.p-0):not(.printable-area):not(.print-a4-sheet) {
+    padding: 0.9rem !important;
+  }
+}
+
+.keep-grid-cols > * {
+  min-width: 0;
+}
+
+.erp-token-wrap {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- 5. Print (invoice / challan / work order) ---------- */

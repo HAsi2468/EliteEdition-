@@ -8777,7 +8777,9 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                                   const cardData = msg.activityMeta.recordData;
                                                   const moduleLabel = msg.activityMeta.module === 'DesignerScreen'
                                                     ? '🎨 Designer Screen'
-                                                    : (isJobCard ? '📄 JOB CARD PDF' : `🃏 ${msg.activityMeta.module}`);
+                                                    : (msg.activityMeta.module === 'Printing' || msg.activityMeta.action === 'EDP_EXEC_SUMMARY_REPORT')
+                                                      ? '🖨️ Printing'
+                                                      : (isJobCard ? '📄 JOB CARD PDF' : `🃏 ${msg.activityMeta.module}`);
                                                   const refTitle = msg.activityMeta.recordRef
                                                     || (cardData?.pendingCount != null ? `${cardData.pendingCount} Open Sample Design(s)` : '');
 
@@ -10627,7 +10629,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
             <form onSubmit={handleCreateGroupSubmit} style={{ padding: '1.2rem 1.4rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
 
               {/* Group Name & Department */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px' }}>
                     Group Name *
@@ -11876,7 +11878,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary, #0f172a)', marginBottom: '4px' }}>
                 Priority
@@ -11906,7 +11908,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary, #0f172a)', marginBottom: '4px' }}>
                 Job / Project Ref
@@ -13137,7 +13139,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                   }}>
                     {dialpadDigits || '—'}
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
                     {['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map((key) => (
                       <button
                         key={key}
@@ -13834,7 +13836,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
               </div>
 
               {/* Phone & Email Row */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary, #0f172a)', marginBottom: '0.3rem' }}>
                     Phone

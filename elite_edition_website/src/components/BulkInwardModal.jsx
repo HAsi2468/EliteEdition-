@@ -902,7 +902,7 @@ export default function BulkInwardModal({ onSubmit, onClose }) {
                   </div>
 
                   {/* Card Middle: Stepper & Buy Price */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '0.6rem', background: '#f8fafc', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '0.6rem', background: '#f8fafc', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
                     <div>
                       <span style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 800, display: 'block', marginBottom: '4px' }}>
                         INWARD QUANTITY
@@ -950,7 +950,7 @@ export default function BulkInwardModal({ onSubmit, onClose }) {
                   </div>
 
                   {/* Card Bottom: Vendor, Facility & Challan */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '0.5rem' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '0.5rem' }}>
                     <div>
                       <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '2px' }}>
                         VENDOR / COMPANY *

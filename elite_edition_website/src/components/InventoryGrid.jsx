@@ -3849,14 +3849,14 @@ export default function InventoryGrid({
             )
           ) : filteredOutwardItems.length === 0 ? (
             <div style={styles.emptyState}>
-              <span style={{ fontSize: '2.8rem' }}>📤</span>
-              <h4 style={{ margin: '0.5rem 0 0.2rem 0', color: '#1e293b', fontSize: '1.1rem' }}>No outward stock dispatches found</h4>
-              <p style={{ fontSize: '0.82rem', color: '#64748b', margin: 0 }}>Try adjusting date filters or record a stock dispatch.</p>
+              <Package size={40} color="var(--text-muted)" aria-hidden="true" />
+              <h4 style={{ margin: '0.5rem 0 0.2rem 0', color: 'var(--text-primary, #1e293b)', fontSize: '1.1rem' }}>No outward stock dispatches found</h4>
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted, #64748b)', margin: 0 }}>Try adjusting date filters or record a stock dispatch.</p>
             </div>
           ) : (
             <>
               <div style={{ overflowX: 'auto', borderRadius: '8px' }}>
-                <table style={{ width: '100%', minWidth: '950px', borderCollapse: 'collapse', background: '#ffffff', fontSize: '0.8rem' }}>
+                <table style={{ width: '100%', minWidth: '950px', borderCollapse: 'collapse', background: 'var(--bg-card, #ffffff)', color: 'var(--text-primary, #1e293b)', fontSize: '0.8rem' }}>
                   <thead>
                     <tr style={{ background: 'var(--bg-th, #f1f5f9)', borderBottom: '2px solid var(--border-light, #cbd5e1)' }}>
                       <th onClick={() => handleOutwardSort('created_date_time')} style={{ ...styles.thSort, padding: '0.65rem 0.5rem', color: 'var(--text-primary, #1e293b)', whiteSpace: 'nowrap' }} title="Sort by Date & Time">

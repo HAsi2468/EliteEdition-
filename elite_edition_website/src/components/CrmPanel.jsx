@@ -721,7 +721,7 @@ export default function CrmPanel({ currentUser, initialSubTab }) {
       </div>
 
       {/* Main Content Grid (List + Details Drawer) */}
-      <div style={{ display: 'grid', gridTemplateColumns: selectedLead ? '1fr 380px' : '1fr', gap: '1.5rem' }}>
+      <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: selectedLead ? '1fr 380px' : '1fr', gap: '1.5rem' }}>
         {/* Leads Table */}
         <div className="glass-panel" style={{ borderRadius: '16px', border: '1px solid var(--border-light)', overflow: 'hidden' }}>
           {loading ? (

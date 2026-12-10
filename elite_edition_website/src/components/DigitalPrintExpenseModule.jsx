@@ -1921,17 +1921,17 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
         <>
           {/* Summary KPI Cards - Horizontally Scrollable Ledger Cards Row */}
           {/* ── Structured Balance Cards Header with Left/Right Scroll Controls ── */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.15rem', padding: '0 2px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.15rem', padding: '0 2px', maxWidth: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%' }}>
               <span style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted, #64748b)' }}>
                 Financial Ledgers &amp; Bank Accounts
               </span>
-              <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '1px 8px', borderRadius: '12px', background: 'rgba(99,102,241,0.08)', color: '#6366f1', border: '1px solid rgba(99,102,241,0.2)' }}>
+              <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 8px', borderRadius: '12px', background: 'rgba(99,102,241,0.08)', color: '#6366f1', border: '1px solid rgba(99,102,241,0.2)', maxWidth: '100%', overflowWrap: 'anywhere' }}>
                 Cash in Hand{effectiveBanks.length > 0 ? ` • ${effectiveBanks.join(' • ')}` : ''}
               </span>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', maxWidth: '100%' }}>
               <button
                 type="button"
                 onClick={() => {
@@ -2139,8 +2139,8 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                 </div>
               </div>
 
-              {/* 4 Metrics Grid (Opening, Cash IN, Cash OUT, Closing) */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.45rem' }}>
+              {/* 4 Metrics Horizontal Track (Opening, Cash IN, Cash OUT, Closing) */}
+              <div className="glass-scroll-track" style={{ gap: '0.45rem', paddingBottom: '4px' }}>
                 {/* 1. Opening */}
                 <div style={{ padding: '0.55rem 0.5rem', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0, overflow: 'hidden' }}>
                   <span style={{ fontSize: '0.66rem', fontWeight: 800, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
@@ -2259,8 +2259,8 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                     </div>
                   </div>
 
-                  {/* 4 Metrics Grid (Opening, Cash IN, Cash OUT, Closing) */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.45rem' }}>
+                  {/* 4 Metrics Horizontal Track (Opening, Cash IN, Cash OUT, Closing) */}
+                  <div className="glass-scroll-track" style={{ gap: '0.45rem', paddingBottom: '4px' }}>
                     {/* 1. Opening */}
                     <div style={{ padding: '0.55rem 0.5rem', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0, overflow: 'hidden' }}>
                       <span style={{ fontSize: '0.66rem', fontWeight: 800, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
@@ -2901,7 +2901,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
               {/* Type Switcher (5 Buttons: Cash IN, Cash OUT, Party, Vendor, Contra) */}
               <div>
                 <label style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', display: 'block', marginBottom: '0.4rem' }}>Transaction Type *</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.45rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '0.45rem' }}>
                   {/* 1. Cash IN */}
                   <button
                     type="button"
@@ -3004,7 +3004,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                   <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#c4b5fd', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <ArrowLeftRight size={15} /> Contra / Internal Fund Transfer &amp; Party Havala
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.5rem' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.5rem' }}>
                     {[
                       { id: 'bank_to_cash', label: '🏦 Bank → 💵 Cash (Withdraw)' },
                       { id: 'cash_to_bank', label: '💵 Cash → 🏦 Bank (Deposit)' },
@@ -3034,7 +3034,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                   </div>
 
                   {contraForm.contraMode === 'party_offset' ? (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                    <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
                       <div>
                         <label style={{ fontSize: '0.72rem', fontWeight: 700, color: '#cbd5e1' }}>Debit Party (Dr.)</label>
                         <input
@@ -3055,7 +3055,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                       </div>
                     </div>
                   ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                    <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
                       <div>
                         <label style={{ fontSize: '0.72rem', fontWeight: 700, color: '#cbd5e1' }}>From Account (Cr.)</label>
                         {contraForm.contraMode === 'cash_to_bank' ? (
@@ -3553,7 +3553,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
               )}
 
               {/* Date & Amount */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Date *</label>
                   <input
@@ -3611,7 +3611,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
               </div>
 
               {/* Category & Payment Mode */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Category *</label>
                   <select
@@ -3835,7 +3835,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
               </div>
 
               {/* Paid To / Received From & Bill No */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                     {formVal.type === 'IN' ? 'Received From' : 'Paid To (Vendor / Person)'}
@@ -3863,7 +3863,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
 
               {/* Optional GST & ITC Details for Expense Register (C-025) */}
               {transactionMode !== 'CONTRA' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', padding: '0.65rem 0.75rem', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.06)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', padding: '0.65rem 0.75rem', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.06)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
                   <div>
                     <label style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>GST Rate (%)</label>
                     <select
@@ -4015,7 +4015,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', fontSize: '0.85rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', background: 'rgba(255,255,255,0.03)', padding: '0.85rem', borderRadius: '8px' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', background: 'rgba(255,255,255,0.03)', padding: '0.85rem', borderRadius: '8px' }}>
                 <div><strong>Voucher No:</strong> {showViewModal.voucherNo}</div>
                 <div><strong>Date:</strong> {showViewModal.date}</div>
                 <div><strong>Category:</strong> {showViewModal.category}</div>
@@ -4093,7 +4093,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
             </div>
 
             <form onSubmit={handleSaveLedgerSettings} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Business Unit / Company</label>
                   <input
@@ -4175,6 +4175,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                   {(settingsForm.banks || []).map((b, idx) => (
                     <div
                       key={b.id || idx}
+                      className="responsive-form-grid"
                       style={{
                         display: 'grid',
                         gridTemplateColumns: '1.4fr 1.2fr 1fr 34px',

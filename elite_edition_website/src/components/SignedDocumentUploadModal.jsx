@@ -472,7 +472,7 @@ export default function SignedDocumentUploadModal({
           )}
 
           {/* Image Slots (Max 2) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.85rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.85rem' }}>
             {[0, 1].map((index) => {
               const img = images[index];
               return (

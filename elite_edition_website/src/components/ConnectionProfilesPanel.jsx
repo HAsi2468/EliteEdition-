@@ -1153,7 +1153,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
             </div>
 
             {/* Quick Action Button Group */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
               <button
                 onClick={() => {
                   if (selectedProfile.common_directory?.primary_phone) {
@@ -1532,7 +1532,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '6px', color: 'var(--text-muted)' }}>
                   Profile Category *
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
                   {[
                     { key: 'VENDOR', label: 'Vendor' },
                     { key: 'EMPLOYEE', label: 'Salaried Staff' },
@@ -1560,7 +1560,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
               </div>
 
               {/* Personal & Contact Details */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: 'var(--text-muted)' }}>
                     Full Name *
@@ -1615,7 +1615,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: 'var(--text-muted)' }}>
                     WhatsApp Number
@@ -1668,7 +1668,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: 'var(--text-muted)' }}>
                     City / Market Hub
@@ -1751,7 +1751,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
               {formData.record_type === 'VENDOR' && (
                 <div style={{ padding: '12px', borderRadius: '10px', background: '#f0fdf4', border: '1px solid #bbf7d0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div style={{ fontWeight: 700, color: '#16a34a', fontSize: '0.82rem' }}>Vendor Specific Fields</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#166534', marginBottom: '3px' }}>Company / Firm Name</label>
                       <input
@@ -1773,7 +1773,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
                       />
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#166534', marginBottom: '3px' }}>Payment Terms</label>
                       <select
@@ -1798,7 +1798,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
                       />
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: '#166534', marginBottom: '2px' }}>Bank A/C</label>
                       <input
@@ -1837,7 +1837,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
               {formData.record_type === 'EMPLOYEE' && (
                 <div style={{ padding: '12px', borderRadius: '10px', background: '#eef2ff', border: '1px solid #c7d2fe', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div style={{ fontWeight: 700, color: '#4f46e5', fontSize: '0.82rem' }}>Staff & Employment Fields</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#3730a3', marginBottom: '3px' }}>Department</label>
                       <select
@@ -1863,7 +1863,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
                       />
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#3730a3', marginBottom: '3px' }}>Monthly Salary (₹)</label>
                       <input
@@ -1891,7 +1891,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
               {formData.record_type === 'WORKER' && (
                 <div style={{ padding: '12px', borderRadius: '10px', background: '#f0f9ff', border: '1px solid #bae6fd', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div style={{ fontWeight: 700, color: '#0284c7', fontSize: '0.82rem' }}>Factory Worker Setup</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#0369a1', marginBottom: '3px' }}>Designation / Role</label>
                       <input
@@ -1913,7 +1913,7 @@ export default function ConnectionProfilesPanel({ currentUser, onSwitchToDirecto
                       />
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: '#0369a1', marginBottom: '2px' }}>Wage Model</label>
                       <select

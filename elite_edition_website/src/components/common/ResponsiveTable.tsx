@@ -15,22 +15,22 @@ export interface Column<T> {
 }
 
 export const tw = {
-  wrap: 'relative max-w-full overflow-auto max-h-[70vh] supports-[height:100dvh]:max-h-[70dvh] overscroll-x-contain rounded-lg border border-slate-200',
-  table: 'w-max min-w-full border-separate border-spacing-0 text-sm',
-  th: 'sticky top-0 z-[2] bg-slate-50 px-3 py-2 text-left font-semibold whitespace-nowrap border-b border-slate-200 min-w-[96px]',
-  td: 'bg-white px-3 py-2 border-b border-slate-100 align-middle min-w-[96px] max-w-[200px] sm:max-w-[280px]',
+  wrap: 'relative max-w-full overflow-auto max-h-[70vh] supports-[height:100dvh]:max-h-[70dvh] overscroll-x-contain rounded-lg border [border-color:var(--border-color,#e2e8f0)]',
+  table: 'w-max min-w-full border-separate border-spacing-0 text-sm [color:var(--text-primary,#0f172a)]',
+  th: 'sticky top-0 z-[2] [background:var(--bg-th,#f8fafc)] [color:var(--text-primary,#0f172a)] px-3 py-2 text-left font-semibold whitespace-nowrap border-b [border-color:var(--border-color,#e2e8f0)] min-w-[96px]',
+  td: '[background:var(--bg-card,#ffffff)] [color:var(--text-primary,#0f172a)] px-3 py-2 border-b [border-color:var(--border-light,#f1f5f9)] align-middle min-w-[96px] max-w-[200px] sm:max-w-[280px]',
   truncate: 'block truncate',
   num: 'text-right tabular-nums whitespace-nowrap',
-  actionsTh: 'sticky right-0 top-0 z-[3] bg-slate-50 px-3 py-2 border-b border-slate-200 w-px whitespace-nowrap shadow-[-6px_0_6px_-6px_rgba(15,23,42,.25)]',
-  actionsTd: 'sticky right-0 z-[1] bg-white px-2 py-1 border-b border-slate-100 w-px whitespace-nowrap shadow-[-6px_0_6px_-6px_rgba(15,23,42,.25)]',
+  actionsTh: 'sticky right-0 top-0 z-[3] [background:var(--bg-th,#f8fafc)] [color:var(--text-primary,#0f172a)] px-3 py-2 border-b [border-color:var(--border-color,#e2e8f0)] w-px whitespace-nowrap shadow-[-6px_0_6px_-6px_rgba(15,23,42,.25)]',
+  actionsTd: 'sticky right-0 z-[1] [background:var(--bg-card,#ffffff)] [color:var(--text-primary,#0f172a)] px-2 py-1 border-b [border-color:var(--border-light,#f1f5f9)] w-px whitespace-nowrap shadow-[-6px_0_6px_-6px_rgba(15,23,42,.25)]',
   touch: 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center touch-manipulation',
   input: 'min-h-[44px] text-base', // text-base = 16px: no iOS focus zoom
-  backdrop: 'fixed inset-0 z-[1000] flex items-end sm:items-center justify-center bg-slate-900/50 overscroll-contain sm:p-[max(12px,env(safe-area-inset-top))]',
-  modal: 'flex w-full sm:w-[min(100%,640px)] flex-col overflow-hidden bg-white rounded-t-xl sm:rounded-xl max-h-[100vh] supports-[height:100dvh]:max-h-[100dvh] sm:max-h-[calc(100dvh-24px)]',
-  modalHeader: 'flex flex-none items-center justify-between gap-2 border-b border-slate-200 px-4 py-3',
+  backdrop: 'fixed inset-0 z-[1000] flex items-end sm:items-center justify-center bg-slate-900/60 overscroll-contain sm:p-[max(12px,env(safe-area-inset-top))]',
+  modal: 'flex w-full sm:w-[min(100%,640px)] flex-col overflow-hidden [background:var(--bg-modal,#ffffff)] [color:var(--text-primary,#0f172a)] rounded-t-xl sm:rounded-xl max-h-[100vh] supports-[height:100dvh]:max-h-[100dvh] sm:max-h-[calc(100dvh-24px)]',
+  modalHeader: 'flex flex-none items-center justify-between gap-2 border-b [border-color:var(--border-color,#e2e8f0)] px-4 py-3',
   modalTitle: 'min-w-0 truncate font-semibold',
   modalBody: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 [scroll-padding-bottom:96px]',
-  modalFooter: 'sticky bottom-0 flex flex-none flex-wrap justify-end gap-2 border-t border-slate-200 bg-white px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] [&>*]:min-h-[44px] [&>*]:flex-1 sm:[&>*]:flex-none',
+  modalFooter: 'sticky bottom-0 flex flex-none flex-wrap justify-end gap-2 border-t [border-color:var(--border-color,#e2e8f0)] [background:var(--bg-modal,#ffffff)] px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] [&>*]:min-h-[44px] [&>*]:flex-1 sm:[&>*]:flex-none',
 } as const;
 
 export function ResponsiveTable<T>({ rows, columns, rowKey, actions, caption }: {

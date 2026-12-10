@@ -315,11 +315,26 @@ export function GlobalSearchModal({ isOpen, onClose, onSelectResult, activeCompa
       return { item, score };
     }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).map(x => x.item);
 
+    const COMPANY_CATEGORY_MAP = {
+      digital_print: 'Elite Digital Print',
+      elite_edition: 'Elite Edition',
+      elite_fabtex: 'Elite Fabtex',
+      sobise: 'Sobise',
+      ethno_wear: 'Ethno wear',
+      yamunaji: 'Yamunaji',
+      elite_online: 'Elite Online',
+      stitching: 'Elite Stitching'
+    };
+    const activeCat = COMPANY_CATEGORY_MAP[activeCompanyId] || '';
+
     const scoredNav = screenNavItems.map(item => {
       const s1 = fuzzyScore(item.title, q);
       const s2 = fuzzyScore(item.subtitle, q);
       const s3 = fuzzyScore(item.badge, q);
-      const score = Math.max(s1, s2 * 0.7, s3 * 0.6);
+      let score = Math.max(s1, s2 * 0.7, s3 * 0.6);
+      if (score > 0 && activeCat && item.badge === activeCat) {
+        score += 50;
+      }
       return { item, score };
     }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).map(x => x.item);
 
@@ -327,7 +342,7 @@ export function GlobalSearchModal({ isOpen, onClose, onSelectResult, activeCompa
       filteredActions: scoredActions,
       filteredNavigation: scoredNav
     };
-  }, [searchTerm, screenNavItems]);
+  }, [searchTerm, screenNavItems, activeCompanyId]);
 
   // Combine items by category tab
   const displayedItems = useMemo(() => {

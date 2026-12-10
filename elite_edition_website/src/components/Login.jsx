@@ -166,8 +166,21 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
               </div>
 
               <div style={styles.inputGroup}>
-                <div style={styles.labelRow}>
-                  <label htmlFor="employee-login-pin" style={styles.label}>Login PIN</label>
+                <label htmlFor="employee-login-pin" style={styles.label}>Login PIN</label>
+                <div style={styles.passwordWrap}>
+                  <input
+                    id="employee-login-pin"
+                    name="pin"
+                    type={showPassword ? 'text' : 'password'}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={8}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                    placeholder="Enter 4–8 digit PIN"
+                    style={{ ...styles.input, paddingRight: '78px' }}
+                    required
+                  />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
@@ -179,19 +192,6 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
                     <span>{showPassword ? 'Hide' : 'Show'}</span>
                   </button>
                 </div>
-                <input
-                  id="employee-login-pin"
-                  name="pin"
-                  type={showPassword ? 'text' : 'password'}
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={8}
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                  placeholder="Enter 4–8 digit PIN"
-                  style={styles.input}
-                  required
-                />
                 <span style={{ fontSize: '0.72rem', color: '#cbd5e1', marginTop: '0.2rem' }}>
                   First time onboarding? Try the last 4 digits of your mobile number.
                 </span>
@@ -215,8 +215,19 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
               </div>
 
               <div style={styles.inputGroup}>
-                <div style={styles.labelRow}>
-                  <label htmlFor="erp-login-password" style={styles.label}>Password</label>
+                <label htmlFor="erp-login-password" style={styles.label}>Password</label>
+                <div style={styles.passwordWrap}>
+                  <input
+                    id="erp-login-password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    style={{ ...styles.input, paddingRight: '78px' }}
+                    required
+                  />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
@@ -228,17 +239,6 @@ export default function Login({ onLoginSuccess, onSwitchToClient }) {
                     <span>{showPassword ? 'Hide' : 'Show'}</span>
                   </button>
                 </div>
-                <input
-                  id="erp-login-password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  style={styles.input}
-                  required
-                />
               </div>
             </>
           )}
@@ -343,19 +343,30 @@ const styles = {
     textTransform: 'uppercase',
     letterSpacing: '0.04em',
   },
+  passwordWrap: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+  },
   toggleBtn: {
+    position: 'absolute',
+    right: '4px',
+    top: '50%',
+    transform: 'translateY(-50%)',
     background: 'none',
     border: 'none',
     color: '#38bdf8',
     fontSize: '0.75rem',
     fontWeight: '700',
     cursor: 'pointer',
-    padding: '6px 10px',
-    minHeight: '36px',
+    padding: '0 10px',
+    minHeight: '44px',
+    minWidth: '44px',
     display: 'inline-flex',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: '4px',
-    borderRadius: '6px',
+    borderRadius: '8px',
   },
   input: {
     width: '100%',

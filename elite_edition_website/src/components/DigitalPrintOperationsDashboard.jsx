@@ -1514,7 +1514,7 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
           </div>
 
           {/* Shift split boxes */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
             {['Morning', 'Night'].map(sName => {
               const sObj = printing.shiftBreakdown?.find(s => s.shift.toLowerCase() === sName.toLowerCase()) || { meters: 0, jobsCount: 0 };
               return (
@@ -1723,10 +1723,10 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
 
         {/* Grando Ink Canisters */}
         <div style={{ marginBottom: '1.25rem' }}>
-          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#38bdf8', marginBottom: '0.5rem', letterSpacing: '0.03em' }}>
-            🖨️ GRANDO INK CANISTERS (LITERS)
+          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#38bdf8', marginBottom: '0.5rem', letterSpacing: '0.03em', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Printer size={14} aria-hidden="true" /> GRANDO INK CANISTERS (LITERS)
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem' }}>
+          <div className="glass-scroll-track">
             {[
               { code: 'C', name: 'Cyan (C)', color: '#38bdf8', border: 'rgba(56, 189, 248, 0.35)', val: rawMaterials.inkStock?.grando?.C || 0 },
               { code: 'M', name: 'Magenta (M)', color: '#f472b6', border: 'rgba(244, 114, 182, 0.35)', val: rawMaterials.inkStock?.grando?.M || 0 },
@@ -1739,8 +1739,8 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
                 <div style={{ fontSize: '1.35rem', fontWeight: 900, color: ink.color, marginTop: '2px' }}>
                   {ink.val} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>L</span>
                 </div>
-                <div style={{ fontSize: '0.7rem', color: ink.val < 3 ? '#f87171' : '#34d399', fontWeight: 700, marginTop: '2px' }}>
-                  {ink.val < 3 ? '⚠️ Low Stock' : '✓ Normal'}
+                <div style={{ fontSize: '0.7rem', color: ink.val < 3 ? '#f87171' : '#34d399', fontWeight: 700, marginTop: '2px', display: 'inline-flex', alignItems: 'center', gap: '4px', justifyContent: 'center' }}>
+                  {ink.val < 3 ? <><AlertTriangle size={12} aria-hidden="true" /> Low Stock</> : <><CheckCircle2 size={12} aria-hidden="true" /> Normal</>}
                 </div>
               </div>
             ))}
@@ -1749,10 +1749,10 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
 
         {/* PrintDot Ink Canisters */}
         <div>
-          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#38bdf8', marginBottom: '0.5rem', letterSpacing: '0.03em' }}>
-            🖨️ PRINTDOT INK CANISTERS (LITERS)
+          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#38bdf8', marginBottom: '0.5rem', letterSpacing: '0.03em', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Printer size={14} aria-hidden="true" /> PRINTDOT INK CANISTERS (LITERS)
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem' }}>
+          <div className="glass-scroll-track">
             {[
               { code: 'C', name: 'Cyan (C)', color: '#38bdf8', border: 'rgba(56, 189, 248, 0.35)', val: rawMaterials.inkStock?.printdot?.C || 0 },
               { code: 'M', name: 'Magenta (M)', color: '#f472b6', border: 'rgba(244, 114, 182, 0.35)', val: rawMaterials.inkStock?.printdot?.M || 0 },
@@ -1764,8 +1764,8 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
                 <div style={{ fontSize: '1.35rem', fontWeight: 900, color: ink.color, marginTop: '2px' }}>
                   {ink.val} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>L</span>
                 </div>
-                <div style={{ fontSize: '0.7rem', color: ink.val < 3 ? '#f87171' : '#34d399', fontWeight: 700, marginTop: '2px' }}>
-                  {ink.val < 3 ? '⚠️ Low Stock' : '✓ Normal'}
+                <div style={{ fontSize: '0.7rem', color: ink.val < 3 ? '#f87171' : '#34d399', fontWeight: 700, marginTop: '2px', display: 'inline-flex', alignItems: 'center', gap: '4px', justifyContent: 'center' }}>
+                  {ink.val < 3 ? <><AlertTriangle size={12} aria-hidden="true" /> Low Stock</> : <><CheckCircle2 size={12} aria-hidden="true" /> Normal</>}
                 </div>
               </div>
             ))}
@@ -1799,7 +1799,7 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
               </button>
             )}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div style={{ background: 'rgba(16, 185, 129, 0.12)', padding: '0.85rem', borderRadius: '8px', border: '1px solid rgba(16, 185, 129, 0.32)' }}>
               <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#34d399' }}>📥 Fabric Inward Today</div>
               <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#ffffff', marginTop: '2px' }}>
@@ -1841,7 +1841,7 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
               </button>
             )}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div style={{ background: 'rgba(239, 68, 68, 0.12)', padding: '0.85rem', borderRadius: '12px', border: '1px solid rgba(239, 68, 68, 0.32)' }}>
               <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f87171' }}>⚠️ Open Complaints</div>
               <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#ffffff', marginTop: '2px' }}>
@@ -1885,7 +1885,7 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
               )}
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.85rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.85rem' }}>
             <div style={{ background: 'rgba(239, 68, 68, 0.12)', padding: '0.85rem', borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#f87171' }}>💸 Today Expenses</div>
               <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#ffffff', marginTop: '2px' }}>

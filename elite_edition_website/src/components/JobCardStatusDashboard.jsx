@@ -359,11 +359,20 @@ export default function JobCardStatusDashboard({ onSelectCard, department = 'dig
       </div>
 
       {/* ── 3 STAGE SUMMARY CARDS (PRINTING, FUSING, DELIVERY) ────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+      <div className="glass-scroll-track">
         
         {/* 1. PRINTING STAGE CARD */}
-        <div 
+        <div
+          role="button"
+          tabIndex={0}
+          aria-pressed={activeStageTab === 'print_pending'}
           onClick={() => setActiveStageTab('print_pending')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setActiveStageTab('print_pending');
+            }
+          }}
           style={{
             background: activeStageTab === 'print_pending' ? '#eff6ff' : '#ffffff',
             border: activeStageTab === 'print_pending' ? '2px solid #3b82f6' : '1px solid #cbd5e1',
@@ -418,8 +427,17 @@ export default function JobCardStatusDashboard({ onSelectCard, department = 'dig
         </div>
 
         {/* 2. FUSING STAGE CARD */}
-        <div 
+        <div
+          role="button"
+          tabIndex={0}
+          aria-pressed={activeStageTab === 'fusing_pending'}
           onClick={() => setActiveStageTab('fusing_pending')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setActiveStageTab('fusing_pending');
+            }
+          }}
           style={{
             background: activeStageTab === 'fusing_pending' ? '#fffbe6' : '#ffffff',
             border: activeStageTab === 'fusing_pending' ? '2px solid #d97706' : '1px solid #cbd5e1',
@@ -473,8 +491,17 @@ export default function JobCardStatusDashboard({ onSelectCard, department = 'dig
         </div>
 
         {/* 3. DELIVERY STAGE CARD */}
-        <div 
+        <div
+          role="button"
+          tabIndex={0}
+          aria-pressed={activeStageTab === 'delivery_pending'}
           onClick={() => setActiveStageTab('delivery_pending')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setActiveStageTab('delivery_pending');
+            }
+          }}
           style={{
             background: activeStageTab === 'delivery_pending' ? '#f0fdf4' : '#ffffff',
             border: activeStageTab === 'delivery_pending' ? '2px solid #10b981' : '1px solid #cbd5e1',
@@ -530,7 +557,7 @@ export default function JobCardStatusDashboard({ onSelectCard, department = 'dig
       </div>
 
       {/* ── FILTER TOOLBAR & TAB SWITCHER ────────────────────────────────────── */}
-      <div className="glass-panel" style={{ padding: '1rem 1.25rem', background: '#ffffff', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
+      <div className="glass-panel" style={{ padding: '1rem 1.25rem', background: 'var(--bg-card, #ffffff)', borderRadius: '12px', border: '1px solid var(--border-color, #cbd5e1)' }}>
         <div style={{ display: 'flex', gap: '0.8rem', alignItems: 'center', flexWrap: 'wrap' }}>
           
           {/* Search Box */}
@@ -564,35 +591,45 @@ export default function JobCardStatusDashboard({ onSelectCard, department = 'dig
           {/* Stage Filter Tabs */}
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
             {[
-              { id: 'all_pending', label: '⚠️ All Pending Cards', count: cards.filter(c => !(c.printStatus||'').includes('Done') || !(c.fusingStatus||'').includes('Done') || !(c.deliveryStatus||'').includes('Done')).length },
-              { id: 'print_pending', label: '🖨️ Print Pending (PP)', count: analytics.printPendingCount },
-              { id: 'fusing_pending', label: '🔥 Fusing Pending (FP)', count: analytics.fusingPendingCount },
-              { id: 'delivery_pending', label: '🚚 Delivery Pending (DP)', count: analytics.deliveryPendingCount }
-            ].map(t => (
-              <button
-                key={t.id}
-                onClick={() => setActiveStageTab(t.id)}
-                style={{
-                  padding: '0.45rem 0.8rem',
-                  fontSize: '0.78rem',
-                  fontWeight: 800,
-                  borderRadius: '8px',
-                  border: activeStageTab === t.id ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
-                  background: activeStageTab === t.id ? '#eff6ff' : '#ffffff',
-                  color: activeStageTab === t.id ? '#1d4ed8' : '#475569',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                {t.label} ({t.count})
-              </button>
-            ))}
+              { id: 'all_pending', label: 'All Pending Cards', Icon: AlertCircle, count: cards.filter(c => !(c.printStatus||'').includes('Done') || !(c.fusingStatus||'').includes('Done') || !(c.deliveryStatus||'').includes('Done')).length },
+              { id: 'print_pending', label: 'Print Pending (PP)', Icon: Printer, count: analytics.printPendingCount },
+              { id: 'fusing_pending', label: 'Fusing Pending (FP)', Icon: Flame, count: analytics.fusingPendingCount },
+              { id: 'delivery_pending', label: 'Delivery Pending (DP)', Icon: Truck, count: analytics.deliveryPendingCount }
+            ].map(t => {
+              const TabIcon = t.Icon;
+              const isActive = activeStageTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setActiveStageTab(t.id)}
+                  style={{
+                    padding: '0.45rem 0.8rem',
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    borderRadius: '8px',
+                    border: isActive ? '1.5px solid #2563eb' : '1px solid var(--border-color, #cbd5e1)',
+                    background: isActive ? 'rgba(37, 99, 235, 0.14)' : 'var(--bg-surface-elevated, #ffffff)',
+                    color: isActive ? '#3b82f6' : 'var(--text-secondary, #475569)',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <TabIcon size={14} aria-hidden="true" />
+                  <span>{t.label} ({t.count})</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
 
       {/* ── PENDING CARDS DETAILED TABLE ──────────────────────────────────────── */}
-      <div className="glass-panel" style={{ padding: 0, overflowX: 'auto', background: '#ffffff', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
+      <div className="glass-panel" style={{ padding: 0, overflowX: 'auto', background: 'var(--bg-card, #ffffff)', borderRadius: '12px', border: '1px solid var(--border-color, #cbd5e1)' }}>
         {loading ? (
           <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
             <RefreshCw size={28} className="spin-loader" style={{ marginBottom: '0.5rem', color: '#3b82f6' }} />

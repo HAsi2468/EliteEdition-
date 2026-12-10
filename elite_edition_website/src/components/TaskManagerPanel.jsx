@@ -3866,14 +3866,14 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
             </div>
 
             {/* Days of Week Header */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', background: '#f8fafc', border: '1px solid var(--border-light)', borderRadius: '8px 8px 0 0', textAlign: 'center', padding: '0.45rem 0', fontWeight: 800, fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            <div className="keep-grid-cols" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', background: '#f8fafc', border: '1px solid var(--border-light)', borderRadius: '8px 8px 0 0', textAlign: 'center', padding: '0.45rem 0', fontWeight: 800, fontSize: '0.72rem', color: 'var(--text-muted)' }}>
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
                 <div key={d}>{d}</div>
               ))}
             </div>
 
             {/* Calendar Cells Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gridAutoRows: 'minmax(110px, 1fr)', flex: 1, minHeight: 0, overflowY: 'auto', border: '1px solid var(--border-light)', borderTop: 'none', borderRadius: '0 0 8px 8px' }}>
+            <div className="keep-grid-cols" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gridAutoRows: 'minmax(110px, 1fr)', flex: 1, minHeight: 0, overflowY: 'auto', border: '1px solid var(--border-light)', borderTop: 'none', borderRadius: '0 0 8px 8px' }}>
               {calendarGridDays.map((cell, idx) => {
                 const isToday = cell.date.toDateString() === new Date().toDateString();
                 const dayTasks = filteredTasks.filter((t) => t.dueDate && new Date(t.dueDate).toDateString() === cell.date.toDateString());
@@ -4576,7 +4576,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
 
               {/* 2. Paper Size & Orientation Quick Pickers */}
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '0.75rem 0.9rem', marginBottom: '1rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
                   
                   {/* Paper Size */}
                   <div>
@@ -4832,7 +4832,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
               </div>
 
               {/* Assigned By, Priority & Due Date */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
                     Assigned By (Creator)
@@ -5194,7 +5194,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 0.8fr', gap: '0.65rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 0.8fr', gap: '0.65rem' }}>
                 <div>
                   <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
                     Project / JC Ref (Opt)
@@ -5502,7 +5502,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
               </div>
 
               {/* Priority, Department & Due Date */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
                     Priority
@@ -5885,7 +5885,7 @@ export default function TaskManagerPanel({ currentUser, onNavigateTab, groupFilt
               </div>
 
               {/* Project Ref, Lot No & Est Hours */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 0.8fr', gap: '0.65rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 0.8fr', gap: '0.65rem' }}>
                 <div>
                   <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
                     Project / JC Ref (Opt)

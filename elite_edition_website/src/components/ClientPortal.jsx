@@ -1962,12 +1962,7 @@ export default function ClientPortal({ client, onLogout }) {
               <OrderTrackingStepper ord={selectedOrderDetails} />
 
               {/* Top Overview Cards */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                gap: '0.75rem',
-                marginBottom: '1.25rem'
-              }}>
+              <div className="glass-scroll-track" style={{ marginBottom: '1.25rem' }}>
                 <div style={{ background: '#ffffff', border: '1px solid #dbeafe', borderRadius: '10px', padding: '0.8rem', boxShadow: '0 1px 3px rgba(37,99,235,0.05)' }}>
                   <div style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>Status</div>
                   <div style={{ marginTop: '5px' }}>
@@ -2523,7 +2518,7 @@ export function OrderTrackingStepper({ ord, compact = false }) {
         }} />
 
         {/* 5 Stages Grid */}
-        <div style={{
+        <div className="keep-grid-cols" style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(5, 1fr)',
           position: 'relative',
