@@ -1256,10 +1256,11 @@ async function processEdpPrintingMessage({ room, message, user, io = null }) {
 
     try {
       const attachment = message.attachment || null;
+      const attachmentUrl = String(attachment?.fileUrl || attachment?.url || '').trim();
       const text = String(message.content || '').trim();
       if (isManualOrHelpDocument({ attachment, content: text })) return;
 
-      if (!attachment && isHelpOrManualCommand(text)) {
+      if (!attachmentUrl && isHelpOrManualCommand(text)) {
         await handleManualOrHelpCommand({ room, message, io });
         return;
       }

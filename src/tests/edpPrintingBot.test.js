@@ -194,3 +194,14 @@ test('formatConsumablesMessage, formatScorecardMessage, and resolveScorecardWind
   assert.equal(win.dateStart, '2026-11-30');
   assert.equal(win.dateEnd, '2026-12-06');
 });
+
+test('isHelpOrManualCommand accepts ?, help, commands, and Mongoose empty attachment subdoc does not block help', () => {
+  const { isHelpOrManualCommand } = require('../services/botGroupManuals.service');
+  const { ChatMessage } = require('../db/models');
+  const doc = new ChatMessage({ roomId: new mongoose.Types.ObjectId(), senderId: new mongoose.Types.ObjectId(), content: '?', type: 'text' });
+  const attachmentUrl = String(doc.attachment?.fileUrl || doc.attachment?.url || '').trim();
+  assert.equal(attachmentUrl, '');
+  assert.equal(isHelpOrManualCommand(doc.content), true);
+  assert.equal(isHelpOrManualCommand('help'), true);
+  assert.equal(isHelpOrManualCommand('commands'), true);
+});

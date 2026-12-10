@@ -159,7 +159,7 @@ function isManualOrHelpDocument({ attachment, content } = {}) {
 function isHelpOrManualCommand(text) {
   const clean = String(text || '').trim();
   if (!clean) return false;
-  return /^(?:\/?(?:help|manual|guide|instructions)|\?|how\s+to\s+use)$/i.test(clean);
+  return /^(?:\/?(?:help|manual|guide|instructions|commands?)(?:\s+(?:hindi|gujarati|english|hi|gu|en))?|\?|how\s+to\s+use|madad|sahay)$/i.test(clean);
 }
 
 async function resolveOwnerUser() {
