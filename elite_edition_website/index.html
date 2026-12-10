@@ -26,7 +26,7 @@
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon-glass.svg?v=3.0.0" />
     <link rel="alternate icon" type="image/png" href="/Logo.png?v=3.0.0" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -117,8 +117,12 @@
     <script>
       (function () {
         try {
-          var t = localStorage.getItem('elite_erp_theme') || 'dark';
-          if (t !== 'light' && t !== 'dark') t = 'dark';
+          var isManual = localStorage.getItem('elite_erp_theme_manual') === '1';
+          var saved = localStorage.getItem('elite_erp_theme');
+          var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var t = isManual && (saved === 'light' || saved === 'dark')
+            ? saved
+            : (sysDark ? 'dark' : (saved === 'light' ? 'light' : 'dark'));
           document.documentElement.setAttribute('data-theme', t);
           document.documentElement.style.colorScheme = t;
           if (t === 'light') {

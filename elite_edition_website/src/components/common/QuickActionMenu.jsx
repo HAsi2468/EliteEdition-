@@ -155,7 +155,7 @@ export default function QuickActionMenu({
           gap: '6px',
           boxShadow: '0 2px 8px rgba(37, 99, 235, 0.35)',
           transition: 'all 0.15s ease',
-          minHeight: '38px',
+          minHeight: '44px',
           whiteSpace: 'nowrap'
         }}
         aria-haspopup="true"

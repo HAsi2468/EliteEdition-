@@ -106,6 +106,7 @@ export function ErpTh({
         <span>{children}</span>
         {!hideSort && columnKey && (
           <span
+            aria-hidden="true"
             style={{
               display: 'inline-flex',
               flexDirection: 'column',
@@ -123,13 +124,8 @@ export function ErpTh({
               userSelect: 'none',
             }}
           >
-            <button
-              type="button"
-              onClick={handleAscClick}
-              title={`Sort ${titleText} Ascending`}
-              aria-label={`Sort ${titleText} Ascending`}
+            <span
               style={{
-                all: 'unset',
                 boxSizing: 'border-box',
                 display: 'flex',
                 alignItems: 'center',
@@ -137,11 +133,8 @@ export function ErpTh({
                 width: '10px',
                 height: '5px',
                 maxHeight: '5px',
-                cursor: 'pointer',
                 padding: 0,
                 margin: 0,
-                border: 'none',
-                background: 'transparent',
                 lineHeight: 0,
                 flexShrink: 0,
               }}
@@ -149,14 +142,9 @@ export function ErpTh({
               <svg width="8" height="5" viewBox="0 0 8 5" fill="none" style={{ display: 'block' }}>
                 <path d="M4 0.5L7.5 4.5H0.5L4 0.5Z" fill={isAsc ? '#2563eb' : '#cbd5e1'} />
               </svg>
-            </button>
-            <button
-              type="button"
-              onClick={handleDescClick}
-              title={`Sort ${titleText} Descending`}
-              aria-label={`Sort ${titleText} Descending`}
+            </span>
+            <span
               style={{
-                all: 'unset',
                 boxSizing: 'border-box',
                 display: 'flex',
                 alignItems: 'center',
@@ -164,11 +152,8 @@ export function ErpTh({
                 width: '10px',
                 height: '5px',
                 maxHeight: '5px',
-                cursor: 'pointer',
                 padding: 0,
                 margin: 0,
-                border: 'none',
-                background: 'transparent',
                 lineHeight: 0,
                 flexShrink: 0,
               }}
@@ -176,7 +161,7 @@ export function ErpTh({
               <svg width="8" height="5" viewBox="0 0 8 5" fill="none" style={{ display: 'block' }}>
                 <path d="M4 4.5L0.5 0.5H7.5L4 4.5Z" fill={isDesc ? '#2563eb' : '#cbd5e1'} />
               </svg>
-            </button>
+            </span>
           </span>
         )}
       </div>
@@ -232,19 +217,32 @@ export function MasterCheckboxTh({
         ...style,
       }}
     >
-      <input
-        ref={checkboxRef}
-        type="checkbox"
-        checked={finalChecked}
-        onChange={handleToggle}
-        title={title}
+      <label
         style={{
-          cursor: 'pointer',
-          width: '16px',
-          height: '16px',
-          accentColor: '#2563eb',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          minWidth: '44px',
+          minHeight: '44px',
+          margin: '-10px',
+          cursor: 'pointer'
         }}
-      />
+      >
+        <input
+          ref={checkboxRef}
+          type="checkbox"
+          checked={finalChecked}
+          onChange={handleToggle}
+          title={title}
+          aria-label={title}
+          style={{
+            cursor: 'pointer',
+            width: '18px',
+            height: '18px',
+            accentColor: '#2563eb',
+          }}
+        />
+      </label>
     </th>
   );
 }
@@ -268,18 +266,31 @@ export function RowCheckboxTd({
       }}
       onClick={(e) => e.stopPropagation()}
     >
-      <input
-        type="checkbox"
-        checked={Boolean(checked)}
-        onChange={onChange}
-        title={title}
+      <label
         style={{
-          cursor: 'pointer',
-          width: '16px',
-          height: '16px',
-          accentColor: '#2563eb',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          minWidth: '44px',
+          minHeight: '44px',
+          margin: '-10px',
+          cursor: 'pointer'
         }}
-      />
+      >
+        <input
+          type="checkbox"
+          checked={Boolean(checked)}
+          onChange={onChange}
+          title={title}
+          aria-label={title}
+          style={{
+            cursor: 'pointer',
+            width: '18px',
+            height: '18px',
+            accentColor: '#2563eb',
+          }}
+        />
+      </label>
     </td>
   );
 }

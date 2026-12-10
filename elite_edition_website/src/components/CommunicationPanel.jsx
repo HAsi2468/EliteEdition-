@@ -225,16 +225,11 @@ function CsvDataViewer({ fileUrl, fileName }) {
 
     const loadCsv = async () => {
       let text = null;
-      try {
-        const res = await fetch(fileUrl);
-        if (res.ok) {
-          text = await res.text();
-        }
-      } catch (e) {
-        // Direct fetch failed (e.g. CORS on r2.dev), fallback to download proxy
-      }
+      const isCrossOriginR2 = /^https?:\/\/[^/]*r2\.dev\//i.test(fileUrl) || (
+        typeof window !== 'undefined' && /^https?:\/\//i.test(fileUrl) && !fileUrl.startsWith(window.location.origin)
+      );
 
-      if (!text) {
+      if (isCrossOriginR2) {
         try {
           const proxyUrl = `/v1/upload/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName || 'file.csv')}`;
           const res = await authFetch(proxyUrl);
@@ -248,6 +243,32 @@ function CsvDataViewer({ fileUrl, fileName }) {
           setError(err.message || 'Unable to load preview');
           setLoading(false);
           return;
+        }
+      } else {
+        try {
+          const res = await fetch(fileUrl);
+          if (res.ok) {
+            text = await res.text();
+          }
+        } catch (e) {
+          // Direct fetch failed, fallback to download proxy
+        }
+
+        if (!text) {
+          try {
+            const proxyUrl = `/v1/upload/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName || 'file.csv')}`;
+            const res = await authFetch(proxyUrl);
+            if (res.ok) {
+              text = await res.text();
+            } else {
+              throw new Error('Failed to load spreadsheet stream');
+            }
+          } catch (err) {
+            if (!active) return;
+            setError(err.message || 'Unable to load preview');
+            setLoading(false);
+            return;
+          }
         }
       }
 
@@ -359,14 +380,11 @@ function TextFileViewer({ fileUrl, fileName }) {
 
     const loadText = async () => {
       let text = null;
-      try {
-        const res = await fetch(fileUrl);
-        if (res.ok) text = await res.text();
-      } catch (e) {
-        // Direct fetch failed, fallback to proxy
-      }
+      const isCrossOriginR2 = /^https?:\/\/[^/]*r2\.dev\//i.test(fileUrl) || (
+        typeof window !== 'undefined' && /^https?:\/\//i.test(fileUrl) && !fileUrl.startsWith(window.location.origin)
+      );
 
-      if (text === null) {
+      if (isCrossOriginR2) {
         try {
           const proxyUrl = `/v1/upload/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName || 'file.txt')}`;
           const res = await authFetch(proxyUrl);
@@ -380,6 +398,30 @@ function TextFileViewer({ fileUrl, fileName }) {
           setError(err.message || 'Unable to preview text');
           setLoading(false);
           return;
+        }
+      } else {
+        try {
+          const res = await fetch(fileUrl);
+          if (res.ok) text = await res.text();
+        } catch (e) {
+          // Direct fetch failed, fallback to proxy
+        }
+
+        if (text === null) {
+          try {
+            const proxyUrl = `/v1/upload/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName || 'file.txt')}`;
+            const res = await authFetch(proxyUrl);
+            if (res.ok) {
+              text = await res.text();
+            } else {
+              throw new Error('Failed to load text preview');
+            }
+          } catch (err) {
+            if (!active) return;
+            setError(err.message || 'Unable to preview text');
+            setLoading(false);
+            return;
+          }
         }
       }
 
@@ -454,19 +496,12 @@ function PdfViewer({ fileUrl, fileName, onDownload }) {
 
     const loadPdf = async () => {
       let pdfBlob = null;
+      const isCrossOriginR2 = /^https?:\/\/[^/]*r2\.dev\//i.test(fileUrl) || (
+        typeof window !== 'undefined' && /^https?:\/\//i.test(fileUrl) && !fileUrl.startsWith(window.location.origin)
+      );
 
-      // 1. Try direct fetch first
-      try {
-        const res = await fetch(fileUrl);
-        if (res.ok) {
-          pdfBlob = await res.blob();
-        }
-      } catch (e) {
-        // Direct fetch blocked by CORS or network, proceed to fallback proxy
-      }
-
-      // 2. Fallback to authenticated download proxy
-      if (!pdfBlob) {
+      // 1. Go straight through authenticated download proxy for cross-origin R2 URLs (avoids CORS errors)
+      if (isCrossOriginR2) {
         try {
           const proxyUrl = `/v1/upload/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName || 'document.pdf')}`;
           const res = await authFetch(proxyUrl);
@@ -480,6 +515,32 @@ function PdfViewer({ fileUrl, fileName, onDownload }) {
           setError(err.message || 'Unable to load PDF stream');
           setLoading(false);
           return;
+        }
+      } else {
+        try {
+          const res = await fetch(fileUrl);
+          if (res.ok) {
+            pdfBlob = await res.blob();
+          }
+        } catch (e) {
+          // Direct fetch failed, proceed to fallback proxy
+        }
+
+        if (!pdfBlob) {
+          try {
+            const proxyUrl = `/v1/upload/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName || 'document.pdf')}`;
+            const res = await authFetch(proxyUrl);
+            if (res.ok) {
+              pdfBlob = await res.blob();
+            } else {
+              throw new Error(`Server returned HTTP ${res.status}`);
+            }
+          } catch (err) {
+            if (!active) return;
+            setError(err.message || 'Unable to load PDF stream');
+            setLoading(false);
+            return;
+          }
         }
       }
 
@@ -4756,16 +4817,22 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       }, 60000);
     };
 
-    // 1. Try direct fetch first
-    try {
-      const response = await fetch(url);
-      if (response.ok) {
-        const blob = await response.blob();
-        triggerBlobDownload(blob);
-        return;
+    const isCrossOriginR2 = /^https?:\/\/[^/]*r2\.dev\//i.test(url) || (
+      typeof window !== 'undefined' && /^https?:\/\//i.test(url) && !url.startsWith(window.location.origin)
+    );
+
+    // 1. Direct fetch only for same-origin / blob URLs; skip for R2 to avoid CORS console errors
+    if (!isCrossOriginR2) {
+      try {
+        const response = await fetch(url);
+        if (response.ok) {
+          const blob = await response.blob();
+          triggerBlobDownload(blob);
+          return;
+        }
+      } catch (e) {
+        // Fallback to backend download proxy
       }
-    } catch (e) {
-      // Direct CORS blocked, fallback to backend download proxy
     }
 
     // 2. Fetch via backend download proxy with auth
@@ -6178,11 +6245,13 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
     dispatchErpDeepLink({
       ...target,
+      action: meta.action || '',
       docId: recordId,
       recordId,
       recordRef,
       docNumber: recordRef,
       doc: rawData && rawData._id ? rawData : null,
+      rawData: rawData || null,
     });
     onNavigateTab(target.tab, target.department);
   };
@@ -6960,8 +7029,10 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                               }}
                               className="phoenix-action-btn-neutral"
                               style={{
-                                width: '32px',
-                                height: '32px',
+                                width: '44px',
+                                height: '44px',
+                                minWidth: '44px',
+                                minHeight: '44px',
                                 padding: 0,
                                 marginRight: '2px',
                                 flexShrink: 0
@@ -6987,7 +7058,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                 avatarUrl: isDirect ? (colleague?.avatarUrl || '') : (activeGroup?.avatarUrl || ''),
                                 subtitle: isDirect
                                   ? (colleague?.role || colleague?.department || colleague?.email || 'Team Member')
-                                  : `Group • ${activeGroup?.members?.length || 0} members`,
+                                  : `Group • ${activeGroup?.members?.length || 0} ${(activeGroup?.members?.length || 0) === 1 ? 'member' : 'members'}`,
                                 isOnline: isOn,
                                 isDirect,
                               });
@@ -7063,7 +7134,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                             >
                               <h3 style={{
                                 margin: 0,
-                                fontSize: isMobileScreen ? '0.96rem' : '1.05rem',
+                                fontSize: isMobileScreen ? 'clamp(0.92rem, 3.8vw, 1.05rem)' : '1.05rem',
                                 fontWeight: 800,
                                 color: 'var(--text-primary)',
                                 whiteSpace: 'nowrap',
@@ -7115,7 +7186,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                 >
                                   <Users size={12} color="#2563eb" style={{ flexShrink: 0 }} />
                                   <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    Group • {activeGroup?.members?.length || 0} members
+                                    Group • {activeGroup?.members?.length || 0} {(activeGroup?.members?.length || 0) === 1 ? 'member' : 'members'}
                                   </span>
                                 </button>
                               );
@@ -7167,8 +7238,10 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                             className="phoenix-action-btn-neutral"
                             style={{
                               position: 'relative',
-                              width: isMobileScreen ? 32 : 36,
-                              height: isMobileScreen ? 32 : 36,
+                              width: isMobileScreen ? 44 : 38,
+                              height: isMobileScreen ? 44 : 38,
+                              minWidth: isMobileScreen ? 44 : 38,
+                              minHeight: isMobileScreen ? 44 : 38,
                               color: '#f59e0b',
                               background: 'rgba(245,158,11,0.1)',
                               border: '1px solid rgba(245,158,11,0.25)'
@@ -7176,12 +7249,12 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                             onClick={() => setShowRemindersModal(true)}
                             title={`Scheduled Reminders (${myReminders.length})`}
                           >
-                            <Bell size={isMobileScreen ? 14 : 16} />
+                            <Bell size={isMobileScreen ? 16 : 16} />
                             {myReminders.length > 0 && (
                               <span style={{
                                 position: 'absolute',
-                                top: -4,
-                                right: -4,
+                                top: -2,
+                                right: -2,
                                 minWidth: 16,
                                 height: 16,
                                 borderRadius: 999,
@@ -7199,36 +7272,45 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                             )}
                           </button>
 
-                          {/* ERP Operations Copilot Quick Trigger */}
-                          <button
-                            type="button"
-                            className="phoenix-action-btn-neutral"
-                            style={{
-                              width: isMobileScreen ? 32 : 36,
-                              height: isMobileScreen ? 32 : 36,
-                              color: '#2563eb',
-                              background: 'rgba(37,99,235,0.08)',
-                              border: '1px solid rgba(37,99,235,0.2)'
-                            }}
-                            onClick={() => setShowCopilotModal(true)}
-                            title="Open ERP Operations Copilot"
-                          >
-                            <Zap size={isMobileScreen ? 14 : 16} />
-                          </button>
+                          {/* ERP Operations Copilot Quick Trigger (desktop/tablet; on mobile inside More menu to give header title room) */}
+                          {!isMobileScreen && (
+                            <button
+                              type="button"
+                              className="phoenix-action-btn-neutral"
+                              style={{
+                                width: 38,
+                                height: 38,
+                                minWidth: 38,
+                                minHeight: 38,
+                                color: '#2563eb',
+                                background: 'rgba(37,99,235,0.08)',
+                                border: '1px solid rgba(37,99,235,0.2)'
+                              }}
+                              onClick={() => setShowCopilotModal(true)}
+                              title="Open ERP Operations Copilot"
+                            >
+                              <Zap size={16} />
+                            </button>
+                          )}
 
                           {/* Three Dots More Options Menu */}
                           <div style={{ position: 'relative' }}>
                             <button
                               type="button"
                               className="phoenix-action-btn-neutral"
-                              style={{ width: isMobileScreen ? 32 : 36, height: isMobileScreen ? 32 : 36 }}
+                              style={{
+                                width: isMobileScreen ? 44 : 38,
+                                height: isMobileScreen ? 44 : 38,
+                                minWidth: isMobileScreen ? 44 : 38,
+                                minHeight: isMobileScreen ? 44 : 38
+                              }}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setShowDesktopHeaderMenu(!showDesktopHeaderMenu);
                               }}
                               title="More Conversation Options"
                             >
-                              <MoreVertical size={isMobileScreen ? 14 : 16} />
+                              <MoreVertical size={16} />
                             </button>
 
                             {/* Compact WhatsApp-Style Dropdown Menu (6 Quick Actions + Info Drawer) */}
@@ -7259,7 +7341,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                     type="button"
                                     onClick={() => { setShowDesktopHeaderMenu(false); setShowChatInfoDrawer(true); }}
                                     style={{
-                                      display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 12px',
+                                      display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 12px', minHeight: '44px',
                                       background: 'transparent', border: 'none', borderRadius: '8px', textAlign: 'left',
                                       fontSize: '0.82rem', color: '#f8fafc', cursor: 'pointer', fontWeight: 600
                                     }}
@@ -7267,6 +7349,21 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                     <Info size={14} color="#38bdf8" />
                                     <span>{isDirect ? 'Contact Info & Settings' : 'Group Info & Settings'}</span>
                                   </button>
+
+                                  {isMobileScreen && (
+                                    <button
+                                      type="button"
+                                      onClick={() => { setShowDesktopHeaderMenu(false); setShowCopilotModal(true); }}
+                                      style={{
+                                        display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 12px', minHeight: '44px',
+                                        background: 'transparent', border: 'none', borderRadius: '8px', textAlign: 'left',
+                                        fontSize: '0.82rem', color: '#38bdf8', cursor: 'pointer', fontWeight: 600
+                                      }}
+                                    >
+                                      <Zap size={14} color="#38bdf8" />
+                                      <span>ERP Operations Copilot</span>
+                                    </button>
+                                  )}
 
                                   <button
                                     type="button"
@@ -7431,23 +7528,72 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                 )}
 
                 {/* Pinned Messages Banner */}
-                {messages.some((m) => m.isPinned) && (
-                  <div style={{ background: '#fef3c7', borderBottom: '1px solid #fde68a', padding: '0.45rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.75rem', color: '#92400e', fontWeight: 700, flexShrink: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <Pin size={14} color="#d97706" />
-                      <span>📌 Pinned Banner ({messages.filter((m) => m.isPinned).length}):</span>
-                      <span style={{ fontWeight: 600, color: '#78350f' }}>
-                        {messages.filter((m) => m.isPinned)[0]?.content?.substring(0, 75)}...
-                      </span>
-                    </div>
-                    <button
-                      onClick={() => setShowPinnedOnly(!showPinnedOnly)}
-                      style={{ background: 'none', border: 'none', color: '#b45309', fontWeight: 800, cursor: 'pointer', fontSize: '0.72rem' }}
+                {messages.some((m) => m.isPinned) && (() => {
+                  const pinnedList = messages.filter((m) => m.isPinned);
+                  const rawPinContent = pinnedList[0]?.content || '';
+                  const cleanPinSnippet = rawPinContent
+                    .replace(/\*\*|__|~~|`/g, '')
+                    .replace(/^#+\s*/gm, '')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                  return (
+                    <div
+                      style={{
+                        background: '#fef3c7',
+                        borderBottom: '1px solid #fde68a',
+                        padding: '0.5rem 0.75rem',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '6px 10px',
+                        fontSize: '0.78rem',
+                        color: '#92400e',
+                        fontWeight: 700,
+                        flexShrink: 0,
+                        maxWidth: '100%',
+                        boxSizing: 'border-box',
+                      }}
                     >
-                      {showPinnedOnly ? 'Show All Messages' : 'View Pinned Only →'}
-                    </button>
-                  </div>
-                )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: '1 1 180px', minWidth: 0, overflow: 'hidden' }}>
+                        <Pin size={14} color="#d97706" style={{ flexShrink: 0 }} />
+                        <span style={{ flexShrink: 0 }}>Pinned ({pinnedList.length}):</span>
+                        <span
+                          style={{
+                            fontWeight: 600,
+                            color: '#78350f',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            minWidth: 0,
+                          }}
+                          title={cleanPinSnippet}
+                        >
+                          {cleanPinSnippet.length > 75 ? `${cleanPinSnippet.substring(0, 75)}…` : cleanPinSnippet}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPinnedOnly(!showPinnedOnly)}
+                        style={{
+                          background: 'rgba(217, 119, 6, 0.14)',
+                          border: '1px solid rgba(180, 83, 9, 0.25)',
+                          borderRadius: '6px',
+                          padding: '5px 10px',
+                          minHeight: '36px',
+                          color: '#92400e',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          fontSize: '0.74rem',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {showPinnedOnly ? 'Show All Messages' : 'View Pinned Only →'}
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {/* Messages & Activity Stream Container Wrapper */}
                 <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -7646,24 +7792,21 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                   gap: '4px'
                                 }}
                               >
-                                {/* WhatsApp / Telegram Floating Sticky Date Header (constrained by parent day group) */}
+                                {/* Day Divider Pill (non-sticky so it never obscures scrolled bot headers/replies) */}
                                 <div
                                   className="phoenix-sticky-date-wrapper"
                                   style={{
-                                    position: 'sticky',
-                                    top: 4,
-                                    zIndex: 10,
+                                    position: 'relative',
+                                    zIndex: 2,
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
                                     alignSelf: 'center',
                                     textAlign: 'center',
-                                    padding: '6px 0',
+                                    padding: '10px 0 8px',
                                     pointerEvents: 'none',
                                     width: '100%',
                                     maxWidth: '100%',
-                                    left: 0,
-                                    right: 0,
                                     margin: '0 auto'
                                   }}
                                 >
@@ -7932,7 +8075,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                               color: msg.priority === 'urgent'
                                                 ? (isMe ? '#ffffff' : '#991b1b')
                                                 : (isMe ? '#ffffff' : 'var(--text-primary, #141824)'),
-                                              padding: isStickerOnly ? '2px' : (isImageOnly ? '4px' : (isImageAttachment ? '4px 4px 8px 4px' : '10px 26px 10px 14px')),
+                                              padding: isStickerOnly ? '2px' : (isImageOnly ? '4px' : (isImageAttachment ? '4px 4px 8px 4px' : (isMobileScreen ? '10px 46px 10px 14px' : '10px 38px 10px 14px'))),
                                               borderRadius: isStickerOnly ? '0' : (isImageOnly ? '10px' : '12px'),
                                               border: isStickerOnly
                                                 ? 'none'
@@ -9162,10 +9305,11 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                                               style={{
                                                                 fontWeight: 700,
                                                                 fontSize: '0.84rem',
+                                                                lineHeight: 1.3,
                                                                 color: 'inherit',
-                                                                whiteSpace: 'nowrap',
-                                                                overflow: 'hidden',
-                                                                textOverflow: 'ellipsis'
+                                                                whiteSpace: 'normal',
+                                                                wordBreak: 'break-word',
+                                                                overflowWrap: 'anywhere'
                                                               }}
                                                               title={fileNameDisplay}
                                                             >
@@ -9183,8 +9327,10 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                                               handleDownloadAttachment(msg.attachment.fileUrl, fileNameDisplay);
                                                             }}
                                                             style={{
-                                                              width: 32,
-                                                              height: 32,
+                                                              width: 44,
+                                                              height: 44,
+                                                              minWidth: 44,
+                                                              minHeight: 44,
                                                               borderRadius: '50%',
                                                               background: isMe ? 'rgba(255,255,255,0.2)' : 'rgba(37,99,235,0.1)',
                                                               color: isMe ? '#ffffff' : '#2563eb',
@@ -10490,22 +10636,24 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                           )}
                         </div>
 
-                        {/* 4. GIF Shortcut Button inside pill */}
-                        <button
-                          type="button"
-                          className={`phoenix-pill-btn ${showEmojiPicker && mediaPickerTab === 'gif' ? 'is-active' : ''}`}
-                          title="Send Animated GIF"
-                          onClick={() => {
-                            if (showEmojiPicker && mediaPickerTab === 'gif') {
-                              setShowEmojiPicker(false);
-                            } else {
-                              setMediaPickerTab('gif');
-                              setShowEmojiPicker(true);
-                            }
-                          }}
-                        >
-                          <Film size={19} />
-                        </button>
+                        {/* 4. GIF Shortcut Button inside pill (desktop/tablet; mobile accesses GIF inside Emoji picker to keep Type a message wide) */}
+                        {!isMobileScreen && (
+                          <button
+                            type="button"
+                            className={`phoenix-pill-btn ${showEmojiPicker && mediaPickerTab === 'gif' ? 'is-active' : ''}`}
+                            title="Send Animated GIF"
+                            onClick={() => {
+                              if (showEmojiPicker && mediaPickerTab === 'gif') {
+                                setShowEmojiPicker(false);
+                              } else {
+                                setMediaPickerTab('gif');
+                                setShowEmojiPicker(true);
+                              }
+                            }}
+                          >
+                            <Film size={19} />
+                          </button>
+                        )}
 
                         {/* 5. Quick Schedule Message Button (1-tap when typing) */}
                         {inputMessage.trim().length > 0 && (
@@ -14626,7 +14774,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                   </div>
                   <div style={{ fontWeight: 800, fontSize: '1.05rem', color: '#f8fafc' }}>{titleName}</div>
                   <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '2px' }}>
-                    {isDirectChat ? (peerObj?.email || peerObj?.role || 'Direct Message') : `Group • ${activeGroup.members?.length || 0} members`}
+                    {isDirectChat ? (peerObj?.email || peerObj?.role || 'Direct Message') : `Group • ${activeGroup.members?.length || 0} ${(activeGroup.members?.length || 0) === 1 ? 'member' : 'members'}`}
                   </div>
                 </div>
 

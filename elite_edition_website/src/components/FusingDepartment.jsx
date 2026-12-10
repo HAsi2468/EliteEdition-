@@ -2342,9 +2342,12 @@ export default function FusingDepartment() {
                           border: 'none',
                           color: '#38bdf8',
                           cursor: 'pointer',
-                          padding: '4px',
+                          padding: '8px',
+                          minWidth: '44px',
+                          minHeight: '44px',
                           display: 'flex',
-                          alignItems: 'center'
+                          alignItems: 'center',
+                          justifyContent: 'center'
                         }}
                         title="Open List"
                       >
@@ -2517,13 +2520,15 @@ export default function FusingDepartment() {
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '3px',
+                          justifyContent: 'center',
+                          gap: '4px',
                           background: 'rgba(56, 189, 248, 0.16)',
                           border: '1px solid rgba(56, 189, 248, 0.35)',
                           color: '#38bdf8',
-                          borderRadius: '4px',
-                          padding: '2px 7px',
-                          fontSize: '0.67rem',
+                          borderRadius: '6px',
+                          padding: '4px 10px',
+                          minHeight: '36px',
+                          fontSize: '0.72rem',
                           fontWeight: 700,
                           cursor: 'pointer'
                         }}
@@ -2569,14 +2574,15 @@ export default function FusingDepartment() {
                         <button
                           key={p.label}
                           type="button"
+                          className="fusing-quick-pill"
                           onClick={() => handleFreshMtrChange(finalizeQuarterBlur(p.val))}
                           style={{
-                            padding: '2px 7px',
-                            borderRadius: '5px',
+                            padding: '4px 9px',
+                            borderRadius: '6px',
                             border: '1px solid rgba(52, 211, 153, 0.4)',
                             background: 'rgba(16, 185, 129, 0.14)',
                             color: '#6ee7b7',
-                            fontSize: '0.66rem',
+                            fontSize: '0.72rem',
                             fontWeight: 800,
                             cursor: 'pointer'
                           }}
@@ -2716,18 +2722,19 @@ export default function FusingDepartment() {
                       <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f87171' }}>
                         🧵 1. Fabric Fault
                       </span>
-                      <div style={{ display: 'flex', gap: '2px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         {['0', '0.25', '0.5', '0.75', '1', '2', '5'].map(val => (
                           <button
                             key={val}
                             type="button"
+                            className="fusing-quick-pill"
                             onClick={() => handleFaultChange('fabricFaultMtr', val)}
                             style={{
                               background: String(topForm.fabricFaultMtr) === val ? 'rgba(239, 68, 68, 0.35)' : 'rgba(255, 255, 255, 0.08)',
                               border: `1px solid ${String(topForm.fabricFaultMtr) === val ? '#f87171' : 'rgba(255, 255, 255, 0.18)'}`,
-                              borderRadius: '3px',
-                              padding: '0 3px',
-                              fontSize: '0.62rem',
+                              borderRadius: '5px',
+                              padding: '3px 6px',
+                              fontSize: '0.68rem',
                               fontWeight: 800,
                               color: '#ffffff',
                               cursor: 'pointer'
@@ -2765,18 +2772,19 @@ export default function FusingDepartment() {
                       <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#fbbf24' }}>
                         🔥 2. Fusing Fault
                       </span>
-                      <div style={{ display: 'flex', gap: '2px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         {['0', '0.25', '0.5', '0.75', '1', '2', '5'].map(val => (
                           <button
                             key={val}
                             type="button"
+                            className="fusing-quick-pill"
                             onClick={() => handleFaultChange('fusingFaultMtr', val)}
                             style={{
                               background: String(topForm.fusingFaultMtr) === val ? 'rgba(245, 158, 11, 0.35)' : 'rgba(255, 255, 255, 0.08)',
                               border: `1px solid ${String(topForm.fusingFaultMtr) === val ? '#fbbf24' : 'rgba(255, 255, 255, 0.18)'}`,
-                              borderRadius: '3px',
-                              padding: '0 3px',
-                              fontSize: '0.62rem',
+                              borderRadius: '5px',
+                              padding: '3px 6px',
+                              fontSize: '0.68rem',
                               fontWeight: 800,
                               color: '#ffffff',
                               cursor: 'pointer'
@@ -2814,18 +2822,19 @@ export default function FusingDepartment() {
                       <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#38bdf8' }}>
                         🖨️ 3. Print Fault
                       </span>
-                      <div style={{ display: 'flex', gap: '2px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         {['0', '0.25', '0.5', '0.75', '1', '2', '5'].map(val => (
                           <button
                             key={val}
                             type="button"
+                            className="fusing-quick-pill"
                             onClick={() => handleFaultChange('printFaultMtr', val)}
                             style={{
                               background: String(topForm.printFaultMtr) === val ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255, 255, 255, 0.08)',
                               border: `1px solid ${String(topForm.printFaultMtr) === val ? '#38bdf8' : 'rgba(255, 255, 255, 0.18)'}`,
-                              borderRadius: '3px',
-                              padding: '0 3px',
-                              fontSize: '0.62rem',
+                              borderRadius: '5px',
+                              padding: '3px 6px',
+                              fontSize: '0.68rem',
                               fontWeight: 800,
                               color: '#ffffff',
                               cursor: 'pointer'
@@ -2863,18 +2872,19 @@ export default function FusingDepartment() {
                       <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#c084fc' }}>
                         ✂️ 4. Genuine / Joint
                       </span>
-                      <div style={{ display: 'flex', gap: '2px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         {['0', '0.25', '0.5', '0.75', '1', '2', '5'].map(val => (
                           <button
                             key={val}
                             type="button"
+                            className="fusing-quick-pill"
                             onClick={() => handleFaultChange('genuineFaultMtr', val)}
                             style={{
                               background: String(topForm.genuineFaultMtr) === val ? 'rgba(168, 85, 247, 0.35)' : 'rgba(255, 255, 255, 0.08)',
                               border: `1px solid ${String(topForm.genuineFaultMtr) === val ? '#c084fc' : 'rgba(255, 255, 255, 0.18)'}`,
-                              borderRadius: '3px',
-                              padding: '0 3px',
-                              fontSize: '0.62rem',
+                              borderRadius: '5px',
+                              padding: '3px 6px',
+                              fontSize: '0.68rem',
                               fontWeight: 800,
                               color: '#ffffff',
                               cursor: 'pointer'

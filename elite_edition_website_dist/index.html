@@ -112,17 +112,21 @@
 
     <!-- JsBarcode library loaded asynchronously (Non-render blocking) -->
     <script defer src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
-    <script type="module" crossorigin src="/assets/index-DDzw1sFE.js"></script>
+    <script type="module" crossorigin src="/assets/index-CbWJVo5l.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-C0NFvwgd.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-socket-SYmKJpIj.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-DZA24imt.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-CUL5ByXT.css">
   </head>
   <body class="notranslate glass-theme-active" translate="no">
     <script>
       (function () {
         try {
-          var t = localStorage.getItem('elite_erp_theme') || 'dark';
-          if (t !== 'light' && t !== 'dark') t = 'dark';
+          var isManual = localStorage.getItem('elite_erp_theme_manual') === '1';
+          var saved = localStorage.getItem('elite_erp_theme');
+          var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var t = isManual && (saved === 'light' || saved === 'dark')
+            ? saved
+            : (sysDark ? 'dark' : (saved === 'light' ? 'light' : 'dark'));
           document.documentElement.setAttribute('data-theme', t);
           document.documentElement.style.colorScheme = t;
           if (t === 'light') {

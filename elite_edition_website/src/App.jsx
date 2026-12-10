@@ -809,6 +809,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showCompanyQuickSheet, setShowCompanyQuickSheet] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 850);
+  const [isCompactMobile, setIsCompactMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 430);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [showSpotlightSearch, setShowSpotlightSearch] = useState(false);
   const [adminBroadcastBanner, setAdminBroadcastBanner] = useState(null);
@@ -905,10 +906,14 @@ export default function App() {
     },
   ]);
 
-  // Dark / Light Theme Mode (defaults to 'dark', persisted in localStorage)
+  // Dark / Light Theme Mode (respects manual toggle, otherwise tracks OS prefers-color-scheme & defaults to 'dark')
   const [themeMode, setThemeMode] = useState(() => {
     try {
+      const isManual = localStorage.getItem('elite_erp_theme_manual') === '1';
       const saved = localStorage.getItem('elite_erp_theme');
+      const sysDark = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (isManual && (saved === 'light' || saved === 'dark')) return saved;
+      if (sysDark) return 'dark';
       return saved === 'light' ? 'light' : 'dark';
     } catch (e) {
       return 'dark';
@@ -916,7 +921,42 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleOsThemeChange = (ev) => {
+      try {
+        if (localStorage.getItem('elite_erp_theme_manual') === '1') return;
+      } catch (e) {}
+      setThemeMode(ev.matches ? 'dark' : 'light');
+    };
+    mq.addEventListener?.('change', handleOsThemeChange);
+    return () => mq.removeEventListener?.('change', handleOsThemeChange);
+  }, []);
+
+  const resetAllViewScrolls = () => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const doReset = () => {
+      try {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+        document.body.classList.remove('is-scrolled-y');
+        document.querySelectorAll('.content-area-wrap, .main-layout-container > section, .table-container, .table-responsive-wrapper').forEach((el) => {
+          if (el && typeof el.scrollTop === 'number') el.scrollTop = 0;
+        });
+      } catch (e) {}
+    };
+    doReset();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(doReset);
+    }
+  };
+
+  useEffect(() => {
     setShowNotificationDrawer(false);
+    setMobileHeaderMoreOpen(false);
+    setShowQuickActions(false);
+    resetAllViewScrolls();
   }, [activeTab, activeDepartment]);
 
   useEffect(() => {
@@ -957,6 +997,9 @@ export default function App() {
 
   const toggleThemeMode = (e) => {
     const nextTheme = themeMode === 'dark' ? 'light' : 'dark';
+    try {
+      localStorage.setItem('elite_erp_theme_manual', '1');
+    } catch (err) { }
     const reduceMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (typeof document !== 'undefined' && typeof document.startViewTransition === 'function' && !reduceMotion) {
       const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -1481,7 +1524,10 @@ export default function App() {
   }, [activeDepartment]);
 
   useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth <= 850);
+    const handleResize = () => {
+      setIsMobile(window.innerWidth <= 850);
+      setIsCompactMobile(window.innerWidth < 430);
+    };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
@@ -1920,6 +1966,9 @@ export default function App() {
     }
     setActiveTab(tab);
     setMobileMenuOpen(false);
+    setMobileHeaderMoreOpen(false);
+    setShowQuickActions(false);
+    resetAllViewScrolls();
     if (typeof window !== 'undefined') {
       const canonical = getCanonicalHashForTab(tab);
       if (canonical) {
@@ -3377,17 +3426,17 @@ export default function App() {
                 onClick={() => setShowCompanyQuickSheet(true)}
                 className="btn-secondary mobile-company-pill"
                 style={{
-                  height: '34px',
-                  minHeight: '34px',
-                  maxHeight: '34px',
-                  maxWidth: isMobile ? '90px' : '125px',
-                  padding: '4px 8px',
-                  fontSize: '0.80rem',
+                  height: '44px',
+                  minHeight: '44px',
+                  maxHeight: '44px',
+                  maxWidth: isMobile ? '78px' : '125px',
+                  padding: isMobile ? '0 8px' : '4px 10px',
+                  fontSize: '13px',
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
-                  borderRadius: '8px',
+                  borderRadius: '10px',
                   flexShrink: 1,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden'
@@ -3399,11 +3448,11 @@ export default function App() {
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
-                  maxWidth: isMobile ? '64px' : '95px'
+                  maxWidth: isMobile ? '54px' : '95px'
                 }}>
-                  {activeTab === 'task_management' ? 'Tasks' : isCommActive ? 'Chat' : (activeComp?.code || activeComp?.shortName || (activeComp?.name ? activeComp.name.replace('Elite ', '') : 'Company'))}
+                  {activeComp?.code || activeComp?.shortName || (activeComp?.name ? activeComp.name.replace('Elite ', '') : 'Company')}
                 </span>
-                <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', flexShrink: 0 }}>▾</span>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)', flexShrink: 0 }}>▾</span>
               </button>
             );
           })()}
@@ -3588,7 +3637,7 @@ export default function App() {
 
         <div style={styles.headerRight} className="header-right-wrap">
           {isMobile ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', position: 'relative', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '3px', position: 'relative', flexShrink: 0, flexWrap: 'nowrap', justifyContent: 'flex-end', maxWidth: '100%' }}>
               <OfflineSyncBadge />
               {hasCommunicationAccess && (
                 <button
@@ -3598,12 +3647,12 @@ export default function App() {
                   title="Team Chat"
                   aria-label="Team Chat"
                   style={{
-                    minWidth: '32px',
-                    minHeight: '32px',
-                    width: '32px',
-                    height: '32px',
-                    padding: '5px',
-                    borderRadius: '8px',
+                    minWidth: '44px',
+                    minHeight: '44px',
+                    width: '44px',
+                    height: '44px',
+                    padding: '6px',
+                    borderRadius: '10px',
                     border: (activeTab === 'communication' || activeTab === 'workspace') ? '1px solid #2563eb' : '1px solid #e2e8f0',
                     background: (activeTab === 'communication' || activeTab === 'workspace') ? '#eff6ff' : 'var(--bg-card, #ffffff)',
                     color: (activeTab === 'communication' || activeTab === 'workspace') ? '#2563eb' : 'var(--text-secondary, #475569)',
@@ -3615,19 +3664,19 @@ export default function App() {
                     flexShrink: 0
                   }}
                 >
-                  <MessageSquare size={15} />
+                  <MessageSquare size={17} />
                   {chatUnreadCount > 0 && (
                     <span style={{
                       position: 'absolute',
-                      top: '2px',
-                      right: '2px',
-                      minWidth: '14px',
-                      height: '14px',
+                      top: '3px',
+                      right: '3px',
+                      minWidth: '15px',
+                      height: '15px',
                       padding: '0 3px',
                       borderRadius: '99px',
                       background: '#ef4444',
                       color: '#ffffff',
-                      fontSize: '0.6rem',
+                      fontSize: '10px',
                       fontWeight: 800,
                       display: 'flex',
                       alignItems: 'center',
@@ -3638,7 +3687,7 @@ export default function App() {
                   )}
                 </button>
               )}
-              {hasTaskAccess && (
+              {hasTaskAccess && !isCompactMobile && (
                 <button
                   type="button"
                   onClick={() => runViewTransition(() => { setActiveTab('task_management'); setMobileMenuOpen(false); })}
@@ -3646,12 +3695,12 @@ export default function App() {
                   title="Task Manager"
                   aria-label="Task Manager"
                   style={{
-                    minWidth: '32px',
-                    minHeight: '32px',
-                    width: '32px',
-                    height: '32px',
-                    padding: '5px',
-                    borderRadius: '8px',
+                    minWidth: '44px',
+                    minHeight: '44px',
+                    width: '44px',
+                    height: '44px',
+                    padding: '6px',
+                    borderRadius: '10px',
                     border: activeTab === 'task_management' ? '1px solid #2563eb' : '1px solid #e2e8f0',
                     background: activeTab === 'task_management' ? '#eff6ff' : 'var(--bg-card, #ffffff)',
                     color: activeTab === 'task_management' ? '#2563eb' : 'var(--text-secondary, #475569)',
@@ -3662,34 +3711,36 @@ export default function App() {
                     flexShrink: 0
                   }}
                 >
-                  <CheckSquare size={15} />
+                  <CheckSquare size={17} />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setShowQuickActions((prev) => !prev)}
-                className="btn-icon"
-                title="Quick Actions"
-                aria-label="Quick Actions"
-                style={{
-                  minWidth: '32px',
-                  minHeight: '32px',
-                  width: '32px',
-                  height: '32px',
-                  padding: '5px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--primary-border, rgba(59, 130, 246, 0.4))',
-                  background: 'var(--primary-subtle, rgba(59, 130, 246, 0.16))',
-                  color: 'var(--primary, #3b82f6)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  flexShrink: 0
-                }}
-              >
-                <Plus size={15} strokeWidth={2.5} aria-hidden="true" />
-              </button>
+              {!isCompactMobile && (
+                <button
+                  type="button"
+                  onClick={() => setShowQuickActions((prev) => !prev)}
+                  className="btn-icon"
+                  title="Quick Actions"
+                  aria-label="Quick Actions"
+                  style={{
+                    minWidth: '44px',
+                    minHeight: '44px',
+                    width: '44px',
+                    height: '44px',
+                    padding: '6px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--primary-border, rgba(59, 130, 246, 0.4))',
+                    background: 'var(--primary-subtle, rgba(59, 130, 246, 0.16))',
+                    color: 'var(--primary, #3b82f6)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    flexShrink: 0
+                  }}
+                >
+                  <Plus size={17} strokeWidth={2.5} aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowGlobalSearch(true)}
@@ -3697,12 +3748,12 @@ export default function App() {
                 title="Global Search"
                 aria-label="Global Search"
                 style={{
-                  minWidth: '32px',
-                  minHeight: '32px',
-                  width: '32px',
-                  height: '32px',
-                  padding: '5px',
-                  borderRadius: '8px',
+                  minWidth: '44px',
+                  minHeight: '44px',
+                  width: '44px',
+                  height: '44px',
+                  padding: '6px',
+                  borderRadius: '10px',
                   border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
                   background: 'var(--bg-card, rgba(15, 23, 42, 0.78))',
                   color: 'var(--text-secondary, #cbd5e1)',
@@ -3713,7 +3764,7 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <Search size={15} aria-hidden="true" />
+                <Search size={17} aria-hidden="true" />
               </button>
 
               <button
@@ -3726,12 +3777,12 @@ export default function App() {
                 title="Scan Job Card QR"
                 aria-label="Scan Job Card QR"
                 style={{
-                  minWidth: '32px',
-                  minHeight: '32px',
-                  width: '32px',
-                  height: '32px',
-                  padding: '5px',
-                  borderRadius: '8px',
+                  minWidth: '44px',
+                  minHeight: '44px',
+                  width: '44px',
+                  height: '44px',
+                  padding: '6px',
+                  borderRadius: '10px',
                   border: '1px solid rgba(56, 189, 248, 0.45)',
                   background: 'rgba(14, 165, 233, 0.14)',
                   color: '#38bdf8',
@@ -3742,7 +3793,7 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <QrCode size={15} aria-hidden="true" />
+                <QrCode size={17} aria-hidden="true" />
               </button>
 
               <button
@@ -3752,12 +3803,12 @@ export default function App() {
                 title="Notifications & Alerts"
                 aria-label="Notifications and Alerts"
                 style={{
-                  minWidth: '32px',
-                  minHeight: '32px',
-                  width: '32px',
-                  height: '32px',
-                  padding: '5px',
-                  borderRadius: '8px',
+                  minWidth: '44px',
+                  minHeight: '44px',
+                  width: '44px',
+                  height: '44px',
+                  padding: '6px',
+                  borderRadius: '10px',
                   border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
                   background: 'var(--bg-card, rgba(15, 23, 42, 0.78))',
                   color: 'var(--text-secondary, #cbd5e1)',
@@ -3769,14 +3820,14 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <Bell size={15} aria-hidden="true" />
+                <Bell size={17} aria-hidden="true" />
                 {unreadNotifCount > 0 && (
                   <span style={{
                     position: 'absolute',
-                    top: '4px',
-                    right: '4px',
-                    width: '7px',
-                    height: '7px',
+                    top: '6px',
+                    right: '6px',
+                    width: '8px',
+                    height: '8px',
                     borderRadius: '50%',
                     background: '#ef4444'
                   }} />
@@ -3791,12 +3842,12 @@ export default function App() {
                 aria-label="More Actions"
                 aria-expanded={mobileHeaderMoreOpen}
                 style={{
-                  minWidth: '32px',
-                  minHeight: '32px',
-                  width: '32px',
-                  height: '32px',
-                  padding: '5px',
-                  borderRadius: '8px',
+                  minWidth: '44px',
+                  minHeight: '44px',
+                  width: '44px',
+                  height: '44px',
+                  padding: '6px',
+                  borderRadius: '10px',
                   border: '1px solid var(--border-color, rgba(148, 163, 184, 0.26))',
                   background: mobileHeaderMoreOpen ? 'var(--bg-active, rgba(37, 99, 235, 0.22))' : 'var(--bg-card, rgba(15, 23, 42, 0.78))',
                   color: 'var(--text-secondary, #cbd5e1)',
@@ -3807,7 +3858,7 @@ export default function App() {
                   flexShrink: 0
                 }}
               >
-                <MoreHorizontal size={15} aria-hidden="true" />
+                <MoreHorizontal size={17} aria-hidden="true" />
               </button>
 
               {mobileHeaderMoreOpen && (
@@ -3817,23 +3868,83 @@ export default function App() {
                     onClick={() => setMobileHeaderMoreOpen(false)}
                   />
                   <div
+                    className="mobile-more-actions-popover"
                     style={{
                       position: 'absolute',
                       top: 'calc(100% + 6px)',
                       right: 0,
-                      width: '210px',
-                      background: 'var(--bg-card, #ffffff)',
-                      borderRadius: '10px',
-                      border: '1px solid var(--border-light, #e2e8f0)',
-                      boxShadow: '0 10px 25px -5px rgba(0,0,0,0.12), 0 8px 10px -6px rgba(0,0,0,0.06)',
+                      width: 'min(260px, calc(100vw - 20px))',
+                      maxHeight: 'calc(100dvh - 84px)',
+                      overflowY: 'auto',
+                      background: themeMode === 'light' ? '#ffffff' : '#0f172a',
+                      color: themeMode === 'light' ? '#0f172a' : '#f8fafc',
+                      borderRadius: '12px',
+                      border: themeMode === 'light' ? '1px solid #cbd5e1' : '1px solid rgba(148, 163, 184, 0.28)',
+                      boxShadow: '0 20px 44px -8px rgba(2, 6, 23, 0.55)',
                       zIndex: 1000,
-                      padding: '6px',
+                      padding: '8px',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '4px',
                       animation: 'fadeInMenu 0.12s ease-out'
                     }}
                   >
+                    {isCompactMobile && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingBottom: '4px', borderBottom: '1px solid var(--border-color, rgba(148, 163, 184, 0.2))' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileHeaderMoreOpen(false);
+                            setShowQuickActions(true);
+                          }}
+                          style={{
+                            minHeight: '44px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '8px 10px',
+                            background: 'var(--primary-subtle, rgba(59, 130, 246, 0.14))',
+                            border: '1px solid rgba(59, 130, 246, 0.35)',
+                            borderRadius: '8px',
+                            fontSize: '14px',
+                            fontWeight: 700,
+                            color: '#3b82f6',
+                            cursor: 'pointer',
+                            textAlign: 'left'
+                          }}
+                        >
+                          <Plus size={16} aria-hidden="true" />
+                          <span>Quick Actions</span>
+                        </button>
+                        {hasTaskAccess && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMobileHeaderMoreOpen(false);
+                              runViewTransition(() => { setActiveTab('task_management'); setMobileMenuOpen(false); });
+                            }}
+                            style={{
+                              minHeight: '44px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              padding: '8px 10px',
+                              background: activeTab === 'task_management' ? 'rgba(37, 99, 235, 0.16)' : 'transparent',
+                              border: 'none',
+                              borderRadius: '8px',
+                              fontSize: '14px',
+                              fontWeight: 600,
+                              color: themeMode === 'light' ? '#0f172a' : '#f1f5f9',
+                              cursor: 'pointer',
+                              textAlign: 'left'
+                            }}
+                          >
+                            <CheckSquare size={16} aria-hidden="true" />
+                            <span>Task Manager</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <div
                       onClick={() => {
                         toggleThemeMode();
@@ -3952,7 +4063,7 @@ export default function App() {
                       )}
                     </div>
 
-                    <EyeComfortControl compact />
+                    <EyeComfortControl menuMode />
                     <button
                       type="button"
                       onClick={() => {
@@ -3965,16 +4076,17 @@ export default function App() {
                         }
                       }}
                       style={{
+                        minHeight: '44px',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '8px',
                         padding: '8px 10px',
                         background: 'transparent',
                         border: 'none',
-                        borderRadius: '6px',
-                        fontSize: '0.82rem',
+                        borderRadius: '8px',
+                        fontSize: '14px',
                         fontWeight: 500,
-                        color: 'var(--text-primary, #1e293b)',
+                        color: themeMode === 'light' ? '#0f172a' : '#f1f5f9',
                         cursor: 'pointer',
                         textAlign: 'left'
                       }}

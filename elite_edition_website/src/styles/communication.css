@@ -839,10 +839,10 @@ body.glass-theme-active .phoenix-composer-icon-btn,
 body.glass-theme-active .phoenix-pill-btn,
 html[data-pointer-mode="touch"] .phoenix-composer-icon-btn,
 html[data-pointer-mode="touch"] .phoenix-pill-btn {
-  width: 34px !important;
-  height: 34px !important;
-  min-width: 34px !important;
-  min-height: 34px !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
   padding: 0 !important;
   border-radius: 50% !important;
   border: none !important;
@@ -878,10 +878,10 @@ body.glass-theme-active .phoenix-whatsapp-send-btn,
 body.glass-theme-active .phoenix-send-btn-compact,
 html[data-pointer-mode="touch"] .phoenix-whatsapp-mic-btn,
 html[data-pointer-mode="touch"] .phoenix-whatsapp-send-btn {
-  width: 42px !important;
-  height: 42px !important;
-  min-width: 42px !important;
-  min-height: 42px !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
   padding: 0 !important;
   border-radius: 50% !important;
   border: 1px solid rgba(56, 189, 248, 0.40) !important;
@@ -920,12 +920,22 @@ body.glass-theme-active .wa-bubble-trigger {
 }
 
 html[data-pointer-mode="touch"] .wa-bubble-trigger {
-  width: 32px !important;
-  height: 32px !important;
-  min-width: 32px !important;
-  min-height: 32px !important;
-  opacity: 0.85 !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  opacity: 0.9 !important;
   transform: scale(1) !important;
+}
+
+@media (max-width: 768px) {
+  .wa-bubble-trigger,
+  body.glass-theme-active .wa-bubble-trigger {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
 }
 
 .wa-msg-row:hover .wa-bubble-trigger,

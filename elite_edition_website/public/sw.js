@@ -42,8 +42,9 @@ const PRECACHE_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  // Do NOT call self.skipWaiting() automatically here so active users are never interrupted mid-work.
-  // Instead, wait until the user clicks "Update Now" (which posts SKIP_WAITING) or closes all tabs.
+  // Activate immediately so reopened mobile PWAs never stay stuck on stale cached CSS/JS layouts;
+  // main.jsx guards controllerchange so active editing tabs are NOT force-reloaded mid-work.
+  self.skipWaiting();
   event.waitUntil(
     caches.open(STATIC_CACHE).then((cache) => {
       return cache.addAll(PRECACHE_ASSETS);

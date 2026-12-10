@@ -1020,6 +1020,17 @@ export default function JobPrintingLog() {
   useEffect(() => {
     const applyDeepLink = (dl) => {
       if (!dl || (dl.moduleKey && dl.moduleKey !== 'printing_log' && dl.tab !== 'printing')) return;
+      const rawRef = dl.doc?.jobNo || dl.jobNo || dl.recordRef || dl.docId || '';
+      const refStr = typeof rawRef === 'string' ? rawRef.trim() : '';
+      const isNonJobSummaryLink =
+        dl.action === 'EDP_EXEC_SUMMARY_REPORT' ||
+        /manual|report|summary|\bshift\b|^\d{2}\/\d{2}\/\d{4}|^\d{4}-\d{2}-\d{2}/i.test(refStr);
+      if (isNonJobSummaryLink) {
+        if (dl.rawData?.dateStart) setDateStart(String(dl.rawData.dateStart).slice(0, 10));
+        if (dl.rawData?.dateEnd) setDateEnd(String(dl.rawData.dateEnd).slice(0, 10));
+        clearErpDeepLink(dl.docId || dl.recordRef || dl.jobNo);
+        return;
+      }
       const targetVal = dl.doc || dl.jobNo || dl.recordRef || dl.docId;
       if (targetVal) {
         if (dl.doc && dl.doc._id) {
@@ -2525,7 +2536,8 @@ export default function JobPrintingLog() {
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
-                        padding: isMobileScreen ? '4px 10px' : '2px 8px',
+                        minHeight: isMobileScreen ? '44px' : undefined,
+                        padding: isMobileScreen ? '6px 12px' : '2px 8px',
                         borderRadius: '6px',
                         border: '1px solid rgba(56, 189, 248, 0.45)',
                         background: 'rgba(14, 165, 233, 0.14)',
@@ -2691,7 +2703,7 @@ export default function JobPrintingLog() {
             )}
 
             {/* ── LINE 2: PRINTING MACHINE, PASS, METERS PRINTED ── */}
-            <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr 1fr 1.2fr', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'repeat(auto-fit, minmax(135px, 1fr))' : '1fr 1fr 1.2fr', gap: '0.75rem' }}>
               <div style={{ minWidth: 0 }}>
                 <label style={labelStyle}>PRINTING MACHINE <span style={{ color: '#ef4444' }}>*</span></label>
                 <select
@@ -2734,7 +2746,7 @@ export default function JobPrintingLog() {
                       <button
                         type="button"
                         onClick={() => setForm(f => ({ ...f, meters: String(Number(selectedJobStats.remainingMtr.toFixed(2))) }))}
-                        style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.45)', borderRadius: '4px', padding: '1px 6px', fontSize: '0.67rem', fontWeight: 800, color: '#34d399', cursor: 'pointer' }}
+                        style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.45)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 8px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 800, color: '#34d399', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                         title="Fill remaining target meters"
                       >
                         Rem: {Number(selectedJobStats.remainingMtr.toFixed(2))}m
@@ -2744,7 +2756,7 @@ export default function JobPrintingLog() {
                       <button
                         type="button"
                         onClick={() => setForm(f => ({ ...f, meters: String(Number(selectedJobStats.targetMtr.toFixed(2))) }))}
-                        style={{ background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(56,189,248,0.4)', borderRadius: '4px', padding: '1px 6px', fontSize: '0.67rem', fontWeight: 800, color: '#38bdf8', cursor: 'pointer' }}
+                        style={{ background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(56,189,248,0.4)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 8px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 800, color: '#38bdf8', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                         title="Fill full target meters"
                       >
                         Full: {Number(selectedJobStats.targetMtr.toFixed(2))}m
@@ -2755,7 +2767,7 @@ export default function JobPrintingLog() {
                         key={inc}
                         type="button"
                         onClick={() => setForm(f => ({ ...f, meters: String(Number(((parseFloat(f.meters) || 0) + inc).toFixed(2))) }))}
-                        style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border-light)', borderRadius: '4px', padding: '1px 5px', fontSize: '0.66rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer' }}
+                        style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border-light)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 7px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                       >
                         +{inc}m
                       </button>
@@ -2778,8 +2790,8 @@ export default function JobPrintingLog() {
             </div>
 
             {/* ── LINE 3: OPERATOR NAME & REMARKS ── */}
-            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '0.75rem' }}>
-              <div>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr)' : '1fr 2fr', gap: '0.75rem' }}>
+              <div style={{ minWidth: 0 }}>
                 <label style={labelStyle}>OPERATOR NAME</label>
                 <input
                   type="text"
@@ -2796,16 +2808,16 @@ export default function JobPrintingLog() {
                 </datalist>
               </div>
 
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', flexWrap: 'wrap', gap: '4px' }}>
                   <label style={labelStyle}>REMARKS / NOTES</label>
-                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                     {['Nozzle Banding', 'Head Strike', 'Paper Wrinkle', 'Ink Drop', 'Color Mismatch'].map(tag => (
                       <button
                         key={tag}
                         type="button"
                         onClick={() => setForm(f => ({ ...f, notes: f.notes ? `${f.notes}, [${tag}]` : `[${tag}]` }))}
-                        style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-light)', borderRadius: '4px', padding: '1px 5px', fontSize: '0.66rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer' }}
+                        style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-light)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 7px', minHeight: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
                       >
                         +{tag}
                       </button>
@@ -2824,7 +2836,7 @@ export default function JobPrintingLog() {
 
             {/* Submit Button */}
             <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.4rem', flexWrap: 'wrap' }}>
-              <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.65rem 1.25rem', fontSize: '0.85rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px', background: editingLogId ? 'linear-gradient(135deg, #f59e0b, #d97706)' : undefined }}>
+              <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.65rem 1.15rem', minHeight: '44px', maxWidth: '100%', fontSize: 'clamp(0.78rem, 3.6vw, 0.88rem)', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap', textAlign: 'center', lineHeight: 1.25, background: editingLogId ? 'linear-gradient(135deg, #f59e0b, #d97706)' : undefined }}>
                 {editingLogId ? <Edit2 size={16} /> : <PlusCircle size={16} />}
                 {submitting ? (editingLogId ? 'Updating Entry...' : 'Saving Entry...') : (editingLogId ? 'Update Print Log Entry' : 'Submit Print Entry Log')}
               </button>
@@ -2869,7 +2881,9 @@ export default function JobPrintingLog() {
               <div style={{ fontSize: '0.85rem', fontWeight: 800, color: selectedJobStats.statusColor, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <Activity size={16} aria-hidden="true" /> Completion Status
               </div>
-              <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-primary)' }}>#{selectedJob.jobNo}</span>
+              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                #{String(selectedJob.jobNo || '').replace(/^#?\s*(?:JOB\s*NO\.?\s*[-:]?\s*)/i, '')}
+              </span>
             </div>
 
             {/* Large Progress Indicator Badge */}
@@ -2894,14 +2908,14 @@ export default function JobPrintingLog() {
             </div>
 
             {/* Field Details */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '0.5rem', fontSize: '0.82rem', overflowWrap: 'anywhere' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.5rem', fontSize: '0.82rem', overflowWrap: 'anywhere' }}>
               <div><span style={{ color: 'var(--text-muted)' }}>Party:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.party || 'Standard Client'}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Fabric:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.fabric || '—'}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Design:</span> <strong style={{ color: 'var(--primary)' }}>{cleanDesignNameString(selectedJob?.designName || selectedJob?.designNo || '') || '—'}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Panna:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.panna || '—'}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Target Mtr:</span> <strong style={{ color: '#f59e0b' }}>{(selectedJobStats?.targetMtr || 0).toFixed(2)} mtr</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Total Printed:</span> <strong style={{ color: '#38bdf8' }}>{(selectedJobStats?.printedMtr || 0).toFixed(2)} mtr</strong></div>
-              <div style={{ gridColumn: 'span 2' }}><span style={{ color: 'var(--text-muted)' }}>Pending Remaining:</span> <strong style={{ color: (selectedJobStats?.remainingMtr || 0) > 0 ? '#ef4444' : '#10b981' }}>{(selectedJobStats?.remainingMtr || 0).toFixed(2)} mtr</strong></div>
+              <div><span style={{ color: 'var(--text-muted)' }}>Target Mtr:</span> <strong style={{ color: '#f59e0b', whiteSpace: 'nowrap' }}>{(selectedJobStats?.targetMtr || 0).toFixed(2)} mtr</strong></div>
+              <div><span style={{ color: 'var(--text-muted)' }}>Total Printed:</span> <strong style={{ color: '#38bdf8', whiteSpace: 'nowrap' }}>{(selectedJobStats?.printedMtr || 0).toFixed(2)} mtr</strong></div>
+              <div style={{ gridColumn: '1 / -1' }}><span style={{ color: 'var(--text-muted)' }}>Pending Remaining:</span> <strong style={{ color: (selectedJobStats?.remainingMtr || 0) > 0 ? '#ef4444' : '#10b981', whiteSpace: 'nowrap' }}>{(selectedJobStats?.remainingMtr || 0).toFixed(2)} mtr</strong></div>
             </div>
 
             {/* Action button */}
@@ -2987,9 +3001,9 @@ export default function JobPrintingLog() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <button
                             onClick={() => loadJobCardHistory(log.jobNo)}
-                            style={{ background: 'none', border: 'none', color: '#38bdf8', fontWeight: 800, fontSize: '0.95rem', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+                            style={{ background: 'none', border: 'none', color: '#38bdf8', fontWeight: 800, fontSize: '0.95rem', cursor: 'pointer', textDecoration: 'underline', padding: '4px 0', minHeight: '44px' }}
                           >
-                            #{log.jobNo}
+                            #{String(log.jobNo || '').replace(/^#?\s*(?:JOB\s*NO\.?\s*[-:]?\s*)/i, '')}
                           </button>
                           {isReadyFusing && (
                             <span style={{ fontSize: '0.62rem', fontWeight: 800, padding: '1px 5px', borderRadius: 4, background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
@@ -2997,29 +3011,29 @@ export default function JobPrintingLog() {
                             </span>
                           )}
                         </div>
-                        <div style={{ display: 'flex', gap: '0.35rem' }}>
+                        <div style={{ display: 'flex', gap: '0.4rem' }}>
                           {!isOlderThan36Hours(log.created_date_time || log.createdAt || log.date) && (
                             <button
                               onClick={() => handleOpenEditModal(log)}
-                              style={{ padding: '0.3rem', background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.3)', color: '#38bdf8', borderRadius: 4, cursor: 'pointer' }}
+                              style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.3)', color: '#38bdf8', borderRadius: 6, cursor: 'pointer' }}
                               title="Edit"
                             >
-                              <Edit2 size={13} />
+                              <Edit2 size={15} />
                             </button>
                           )}
                           <button
                             onClick={() => loadJobCardHistory(log.jobNo)}
-                            style={{ padding: '0.3rem', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-light)', color: 'var(--text-primary)', borderRadius: 4, cursor: 'pointer' }}
+                            style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-light)', color: 'var(--text-primary)', borderRadius: 6, cursor: 'pointer' }}
                             title="History"
                           >
-                            <Eye size={13} />
+                            <Eye size={15} />
                           </button>
                           <button
                             onClick={() => handleDeleteLog(log._id, log.jobNo)}
-                            style={{ padding: '0.3rem', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', color: '#f87171', borderRadius: 4, cursor: 'pointer' }}
+                            style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', color: '#f87171', borderRadius: 6, cursor: 'pointer' }}
                             title="Delete"
                           >
-                            <Trash2 size={13} />
+                            <Trash2 size={15} />
                           </button>
                         </div>
                       </div>
@@ -3202,18 +3216,23 @@ export default function JobPrintingLog() {
               </select>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
               <button
                 onClick={() => setCurrentPage(1)}
                 disabled={currentPage <= 1 || loading}
                 style={{
-                  padding: '0.3rem 0.55rem',
-                  fontSize: '0.75rem',
-                  borderRadius: 4,
+                  minWidth: '44px',
+                  minHeight: '44px',
+                  padding: '0.3rem 0.65rem',
+                  fontSize: '0.8rem',
+                  borderRadius: 6,
                   background: 'rgba(255,255,255,0.05)',
                   border: '1px solid var(--border-light)',
                   color: currentPage <= 1 ? 'var(--text-muted)' : 'var(--text-primary)',
-                  cursor: currentPage <= 1 ? 'not-allowed' : 'pointer'
+                  cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
                 title="First Page"
               >
@@ -3223,20 +3242,23 @@ export default function JobPrintingLog() {
                 onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                 disabled={currentPage <= 1 || loading}
                 style={{
-                  padding: '0.3rem 0.6rem',
-                  fontSize: '0.75rem',
-                  borderRadius: 4,
+                  minWidth: '44px',
+                  minHeight: '44px',
+                  padding: '0.3rem 0.75rem',
+                  fontSize: '0.8rem',
+                  borderRadius: 6,
                   background: 'rgba(255,255,255,0.05)',
                   border: '1px solid var(--border-light)',
                   color: currentPage <= 1 ? 'var(--text-muted)' : 'var(--text-primary)',
                   cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '2px'
+                  justifyContent: 'center',
+                  gap: '3px'
                 }}
                 title="Previous Page"
               >
-                <ChevronLeft size={13} /> Prev
+                <ChevronLeft size={14} /> Prev
               </button>
 
               <span style={{ padding: '0 0.5rem', fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.78rem' }}>
@@ -3247,32 +3269,40 @@ export default function JobPrintingLog() {
                 onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
                 disabled={currentPage >= totalPages || loading}
                 style={{
-                  padding: '0.3rem 0.6rem',
-                  fontSize: '0.75rem',
-                  borderRadius: 4,
+                  minWidth: '44px',
+                  minHeight: '44px',
+                  padding: '0.3rem 0.75rem',
+                  fontSize: '0.8rem',
+                  borderRadius: 6,
                   background: 'rgba(255,255,255,0.05)',
                   border: '1px solid var(--border-light)',
                   color: currentPage >= totalPages ? 'var(--text-muted)' : 'var(--text-primary)',
                   cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '2px'
+                  justifyContent: 'center',
+                  gap: '3px'
                 }}
                 title="Next Page"
               >
-                Next <ChevronRight size={13} />
+                Next <ChevronRight size={14} />
               </button>
               <button
                 onClick={() => setCurrentPage(totalPages)}
                 disabled={currentPage >= totalPages || loading}
                 style={{
-                  padding: '0.3rem 0.55rem',
-                  fontSize: '0.75rem',
-                  borderRadius: 4,
+                  minWidth: '44px',
+                  minHeight: '44px',
+                  padding: '0.3rem 0.65rem',
+                  fontSize: '0.8rem',
+                  borderRadius: 6,
                   background: 'rgba(255,255,255,0.05)',
                   border: '1px solid var(--border-light)',
                   color: currentPage >= totalPages ? 'var(--text-muted)' : 'var(--text-primary)',
-                  cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer'
+                  cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
                 title="Last Page"
               >
@@ -3335,21 +3365,27 @@ export default function JobPrintingLog() {
               onClick={() => setShowRawMaterialModal(true)}
               className="btn-primary"
               style={{
-                padding: '0.4rem 0.9rem',
-                fontSize: '0.78rem',
+                padding: '0.55rem 0.95rem',
+                minHeight: '44px',
+                maxWidth: '100%',
+                fontSize: 'clamp(0.75rem, 3.4vw, 0.84rem)',
                 fontWeight: 800,
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
+                justifyContent: 'center',
                 gap: '6px',
+                flexWrap: 'wrap',
+                textAlign: 'center',
+                lineHeight: 1.25,
                 background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
                 color: '#ffffff',
                 border: 'none',
-                borderRadius: '6px',
+                borderRadius: '8px',
                 boxShadow: '0 3px 10px rgba(16, 185, 129, 0.3)',
                 cursor: 'pointer'
               }}
             >
-              <Edit size={14} /> Open Raw Material Entry Modal
+              <Edit size={14} style={{ flexShrink: 0 }} /> <span>Open Raw Material Entry Modal</span>
             </button>
           )}
         </div>
@@ -3380,34 +3416,37 @@ export default function JobPrintingLog() {
 
               {/* ── Table 1: INK CONSUMPTION ── */}
               <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#38bdf8', letterSpacing: '0.04em', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  💧 {isOutward ? 'INK CONSUMPTION SUMMARY (LITERS)' : 'INK INWARD STOCK RECEIVED (LITERS)'}
+                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#38bdf8', letterSpacing: '0.04em', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                  <span>💧 {isOutward ? 'INK CONSUMPTION SUMMARY (LITERS)' : 'INK INWARD STOCK RECEIVED (LITERS)'}</span>
+                  {isMobileScreen && (
+                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#94a3b8' }}>← Swipe table →</span>
+                  )}
                 </div>
-                <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
+                  <table style={{ width: '100%', minWidth: isMobileScreen ? '460px' : undefined, borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                     <thead>
                       <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '1.5px solid var(--border-light)' }}>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800 }}>MACHINE / SHIFT</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#0284c7', width: 90 }}>C</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#ec4899', width: 90 }}>M</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#eab308', width: 90 }}>Y</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#94a3b8', width: 90 }}>K</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.96)' : undefined, whiteSpace: 'nowrap' }}>MACHINE / SHIFT</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#0284c7', width: 90, whiteSpace: 'nowrap' }}>C</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#ec4899', width: 90, whiteSpace: 'nowrap' }}>M</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#eab308', width: 90, whiteSpace: 'nowrap' }}>Y</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#94a3b8', width: 90, whiteSpace: 'nowrap' }}>K</th>
                       </tr>
                     </thead>
                     <tbody>
                       {inkRows.map((row, rIdx) => (
                         <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                          <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: row.color, fontSize: '0.78rem' }}>{row.label}</td>
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#38bdf8' }}>
+                          <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: row.color, fontSize: '0.78rem', position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.94)' : undefined, whiteSpace: 'nowrap' }}>{row.label}</td>
+                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#38bdf8', whiteSpace: 'nowrap' }}>
                             {Number(row.data.C) > 0 ? `${Number(row.data.C).toFixed(2)} L` : '—'}
                           </td>
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#f472b6' }}>
+                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#f472b6', whiteSpace: 'nowrap' }}>
                             {Number(row.data.M) > 0 ? `${Number(row.data.M).toFixed(2)} L` : '—'}
                           </td>
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#facc15' }}>
+                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#facc15', whiteSpace: 'nowrap' }}>
                             {Number(row.data.Y) > 0 ? `${Number(row.data.Y).toFixed(2)} L` : '—'}
                           </td>
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#94a3b8' }}>
+                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#94a3b8', whiteSpace: 'nowrap' }}>
                             {Number(row.data.K) > 0 ? `${Number(row.data.K).toFixed(2)} L` : '—'}
                           </td>
                         </tr>
@@ -3419,18 +3458,21 @@ export default function JobPrintingLog() {
 
               {/* ── Table 2: PAPER CONSUMPTION ── */}
               <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#a78bfa', letterSpacing: '0.04em', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  📜 {isOutward ? 'PAPER CONSUMPTION SUMMARY (ROLLS & METERS)' : 'PAPER INWARD STOCK RECEIVED (ROLLS & METERS)'}
+                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#a78bfa', letterSpacing: '0.04em', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                  <span>📜 {isOutward ? 'PAPER CONSUMPTION SUMMARY (ROLLS & METERS)' : 'PAPER INWARD STOCK RECEIVED (ROLLS & METERS)'}</span>
+                  {isMobileScreen && (
+                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#94a3b8' }}>← Swipe table →</span>
+                  )}
                 </div>
-                <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
+                  <table style={{ width: '100%', minWidth: isMobileScreen ? '480px' : undefined, borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                     <thead>
                       <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '1.5px solid var(--border-light)' }}>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, width: 60 }}>#</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800 }}>PAPER TYPE</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800 }}>PANNA</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, width: 140 }}>ROLLS QTY</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, width: 140 }}>METERS (MTR)</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, width: 52, whiteSpace: 'nowrap' }}>#</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.96)' : undefined, whiteSpace: 'nowrap' }}>PAPER TYPE</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, whiteSpace: 'nowrap' }}>PANNA</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, width: 120, whiteSpace: 'nowrap' }}>ROLLS QTY</th>
+                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, width: 130, whiteSpace: 'nowrap' }}>METERS (MTR)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3443,17 +3485,17 @@ export default function JobPrintingLog() {
                       ) : (
                         paperList.map((entry, idx) => (
                           <tr key={entry.id || idx} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: '#a78bfa' }}>#{idx + 1}</td>
-                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: '#a78bfa', whiteSpace: 'nowrap' }}>#{idx + 1}</td>
+                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)', position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.94)' : undefined, whiteSpace: 'nowrap' }}>
                               {entry.paperType || 'A++'}
                             </td>
-                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
                               {entry.paperPanna === 'Custom' ? (entry.paperCustomPanna || '—') : (entry.paperPanna || '—')}
                             </td>
-                            <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, color: isOutward ? '#34d399' : '#10b981' }}>
+                            <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, color: isOutward ? '#34d399' : '#10b981', whiteSpace: 'nowrap' }}>
                               {entry.paperRollsQty ? `${entry.paperRollsQty} Rolls` : '—'}
                             </td>
-                            <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#38bdf8' }}>
+                            <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#38bdf8', whiteSpace: 'nowrap' }}>
                               {entry.paperMtrQty ? `${entry.paperMtrQty} m` : '—'}
                             </td>
                           </tr>

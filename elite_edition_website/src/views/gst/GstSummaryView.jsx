@@ -94,21 +94,79 @@ export default function GstSummaryView({
               display: 'inline-flex',
               alignItems: 'center',
               gap: '5px',
-              padding: '6px 12px',
+              padding: '8px 14px',
+              minHeight: '44px',
               fontSize: '0.78rem',
               fontWeight: 700,
               color: '#059669',
               background: '#ecfdf5',
               border: '1px solid #a7f3d0',
-              borderRadius: '6px',
+              borderRadius: '8px',
               cursor: 'pointer'
             }}
           >
-            <FileSpreadsheet size={13} /> Download Summary
+            <FileSpreadsheet size={14} /> Download Summary
           </button>
         </div>
 
-        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
+        {/* Mobile Stacked Cards (< 640px) — keeps Sales/Purchase/Balance columns immediately visible without horizontal clipping */}
+        <div className="gst-mobile-cards">
+          {taxComponents.map((row) => (
+            <div key={row.label} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '0.75rem', background: '#f8fafc' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>{row.label}</div>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{row.sublabel}</div>
+                </div>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 8px', borderRadius: '12px', background: row.netVal > 0 ? '#fef2f2' : '#ecfdf5', color: row.netVal > 0 ? '#dc2626' : '#059669', border: `1px solid ${row.netVal > 0 ? '#fecaca' : '#a7f3d0'}`, whiteSpace: 'nowrap' }}>
+                  {row.netVal > 0 ? 'Need to Pay' : 'Extra Credit'}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))', gap: '0.45rem', fontSize: '0.76rem' }}>
+                <div>
+                  <div style={{ color: '#64748b', fontSize: '0.68rem' }}>Sales GST (A)</div>
+                  <div style={{ fontWeight: 700, color: '#7c3aed', fontVariantNumeric: 'tabular-nums' }}>{fmtINR(row.outVal)}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#64748b', fontSize: '0.68rem' }}>Purchase (B)</div>
+                  <div style={{ fontWeight: 700, color: '#059669', fontVariantNumeric: 'tabular-nums' }}>{fmtINR(row.inVal)}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#64748b', fontSize: '0.68rem' }}>Balance (A - B)</div>
+                  <div style={{ fontWeight: 800, color: row.netVal > 0 ? '#dc2626' : '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
+                    {row.netVal > 0 ? `+ ${fmtINR(row.netVal)}` : `- ${fmtINR(Math.abs(row.netVal))}`}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+          <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.8rem', background: '#f1f5f9' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '6px' }}>
+              <strong style={{ color: '#0f172a', fontSize: '0.92rem' }}>TOTAL GST</strong>
+              <span style={{ fontSize: '0.74rem', fontWeight: 900, padding: '3px 9px', borderRadius: '12px', background: aggregates.totalGstNet > 0 ? '#ef4444' : '#10b981', color: '#ffffff' }}>
+                {aggregates.totalGstNet > 0 ? 'NET GST TO PAY' : 'EXTRA CREDIT'}
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))', gap: '0.45rem', fontSize: '0.78rem' }}>
+              <div>
+                <div style={{ color: '#64748b', fontSize: '0.68rem' }}>Total Sales</div>
+                <div style={{ fontWeight: 800, color: '#6d28d9' }}>{fmtINR(aggregates.outward.totalTax)}</div>
+              </div>
+              <div>
+                <div style={{ color: '#64748b', fontSize: '0.68rem' }}>Total Purchase</div>
+                <div style={{ fontWeight: 800, color: '#047857' }}>{fmtINR(aggregates.inward.totalTax)}</div>
+              </div>
+              <div>
+                <div style={{ color: '#64748b', fontSize: '0.68rem' }}>Net Balance</div>
+                <div style={{ fontWeight: 900, color: aggregates.totalGstNet > 0 ? '#b91c1c' : '#15803d' }}>
+                  {aggregates.totalGstNet > 0 ? `+ ${fmtINR(aggregates.totalGstNet)}` : `- ${fmtINR(Math.abs(aggregates.totalGstNet))}`}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="gst-desktop-table" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
           <table style={{ width: '100%', minWidth: '640px', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
             <thead>
               <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
@@ -228,25 +286,29 @@ export default function GstSummaryView({
       </div>
 
       {/* TWO-COLUMN DETAILS: RATE BREAKDOWN & COMPLIANCE SUMMARY */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '1.25rem' }}>
         <div
           style={{
             background: '#ffffff',
             border: '1px solid #e2e8f0',
             borderRadius: '12px',
             padding: '1.25rem',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
+            boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
+            minWidth: 0
           }}
         >
           <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.2rem' }}>
             GST Rate Wise Total
           </h3>
-          <div style={{ fontSize: '0.76rem', color: '#64748b', marginBottom: '0.85rem' }}>
+          <div style={{ fontSize: '0.76rem', color: '#64748b', marginBottom: '0.55rem' }}>
             Total amounts separated by GST rates (0%, 5%, 12%, 18%, 28%)
           </div>
+          <div className="gst-mobile-swipe-hint">
+            ← Swipe table sideways to view Sales &amp; Purchase GST →
+          </div>
 
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+          <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: '100%' }}>
+            <table style={{ width: '100%', minWidth: '480px', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0', color: '#475569' }}>
                   <th style={{ textAlign: 'left', padding: '6px 8px', fontWeight: 700 }}>Rate</th>

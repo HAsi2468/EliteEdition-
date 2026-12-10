@@ -202,15 +202,20 @@
 .entity-brand-badge-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
   padding: 4px 10px;
   border-radius: 20px;
   background: rgba(var(--entity-accent-rgb, 37, 99, 235), 0.1);
   border: 1px solid var(--entity-accent, #2563eb);
   color: var(--text-primary, #0f172a);
-  font-size: 0.75rem;
+  font-size: clamp(11px, 0.75rem, 15px);
+  line-height: 1.25;
   font-weight: 700;
   box-shadow: 0 1px 3px rgba(var(--entity-accent-rgb, 37, 99, 235), 0.15);
   user-select: none;
-  white-space: nowrap;
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

@@ -3158,9 +3158,9 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
           {/* ── TIER 3: HORIZONTAL CALCULATION CARDS SCROLL TRACK ── */}
           <div className="glass-scroll-track" style={{ marginTop: '0.85rem' }}>
             <div className="glass-calc-card">
-              <span className="glass-calc-title">Total Fabrics</span>
+              <span className="glass-calc-title">All Fabric Qualities</span>
               <span className="glass-calc-value" style={{ color: '#ffffff' }}>{fabricStats.totalKinds}</span>
-              <span className="glass-calc-sub">Active fabric qualities</span>
+              <span className="glass-calc-sub">Catalog qualities (all)</span>
             </div>
 
             <div className="glass-calc-card">
@@ -3168,7 +3168,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
               <span className="glass-calc-value" style={{ color: '#34d399' }}>
                 {fabricStats.totalInward.toFixed(1)} M
               </span>
-              <span className="glass-calc-sub">Inward volume</span>
+              <span className="glass-calc-sub">All-time inward volume</span>
             </div>
 
             <div className="glass-calc-card">
@@ -3176,15 +3176,15 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
               <span className="glass-calc-value" style={{ color: '#38bdf8' }}>
                 {fabricStats.totalOutward.toFixed(1)} M
               </span>
-              <span className="glass-calc-sub">Delivered volume</span>
+              <span className="glass-calc-sub">All-time delivered</span>
             </div>
 
             <div className="glass-calc-card">
-              <span className="glass-calc-title">Available Stock</span>
+              <span className="glass-calc-title">Godown Balance</span>
               <span className="glass-calc-value" style={{ color: '#ffffff' }}>
                 {fabricStats.netAvailable.toFixed(1)} M
               </span>
-              <span className="glass-calc-sub">Current godown balance</span>
+              <span className="glass-calc-sub">All-time net stock</span>
             </div>
 
             <div className="glass-calc-card">
@@ -3192,7 +3192,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
               <span className="glass-calc-value" style={{ color: '#fbbf24' }}>
                 {fabricStats.lowStockCount}
               </span>
-              <span className="glass-calc-sub">Requires replenishment</span>
+              <span className="glass-calc-sub">Qualities need restock</span>
             </div>
 
             <div className="glass-calc-card">
@@ -3200,7 +3200,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
               <span className="glass-calc-value" style={{ color: '#f87171' }}>
                 {fabricStats.outOfStockCount}
               </span>
-              <span className="glass-calc-sub">Zero meter balance</span>
+              <span className="glass-calc-sub">Qualities at 0 mtr</span>
             </div>
           </div>
         </>
@@ -3215,8 +3215,12 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
         {activeTab === 'dashboard' && (
           <div>
             <div className="fabric-stock-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                <Layers size={20} color="var(--primary, #0284c7)" /> Current Fabric Stock
+              <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                <Layers size={20} color="var(--primary, #0284c7)" />
+                <span>Current Fabric Stock</span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                  {(stockDateStart || stockDateEnd) ? 'Filtered Period' : 'All Periods'}
+                </span>
               </h2>
 
               <div className="fabric-filter-controls" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -3365,7 +3369,9 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
                     boxShadow: '0 4px 16px rgba(0,0,0,0.25)'
                   }}>
                     <div style={{ padding: '0.65rem 0.85rem', background: 'rgba(255, 255, 255, 0.06)', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.12)' }}>
-                      <span style={{ color: 'rgba(255, 255, 255, 0.72)', fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 800, letterSpacing: '0.5px' }}>Total Fabrics</span>
+                      <span style={{ color: 'rgba(255, 255, 255, 0.72)', fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 800, letterSpacing: '0.5px' }}>
+                        {(stockDateStart || stockDateEnd) ? 'Filtered Fabrics' : 'Shown Fabrics'}
+                      </span>
                       <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#ffffff', marginTop: '3px' }}>{displayStock.length}</div>
                     </div>
                     <div style={{ padding: '0.65rem 0.85rem', background: 'rgba(52, 211, 153, 0.14)', borderRadius: '10px', border: '1px solid rgba(52, 211, 153, 0.35)' }}>

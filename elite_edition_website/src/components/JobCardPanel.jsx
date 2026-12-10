@@ -4025,6 +4025,11 @@ export default function JobCardPanel({ activeSubTab = 'jobcards', department, cu
     const applyDeepLink = (dl) => {
       if (!dl || dl.moduleKey !== 'jobcards') return;
       const cleanRef = String(dl.recordRef || dl.docNumber || '').replace(/^JC-/i, '').trim();
+      const isNonJobSummary = dl.action === 'EDP_EXEC_SUMMARY_REPORT' || /manual|report|summary|\bshift\b|^\d{2}\/\d{2}\/\d{4}|^\d{4}-\d{2}-\d{2}/i.test(cleanRef);
+      if (isNonJobSummary) {
+        clearErpDeepLink(dl.recordId || dl.docId || dl.recordRef);
+        return;
+      }
       if (cleanRef) setSearch(cleanRef);
       const targetId = String(dl.recordId || dl.docId || '');
       const match = (cards || []).find(

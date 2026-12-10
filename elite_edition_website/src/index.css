@@ -244,19 +244,19 @@ html[data-pointer-mode="touch"] .smart-icon-btn {
 .erp-density-compact th,
 html[data-user-density="compact"] .erp-dense-table th {
   padding: 4px 8px !important;
-  font-size: 12px !important;
-  line-height: 16px !important;
+  font-size: 0.78rem !important;
+  line-height: 1.35 !important;
   font-weight: 500 !important;
-  height: 28px !important;
+  min-height: 28px !important;
 }
 
 .density-compact td,
 .erp-density-compact td,
 html[data-user-density="compact"] .erp-dense-table td {
   padding: 4px 8px !important;
-  font-size: 14px !important;
-  line-height: 20px !important;
-  height: 28px !important;
+  font-size: 0.875rem !important;
+  line-height: 1.4 !important;
+  min-height: 28px !important;
 }
 
 .density-comfortable th,
@@ -266,9 +266,33 @@ html[data-user-density="compact"] .erp-dense-table td {
 html[data-user-density="comfortable"] .erp-dense-table th,
 html[data-user-density="comfortable"] .erp-dense-table td {
   padding: 10px 14px !important;
-  font-size: 14px !important;
-  line-height: 20px !important;
-  height: 44px !important;
+  font-size: 0.875rem !important;
+  line-height: 1.4 !important;
+  min-height: 44px !important;
+}
+
+.gst-mobile-cards {
+  display: none;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.gst-mobile-swipe-hint {
+  display: none;
+  font-size: 0.72rem;
+  color: #64748b;
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+}
+@media (max-width: 639px) {
+  .gst-mobile-cards {
+    display: flex !important;
+  }
+  .gst-desktop-table {
+    display: none !important;
+  }
+  .gst-mobile-swipe-hint {
+    display: block !important;
+  }
 }
 
 /* Sticky Headers */
@@ -1612,15 +1636,49 @@ tr:hover td {
   }
   .mobile-menu-toggle {
     display: inline-flex !important;
-    min-width: 34px !important;
-    min-height: 34px !important;
-    width: 34px !important;
-    height: 34px !important;
-    padding: 6px !important;
-    border-radius: 8px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    width: 44px !important;
+    height: 44px !important;
+    padding: 8px !important;
+    border-radius: 10px !important;
     align-items: center !important;
     justify-content: center !important;
     flex-shrink: 0 !important;
+  }
+  /* Ensure interactive controls stay >= 44px tap targets and survive 200% font scaling cleanly */
+  .glass-screen-title,
+  .glass-title-capsule h1,
+  .ent-header-title {
+    font-size: clamp(1rem, 4.4vw, 1.35rem) !important;
+    line-height: 1.25 !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
+  button.btn-primary,
+  button.btn-secondary,
+  .glass-subtab-btn {
+    min-height: 44px !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+    text-align: center !important;
+    line-height: 1.25 !important;
+  }
+  .btn-icon,
+  button.btn-icon {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]) {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  input[type="checkbox"]:not(.no-mobile-scale),
+  input[type="radio"]:not(.no-mobile-scale) {
+    min-width: 20px;
+    min-height: 20px;
   }
   .sidebar-wrap {
     display: none !important;

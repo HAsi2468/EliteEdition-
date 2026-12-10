@@ -16,7 +16,7 @@ const readLs = (key, fallback) => {
   }
 };
 
-export function EyeComfortControl({ compact = false }) {
+export function EyeComfortControl({ compact = false, menuMode = false }) {
   const [open, setOpen] = useState(false);
   const [eyeComfort, setEyeComfort] = useState(() => readLs(LS_EYE, 'off') === 'on');
   const [calmMode, setCalmMode] = useState(() => readLs(LS_CALM, 'off') === 'on');
@@ -103,13 +103,29 @@ export function EyeComfortControl({ compact = false }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={compact ? 'btn-icon' : 'btn-secondary'}
+        className={menuMode ? 'eye-comfort-menu-btn' : (compact ? 'btn-icon' : 'btn-secondary')}
         title="Eye Comfort, Calm Mode & Text Size"
         aria-label="Eye Comfort & Display Settings"
-        style={{
-          minWidth: compact ? '40px' : 'auto',
-          minHeight: compact ? '40px' : '38px',
-          height: compact ? '40px' : '38px',
+        style={menuMode ? {
+          width: '100%',
+          minHeight: '44px',
+          padding: '8px 10px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
+          borderRadius: '8px',
+          cursor: 'pointer',
+          fontSize: '14px',
+          fontWeight: 600,
+          border: isAnyActive ? '1px solid rgba(251, 191, 36, 0.55)' : 'none',
+          background: isAnyActive ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+          color: isAnyActive ? '#f59e0b' : 'inherit',
+          textAlign: 'left',
+        } : {
+          minWidth: compact ? '44px' : 'auto',
+          minHeight: compact ? '44px' : '38px',
+          height: compact ? '44px' : '38px',
           padding: compact ? '8px' : '0 10px',
           display: 'inline-flex',
           alignItems: 'center',
@@ -124,17 +140,36 @@ export function EyeComfortControl({ compact = false }) {
           color: isAnyActive ? '#f59e0b' : undefined,
         }}
       >
-        <Eye size={compact ? 18 : 15} style={{ flexShrink: 0 }} />
-        {!compact && <span>Eye Care</span>}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+          <Eye size={16} style={{ flexShrink: 0 }} />
+          {(!compact || menuMode) && <span>{menuMode ? 'Eye Comfort & Display' : 'Eye Care'}</span>}
+        </span>
+        {menuMode && (
+          <span style={{ fontSize: '11px', fontWeight: 700, color: isAnyActive ? '#f59e0b' : 'var(--text-muted, #94a3b8)' }}>
+            {isAnyActive ? 'ON' : '▾'}
+          </span>
+        )}
       </button>
 
       {open && (
         <div
-          style={{
+          style={menuMode ? {
+            position: 'relative',
+            width: '100%',
+            marginTop: '6px',
+            borderRadius: '10px',
+            padding: '10px',
+            background: 'rgba(148, 163, 184, 0.1)',
+            border: '1px solid var(--border-light, rgba(148, 163, 184, 0.25))',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            boxSizing: 'border-box',
+          } : {
             position: 'absolute',
             top: 'calc(100% + 8px)',
             right: 0,
-            width: '264px',
+            width: 'min(264px, calc(100vw - 24px))',
             zIndex: 99999,
             borderRadius: '14px',
             padding: '12px',

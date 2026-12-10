@@ -419,13 +419,14 @@ export default function UnifiedFilterPopover(props) {
                     <div className="ufp-options-header">
                       <div className="ufp-search-box">
                         <Search
-                          size={12}
+                          size={14}
                           color="#94a3b8"
                           style={{
                             position: 'absolute',
-                            left: 7,
+                            left: 11,
                             top: '50%',
-                            transform: 'translateY(-50%)'
+                            transform: 'translateY(-50%)',
+                            pointerEvents: 'none'
                           }}
                         />
                         <input
