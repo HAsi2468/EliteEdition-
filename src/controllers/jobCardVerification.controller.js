@@ -421,6 +421,13 @@ function renderValidJobCardHtml(card, options = {}) {
   const isFusingDone = fStatus.includes('done') || (parseFloat(card.freshMtr) || 0) > 0 || (parseFloat(card.fusingMtr) || 0) > 0;
   const isDeliveryDone = dStatus.includes('done') || (parseFloat(card.deliveredMtr) || 0) > 0 || (Array.isArray(challans) && challans.length > 0);
 
+  const fmtVerifyMtr = (v) => {
+    const n = parseFloat(String(v || '').replace(/[^\d.]/g, ''));
+    return Number.isFinite(n) && n > 0 ? `${n}m` : '';
+  };
+  const printMtrPill = fmtVerifyMtr(card.printMtr);
+  const freshMtrPill = fmtVerifyMtr(card.freshMtr || card.fusingMtr);
+
   let nextStageUrl = `/#printing?qrJob=${encJobNo}`;
   let nextStageLabel = 'Enter Printing Meters';
   let nextStageColor = '#0284c7';
@@ -775,8 +782,8 @@ function renderValidJobCardHtml(card, options = {}) {
     <div class="staff-quick-top">
       <div style="font-size: 8.5pt; font-weight: 800; color: #38bdf8;">⚡ STAFF QUICK ENTRY — JOB #${jobNo}</div>
       <div class="stage-pills">
-        <span class="stage-pill ${isPrintDone ? 'done' : ''}">${isPrintDone ? '✓' : '1.'} Print${card.printMtr ? ` (${card.printMtr}m)` : ''}</span>
-        <span class="stage-pill ${isFusingDone ? 'done' : ''}">${isFusingDone ? '✓' : '2.'} Fusing${card.freshMtr ? ` (${card.freshMtr}m)` : ''}</span>
+        <span class="stage-pill ${isPrintDone ? 'done' : ''}">${isPrintDone ? '✓' : '1.'} Print${printMtrPill ? ` (${printMtrPill})` : ''}</span>
+        <span class="stage-pill ${isFusingDone ? 'done' : ''}">${isFusingDone ? '✓' : '2.'} Fusing${freshMtrPill ? ` (${freshMtrPill})` : ''}</span>
         <span class="stage-pill ${isDeliveryDone ? 'done' : ''}">${isDeliveryDone ? '✓' : '3.'} Delivery</span>
       </div>
     </div>

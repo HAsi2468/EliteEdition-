@@ -531,6 +531,16 @@ const getAllJobCards = async (req, res) => {
       }
     }
 
+    const parseSelectProjection = (raw) => {
+      if (!raw) return '';
+      return String(raw)
+        .split(/[,\s]+/)
+        .map(s => s.trim())
+        .filter(f => /^-?[a-zA-Z0-9_.]+$/.test(f))
+        .join(' ');
+    };
+    const selectFields = parseSelectProjection(req.query.select || req.query.fields);
+
     const skip  = (Number(page)-1) * Number(limit);
 
     let cards;
@@ -549,7 +559,6 @@ const getAllJobCards = async (req, res) => {
       ]);
     } else if (!sortBy || sortBy === 'jobNo' || sortBy === 'created_date_time' || sortBy === 'createdAt') {
       const order = sortOrder === 'asc' ? 1 : -1;
-      const selectFields = req.query.select || req.query.fields;
       let query = db.JobCard.find(filter)
         .sort({ created_date_time: order, _id: order })
         .skip(skip)
@@ -563,7 +572,6 @@ const getAllJobCards = async (req, res) => {
     } else {
       const order = sortOrder === 'asc' ? 1 : -1;
       const sortObj = { [sortBy]: order };
-      const selectFields = req.query.select || req.query.fields;
       let query = db.JobCard.find(filter)
         .collation({ locale:'en', numericOrdering:true })
         .sort(sortObj).skip(skip).limit(Number(limit));
