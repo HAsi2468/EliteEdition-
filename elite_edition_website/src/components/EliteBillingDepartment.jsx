@@ -5710,21 +5710,14 @@ export default function EliteBillingDepartment({
             </button>
 
             {/* Signed Copy Filter */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', marginLeft: 'auto' }}>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Signed:</span>
+            <div className="erp-filter-group" style={{ marginLeft: 'auto' }}>
+              <span className="erp-filter-label">Signed:</span>
               <select
+                className="erp-filter-select"
+                aria-label="Filter invoices by signed copy status"
                 value={signedCopyFilter}
                 onChange={e => setSignedCopyFilter(e.target.value)}
-                style={{
-                  padding: '0.4rem 0.6rem',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  border: '1px solid var(--border-light)',
-                  background: 'var(--bg-input, rgba(15, 23, 42, 0.6))',
-                  color: 'var(--text-primary)',
-                  cursor: 'pointer'
-                }}
+                style={{ fontWeight: 700 }}
               >
                 <option value="All">All Signed Status</option>
                 <option value="NOT_UPLOADED">⚪ Not Uploaded (Gray)</option>

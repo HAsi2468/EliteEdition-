@@ -566,13 +566,23 @@ export default function FusingDepartment() {
   };
 
   useEffect(() => {
-    fetchData();
+    fetchData(false);
     api.getPrintConfig().then(res => setPrintConfig(res)).catch(() => {});
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      fetchData();
+      fetchData(true);
     }, 120000);
-    const handleGlobalRefresh = () => fetchData();
+    const FUSING_ENTITIES = new Set(['all', 'multi', 'job', 'jobcards', 'jobcard', 'fusing', 'rawmaterial', 'fabric']);
+    const handleGlobalRefresh = (e) => {
+      const d = e?.detail;
+      const src = typeof d === 'string' ? d : (d?.entity || d?.source);
+      if (src && !FUSING_ENTITIES.has(String(src).toLowerCase())) return;
+      if (d?.payload && typeof d.payload === 'object' && (d.payload._id || d.payload.id)) {
+        const pid = String(d.payload._id || d.payload.id);
+        setCards(prev => Array.isArray(prev) ? prev.map(c => (String(c._id || c.id) === pid ? { ...c, ...d.payload } : c)) : prev);
+      }
+      fetchData(true);
+    };
     window.addEventListener('elite-data-refresh', handleGlobalRefresh);
     return () => {
       clearInterval(interval);
@@ -580,33 +590,39 @@ export default function FusingDepartment() {
     };
   }, []);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (isSilent = false) => {
+    if (!isSilent) setLoading(true);
     setError('');
     try {
-      const res = await api.getJobCards({ limit: 2000, department: 'digital_print' });
-      const allCards = res?.data || (Array.isArray(res) ? res : []);
-      setCards(allCards);
+      const [cardsRes, rawRes, fLogsRes] = await Promise.allSettled([
+        api.getJobCards({ limit: 2000, department: 'digital_print', skipStats: 'true' }),
+        api.getRawMaterialTransactions(),
+        api.getJobFusingLogs({ limit: 100 }),
+      ]);
 
-      try {
-        const rawRes = await api.getRawMaterialTransactions();
-        const txns = rawRes?.transactions || (Array.isArray(rawRes) ? rawRes : []);
-        setRawMatTxns(txns);
-      } catch (rmErr) {
-        console.warn('Failed to load raw material transactions:', rmErr);
+      if (cardsRes.status === 'fulfilled') {
+        const res = cardsRes.value;
+        const allCards = res?.data || (Array.isArray(res) ? res : []);
+        setCards(allCards);
+      } else if (!isSilent) {
+        setError(cardsRes.reason?.message || 'Failed to load fusing job cards data.');
       }
 
-      try {
-        const fLogsRes = await api.getJobFusingLogs({ limit: 100 });
-        const flogs = fLogsRes?.data || (Array.isArray(fLogsRes) ? fLogsRes : []);
+      if (rawRes.status === 'fulfilled') {
+        const raw = rawRes.value;
+        const txns = raw?.transactions || (Array.isArray(raw) ? raw : []);
+        setRawMatTxns(txns);
+      }
+
+      if (fLogsRes.status === 'fulfilled') {
+        const fLogs = fLogsRes.value;
+        const flogs = fLogs?.data || (Array.isArray(fLogs) ? fLogs : []);
         setFusingLogs(flogs);
-      } catch (flErr) {
-        console.warn('Failed to load fusing logs:', flErr);
       }
     } catch (err) {
-      setError(err.message || 'Failed to load fusing job cards data.');
+      if (!isSilent) setError(err.message || 'Failed to load fusing job cards data.');
     } finally {
-      setLoading(false);
+      if (!isSilent) setLoading(false);
     }
   };
 

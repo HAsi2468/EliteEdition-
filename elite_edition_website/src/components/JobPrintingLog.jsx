@@ -796,10 +796,15 @@ export default function JobPrintingLog() {
     }
   };
 
-  // Load Job Cards for Selection
+  // Load Job Cards for Selection (slim projection for fast dropdown & queue rendering)
   const fetchJobCards = async () => {
     try {
-      const res = await api.getJobCards({ limit: 1000 });
+      const res = await api.getJobCards({
+        limit: 1000,
+        department: 'digital_print',
+        skipStats: 'true',
+        select: '_id,jobNo,party,designNo,designName,fabric,panna,pass,totalMtr,consumption,printMtr,pendingPrintMtr,printStatus,status,createdBy,createdByName'
+      });
       if (res.data) setJobCards(res.data);
     } catch (err) {
       console.error('Failed to load job cards:', err);
@@ -807,8 +812,8 @@ export default function JobPrintingLog() {
   };
 
   // Load Print Logs List (D-P1 & D-P2 Fix: Server-side pagination, sorting, and aggregate KPIs)
-  const fetchLogs = async (overrideDateStart, overrideDateEnd) => {
-    setLoading(true);
+  const fetchLogs = async (overrideDateStart, overrideDateEnd, { silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError('');
     const ds = overrideDateStart !== undefined ? overrideDateStart : dateStart;
     const de = overrideDateEnd !== undefined ? overrideDateEnd : dateEnd;
@@ -846,11 +851,35 @@ export default function JobPrintingLog() {
       }
       await fetchRawMaterialSummary(ds, de);
     } catch (err) {
-      setError(err.message || 'Failed to load printing logs.');
+      if (!silent) setError(err.message || 'Failed to load printing logs.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
+
+  const applyLiveJobPatch = (updatedCard) => {
+    if (!updatedCard || (!updatedCard._id && !updatedCard.id && !updatedCard.jobNo)) return;
+    const cid = String(updatedCard._id || updatedCard.id || '');
+    setJobCards(prev => prev.map(j => {
+      const jid = String(j._id || j.id || '');
+      if ((cid && jid === cid) || (updatedCard.jobNo && j.jobNo === updatedCard.jobNo)) {
+        return { ...j, ...updatedCard };
+      }
+      return j;
+    }));
+    setSelectedJob(prev => {
+      if (!prev) return prev;
+      const pid = String(prev._id || prev.id || '');
+      if ((cid && pid === cid) || (updatedCard.jobNo && prev.jobNo === updatedCard.jobNo)) {
+        return { ...prev, ...updatedCard };
+      }
+      return prev;
+    });
+  };
+
+  const latestSyncRef = useRef({ fetchLogs, fetchJobCards, fetchRawMaterialSummary });
+  latestSyncRef.current = { fetchLogs, fetchJobCards, fetchRawMaterialSummary };
+  const selfMutationStampRef = useRef(0);
 
   const handleSort = (field) => {
     if (sortField === field) {
@@ -894,10 +923,24 @@ export default function JobPrintingLog() {
     fetchJobCards();
     fetchRawMaterialSummary();
 
-    const handleDataRefresh = () => {
-      fetchJobCards();
-      fetchLogs();
-      fetchRawMaterialSummary();
+    const JOB_PRINT_ENTITIES = new Set(['all', 'multi', 'jobcards', 'job', 'jobcard', 'fabric', 'fusing', 'print', 'rawmaterial']);
+    const handleDataRefresh = (e) => {
+      const d = e?.detail;
+      const src = typeof d === 'string' ? d : (d?.entity || d?.source);
+      if (src && !JOB_PRINT_ENTITIES.has(String(src).toLowerCase())) return;
+
+      // Apply instant in-memory patch when Socket pushes updated JobCard / PrintLog payload
+      if (d?.payload && typeof d.payload === 'object') {
+        applyLiveJobPatch(d.payload);
+      }
+
+      // Skip redundant full re-fetch if this tab just saved the change itself
+      if (Date.now() - selfMutationStampRef.current < 1500) return;
+
+      latestSyncRef.current.fetchLogs(undefined, undefined, { silent: true });
+      if (!d?.payload?.actionType || !String(d.payload.actionType).startsWith('print-log')) {
+        latestSyncRef.current.fetchJobCards();
+      }
     };
     window.addEventListener('elite-data-refresh', handleDataRefresh);
     return () => window.removeEventListener('elite-data-refresh', handleDataRefresh);
@@ -1255,20 +1298,28 @@ export default function JobPrintingLog() {
       };
 
       if (editingLogId) {
-        await api.updateJobPrintLog(editingLogId, payload);
+        const res = await api.updateJobPrintLog(editingLogId, payload);
         triggerPushNotification('✏️ Print Log Updated', `Updated print log for Job #${form.jobNo} (${form.meters} mtr)`, 'success');
         setEditingLogId(null);
-        await fetchLogs();
-        await fetchJobCards();
+        if (res?.data) {
+          setLogs(prev => prev.map(l => (l._id === res.data._id ? res.data : l)));
+        }
+        if (res?.summary?.jobCard) applyLiveJobPatch(res.summary.jobCard);
+        selfMutationStampRef.current = Date.now();
+        fetchLogs(undefined, undefined, { silent: true });
         triggerGlobalDataRefresh('jobcards');
       } else {
-        await api.createJobPrintLog(payload);
+        const res = await api.createJobPrintLog(payload);
         triggerPushNotification('🖨️ Print Run Logged', `Logged ${form.meters} mtr for Job #${form.jobNo} on ${form.machineName} (${form.shift} Shift)`, 'success');
         const targetDate = form.date || toLocalYMD();
         setDateStart(targetDate);
         setDateEnd(targetDate);
-        await fetchLogs(targetDate, targetDate);
-        await fetchJobCards();
+        if (res?.data) {
+          setLogs(prev => [res.data, ...prev.filter(l => l._id !== res.data._id)]);
+        }
+        if (res?.summary?.jobCard) applyLiveJobPatch(res.summary.jobCard);
+        selfMutationStampRef.current = Date.now();
+        fetchLogs(targetDate, targetDate, { silent: true });
         triggerGlobalDataRefresh('jobcards');
       }
 
@@ -1334,16 +1385,20 @@ export default function JobPrintingLog() {
         notes: editModalLog.notes || ''
       };
 
-      await api.updateJobPrintLog(editModalLog._id, payload);
+      const res = await api.updateJobPrintLog(editModalLog._id, payload);
       triggerPushNotification('✏️ Print Log Updated', `Updated Job #${editModalLog.jobNo} (${editModalLog.meters} mtr) on ${editModalLog.machineName}`, 'success');
 
       const updatedJobNo = editModalLog.jobNo;
       const updatedCardId = editModalLog.jobCardId;
       setEditModalLog(null);
 
-      // Preserve active filters & reload data in-place
-      await fetchLogs();
-      await fetchJobCards();
+      // Instant in-place patch + background KPI refresh
+      if (res?.data) {
+        setLogs(prev => prev.map(l => (l._id === res.data._id ? res.data : l)));
+      }
+      if (res?.summary?.jobCard) applyLiveJobPatch(res.summary.jobCard);
+      selfMutationStampRef.current = Date.now();
+      fetchLogs(undefined, undefined, { silent: true });
       triggerGlobalDataRefresh('jobcards');
 
       if (viewingJobHistory && (viewingJobHistory.jobNo === updatedJobNo || viewingJobHistory._id === updatedCardId)) {
@@ -1407,10 +1462,12 @@ export default function JobPrintingLog() {
     });
     if (!confirmed) return;
     try {
-      await api.deleteJobPrintLog(logId);
+      const res = await api.deleteJobPrintLog(logId);
       triggerPushNotification('🗑️ Print Log Deleted', `Removed entry for Job #${jobNo}`, 'info');
-      await fetchLogs();
-      await fetchJobCards();
+      setLogs(prev => prev.filter(l => l._id !== logId));
+      if (res?.summary?.jobCard) applyLiveJobPatch(res.summary.jobCard);
+      selfMutationStampRef.current = Date.now();
+      fetchLogs(undefined, undefined, { silent: true });
       triggerGlobalDataRefresh('jobcards');
       if (viewingJobHistory && viewingJobHistory.jobNo === jobNo) {
         loadJobCardHistory(jobNo);
@@ -1612,7 +1669,7 @@ export default function JobPrintingLog() {
 
     setSubmitting(true);
     try {
-      await api.createJobPrintLog({
+      const res = await api.createJobPrintLog({
         jobCardId: job._id,
         jobNo: job.jobNo,
         machineName: machinesList[0] || 'Machine 1 (Grando)',
@@ -1625,8 +1682,12 @@ export default function JobPrintingLog() {
       });
 
       triggerPushNotification('⚡ Quick Print Completed', `Job #${job.jobNo} (${remainingMtr.toFixed(2)} mtr) logged and marked Printing Done!`, 'success');
-      await fetchJobCards();
-      await fetchLogs(dateStart, dateEnd);
+      if (res?.data) {
+        setLogs(prev => [res.data, ...prev.filter(l => l._id !== res.data._id)]);
+      }
+      if (res?.summary?.jobCard) applyLiveJobPatch(res.summary.jobCard);
+      selfMutationStampRef.current = Date.now();
+      fetchLogs(dateStart, dateEnd, { silent: true });
       triggerGlobalDataRefresh('jobcards');
     } catch (err) {
       alert(err.message || 'Failed to quick log job.');

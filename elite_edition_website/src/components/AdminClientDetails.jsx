@@ -340,21 +340,13 @@ export default function AdminClientDetails() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
           
           {/* Company Code Dropdown */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>Party:</span>
+          <div className="erp-filter-group">
+            <span className="erp-filter-label">Party:</span>
             <select
+              className="erp-filter-select"
+              aria-label="Filter clients by party"
               value={companyCodeFilter}
               onChange={(e) => setCompanyCodeFilter(e.target.value)}
-              style={{
-                padding: '0.45rem 0.65rem',
-                fontSize: '0.8rem',
-                fontWeight: 700,
-                borderRadius: '8px',
-                border: '1px solid var(--border-light)',
-                background: 'var(--bg-input)',
-                color: 'var(--text-primary)',
-                cursor: 'pointer'
-              }}
             >
               <option value="All">All Parties</option>
               {partyOptions.map((p, idx) => (
@@ -364,27 +356,34 @@ export default function AdminClientDetails() {
           </div>
 
           {/* Status Dropdown */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>Status:</span>
+          <div className="erp-filter-group">
+            <span className="erp-filter-label">Status:</span>
             <select
+              className="erp-filter-select"
+              aria-label="Filter clients by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              style={{
-                padding: '0.45rem 0.65rem',
-                fontSize: '0.8rem',
-                fontWeight: 700,
-                borderRadius: '8px',
-                border: '1px solid var(--border-light)',
-                background: 'var(--bg-input)',
-                color: 'var(--text-primary)',
-                cursor: 'pointer'
-              }}
             >
               <option value="All">All Status</option>
               <option value="Active">Active</option>
               <option value="Inactive">Inactive</option>
             </select>
           </div>
+
+          {(companyCodeFilter !== 'All' || statusFilter !== 'All' || searchQuery.trim()) && (
+            <button
+              type="button"
+              className="erp-filter-clear-btn"
+              onClick={() => {
+                setCompanyCodeFilter('All');
+                setStatusFilter('All');
+                setSearchQuery('');
+              }}
+              title="Reset client filters"
+            >
+              <span>Clear</span>
+            </button>
+          )}
 
           {/* Copy Client Portal Link Button */}
           <button

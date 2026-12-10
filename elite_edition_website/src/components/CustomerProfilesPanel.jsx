@@ -654,23 +654,15 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
             })}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
             {/* Customer Type Dropdown */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>Type:</span>
+            <div className="erp-filter-group">
+              <span className="erp-filter-label">Type:</span>
               <select
+                className="erp-filter-select"
+                aria-label="Filter customers by type"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  background: '#f8fafc',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
-                  color: '#1e293b',
-                  outline: 'none'
-                }}
               >
                 {CUSTOMER_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -681,21 +673,13 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
             </div>
 
             {/* Sort Dropdown */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>Sort:</span>
+            <div className="erp-filter-group">
+              <span className="erp-filter-label">Sort:</span>
               <select
+                className="erp-filter-select"
+                aria-label="Sort customer profiles"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  background: '#f8fafc',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
-                  color: '#1e293b',
-                  outline: 'none'
-                }}
               >
                 <option value="createdAt">Most Recent</option>
                 <option value="totalValue">Highest Value</option>
@@ -703,6 +687,22 @@ export default function CustomerProfilesPanel({ currentUser, onSwitchToLeads, on
                 <option value="name">Alphabetical (A-Z)</option>
               </select>
             </div>
+
+            {(statusFilter !== 'All' || typeFilter !== 'All' || sortBy !== 'createdAt') && (
+              <button
+                type="button"
+                className="erp-filter-clear-btn"
+                onClick={() => {
+                  setStatusFilter('All');
+                  setTypeFilter('All');
+                  setSortBy('createdAt');
+                }}
+                title="Reset customer filters"
+              >
+                <X size={13} />
+                <span>Clear</span>
+              </button>
+            )}
 
             {/* View Mode Toggle */}
             <div style={{ display: 'flex', background: '#f1f5f9', padding: '2px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>

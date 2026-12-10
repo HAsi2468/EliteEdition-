@@ -27,6 +27,7 @@ import {
   peekBillingDeepLink,
   clearBillingDeepLink,
 } from '../utils/billingDeepLink';
+import DateRangePicker from './DateRangePicker';
 
 const PROCESS_PRESETS = [
   'Stitching',
@@ -90,6 +91,13 @@ export default function JobChallanPanel({ companyId = 'stitching', currentUser =
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
+  const [processFilter, setProcessFilter] = useState('ALL');
+  const [partyFilter, setPartyFilter] = useState('ALL');
+  const [datePreset, setDatePreset] = useState('all');
+  const [dateStart, setDateStart] = useState('');
+  const [dateEnd, setDateEnd] = useState('');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
   const [partiesList, setPartiesList] = useState([]);
   const [masterDesigns, setMasterDesigns] = useState([]);
   const [processOptions, setProcessOptions] = useState(PROCESS_PRESETS);
@@ -169,6 +177,79 @@ export default function JobChallanPanel({ companyId = 'stitching', currentUser =
   useEffect(() => {
     fetchChallans();
   }, [fetchChallans]);
+
+  const partyFilterOptions = useMemo(() => {
+    const set = new Set();
+    challans.forEach((c) => {
+      const n = String(c?.party?.name || '').trim();
+      if (n) set.add(n);
+    });
+    partiesList.forEach((p) => {
+      const n = String(p?.name || '').trim();
+      if (n) set.add(n);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [challans, partiesList]);
+
+  const processFilterOptions = useMemo(() => {
+    const set = new Set(processOptions);
+    challans.forEach((c) => {
+      if (c?.processType) set.add(String(c.processType).trim());
+      (c?.items || []).forEach((it) => {
+        if (it?.processType) set.add(String(it.processType).trim());
+      });
+    });
+    return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  }, [challans, processOptions]);
+
+  const displayedChallans = useMemo(() => {
+    return challans.filter((c) => {
+      if (processFilter !== 'ALL') {
+        const procLower = processFilter.toLowerCase();
+        const headerMatch = String(c.processType || '').trim().toLowerCase() === procLower;
+        const itemMatch = (c.items || []).some(
+          (it) => String(it?.processType || '').trim().toLowerCase() === procLower
+        );
+        if (!headerMatch && !itemMatch) return false;
+      }
+      if (partyFilter !== 'ALL') {
+        if (String(c?.party?.name || '').trim().toLowerCase() !== partyFilter.toLowerCase()) {
+          return false;
+        }
+      }
+      if (dateStart || dateEnd) {
+        const ymd = c?.challanDate ? String(c.challanDate).slice(0, 10) : '';
+        if (!ymd) return false;
+        if (dateStart && ymd < dateStart) return false;
+        if (dateEnd && ymd > dateEnd) return false;
+      }
+      return true;
+    });
+  }, [challans, processFilter, partyFilter, dateStart, dateEnd]);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (search.trim()) count += 1;
+    if (typeFilter !== 'ALL') count += 1;
+    if (statusFilter !== 'ALL') count += 1;
+    if (processFilter !== 'ALL') count += 1;
+    if (partyFilter !== 'ALL') count += 1;
+    if (datePreset !== 'all' && (dateStart || dateEnd)) count += 1;
+    return count;
+  }, [search, typeFilter, statusFilter, processFilter, partyFilter, datePreset, dateStart, dateEnd]);
+
+  const handleResetFilters = useCallback(() => {
+    setSearch('');
+    setTypeFilter('ALL');
+    setStatusFilter('ALL');
+    setProcessFilter('ALL');
+    setPartyFilter('ALL');
+    setDatePreset('all');
+    setDateStart('');
+    setDateEnd('');
+    setCustomStart('');
+    setCustomEnd('');
+  }, []);
 
   // Load STRICTLY company-isolated Parties/Vendors/Karigars, Process Types, and Designs
   useEffect(() => {
@@ -786,113 +867,179 @@ export default function JobChallanPanel({ companyId = 'stitching', currentUser =
         </div>
       </div>
 
-      {/* ── KPI Summary Row ── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: '0.75rem',
-          marginBottom: '1rem',
-        }}
-      >
-        {[
-          { label: 'Total Challans', value: stats.totalChallans, icon: FileText, color: brandColor },
-          { label: 'Active / Issued', value: stats.activeCount, icon: Clock, color: '#2563eb' },
-          { label: 'Completed', value: stats.completedCount, icon: CheckCircle2, color: '#059669' },
-          { label: 'Total Qty Dispatched', value: stats.totalQty.toLocaleString('en-IN'), icon: Layers, color: '#7c3aed' },
-        ].map((card) => {
-          const Icon = card.icon;
-          return (
-            <div
-              key={card.label}
-              style={{
-                background: '#ffffff',
-                border: '1px solid #e2e8f0',
-                borderRadius: '12px',
-                padding: '0.85rem 1rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: '0.73rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
-                  {card.label}
-                </div>
-                <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0f172a', marginTop: '2px' }}>
-                  {card.value}
-                </div>
-              </div>
-              <div
-                style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: '10px',
-                  background: `${card.color}16`,
-                  color: card.color,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Icon size={18} />
-              </div>
-            </div>
-          );
-        })}
+      {/* ── KPI Summary Row (Horizontal Scroll) ── */}
+      <div className="glass-scroll-track" style={{ marginBottom: '1rem' }}>
+        <div
+          onClick={() => setStatusFilter('ALL')}
+          className="glass-calc-card"
+          style={{
+            cursor: 'pointer',
+            borderColor: statusFilter === 'ALL' ? brandColor : undefined,
+          }}
+        >
+          <span className="glass-calc-title">Total Challans</span>
+          <span className="glass-calc-value">{stats.totalChallans}</span>
+          <span className="glass-calc-sub">All {company.name} challans</span>
+        </div>
+        <div
+          onClick={() => setStatusFilter('ISSUED')}
+          className="glass-calc-card"
+          style={{
+            cursor: 'pointer',
+            borderColor: statusFilter === 'ISSUED' ? '#2563eb' : undefined,
+          }}
+        >
+          <span className="glass-calc-title" style={{ color: '#2563eb' }}>Active / Issued</span>
+          <span className="glass-calc-value" style={{ color: '#2563eb' }}>{stats.activeCount}</span>
+          <span className="glass-calc-sub">Open with karigar / vendor</span>
+        </div>
+        <div
+          onClick={() => setStatusFilter('COMPLETED')}
+          className="glass-calc-card"
+          style={{
+            cursor: 'pointer',
+            borderColor: statusFilter === 'COMPLETED' ? '#059669' : undefined,
+          }}
+        >
+          <span className="glass-calc-title" style={{ color: '#059669' }}>Completed</span>
+          <span className="glass-calc-value" style={{ color: '#059669' }}>{stats.completedCount}</span>
+          <span className="glass-calc-sub">Fully received &amp; closed</span>
+        </div>
+        <div className="glass-calc-card">
+          <span className="glass-calc-title" style={{ color: '#7c3aed' }}>Total Qty Dispatched</span>
+          <span className="glass-calc-value" style={{ color: '#7c3aed' }}>{stats.totalQty.toLocaleString('en-IN')}</span>
+          <span className="glass-calc-sub">Across all listed challans</span>
+        </div>
       </div>
 
-      {/* ── Search & Filters ── */}
-      <div
-        style={{
-          background: '#ffffff',
-          border: '1px solid #e2e8f0',
-          borderRadius: '12px',
-          padding: '0.75rem 1rem',
-          marginBottom: '1rem',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '0.65rem',
-          alignItems: 'center',
-        }}
-      >
-        <div style={{ position: 'relative', flex: '1 1 260px' }}>
-          <Search size={15} color="#64748b" style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)' }} />
+      {/* ── Multi-Filter Toolbar ── */}
+      <div className="erp-filter-bar glass-panel">
+        <div className="erp-filter-search">
+          <Search
+            size={15}
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: '0.75rem',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--text-muted, #64748b)',
+              pointerEvents: 'none',
+            }}
+          />
           <input
             type="text"
+            aria-label="Search Challan No, Design No, Party, or Lot No"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search Challan No, Design No, Party, Lot No..."
-            style={{
-              width: '100%',
-              padding: '0.52rem 0.75rem 0.52rem 2.25rem',
-              borderRadius: '8px',
-              border: '1px solid #cbd5e1',
-              fontSize: '0.84rem',
-              boxSizing: 'border-box',
-            }}
+            style={{ paddingRight: search ? '2rem' : '0.75rem' }}
           />
+          {search && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearch('')}
+              style={{
+                position: 'absolute',
+                right: '0.45rem',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--text-muted, #64748b)',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                padding: '2px',
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
+
+        <DateRangePicker
+          preset={datePreset}
+          onChange={({ preset: p, dateStart: ds, dateEnd: de }) => {
+            setDatePreset(p);
+            setDateStart(ds || '');
+            setDateEnd(de || '');
+          }}
+          customStart={customStart}
+          customEnd={customEnd}
+          onCustomChange={(s, e) => {
+            setCustomStart(s);
+            setCustomEnd(e);
+            if (s || e) {
+              setDatePreset('custom');
+              setDateStart(s || '');
+              setDateEnd(e || '');
+            }
+          }}
+          buttonStyle={{ minHeight: '38px' }}
+        />
+
         <select
+          className="erp-filter-select"
+          aria-label="Filter by challan type"
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value)}
-          style={{ padding: '0.52rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.82rem', fontWeight: 600 }}
         >
           <option value="ALL">All Types</option>
           <option value="ISSUE">Job Work Issue</option>
           <option value="RECEIVE">Job Work Receive</option>
         </select>
+
         <select
+          className="erp-filter-select"
+          aria-label="Filter by challan status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          style={{ padding: '0.52rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.82rem', fontWeight: 600 }}
         >
           <option value="ALL">All Statuses</option>
           <option value="ISSUED">Issued</option>
           <option value="PARTIAL_RECEIVED">Partial Received</option>
           <option value="COMPLETED">Completed</option>
           <option value="DRAFT">Draft</option>
+          <option value="CANCELLED">Cancelled</option>
         </select>
+
+        <select
+          className="erp-filter-select"
+          aria-label="Filter by process"
+          value={processFilter}
+          onChange={(e) => setProcessFilter(e.target.value)}
+        >
+          <option value="ALL">All Processes</option>
+          {processFilterOptions.map((proc) => (
+            <option key={proc} value={proc}>{proc}</option>
+          ))}
+        </select>
+
+        <select
+          className="erp-filter-select"
+          aria-label="Filter by party"
+          value={partyFilter}
+          onChange={(e) => setPartyFilter(e.target.value)}
+        >
+          <option value="ALL">All Parties</option>
+          {partyFilterOptions.map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
+
+        {activeFilterCount > 0 && (
+          <button
+            type="button"
+            className="erp-filter-clear-btn"
+            onClick={handleResetFilters}
+            title="Reset all active filters"
+          >
+            <X size={13} />
+            <span>Clear</span>
+            <span className="erp-filter-badge">{activeFilterCount}</span>
+          </button>
+        )}
       </div>
 
       {/* ── Challans Table ── */}
@@ -925,35 +1072,50 @@ export default function JobChallanPanel({ companyId = 'stitching', currentUser =
                     Loading Job Challans for {company.name}...
                   </td>
                 </tr>
-              ) : challans.length === 0 ? (
+              ) : displayedChallans.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '3rem 1rem', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan={8} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted, #64748b)' }}>
                     <FileText size={32} color="#cbd5e1" style={{ marginBottom: '0.5rem' }} />
-                    <div style={{ fontWeight: 700, color: '#334155', marginBottom: '0.25rem' }}>
-                      No Job Challans yet for {company.name}
+                    <div style={{ fontWeight: 700, color: 'var(--text-primary, #334155)', marginBottom: '0.25rem' }}>
+                      {activeFilterCount > 0
+                        ? 'No Job Challans match the selected filters'
+                        : `No Job Challans yet for ${company.name}`}
                     </div>
                     <div style={{ fontSize: '0.8rem', marginBottom: '0.9rem' }}>
-                      Click &quot;Create Job Challan&quot; to issue your first job work challan with Design Numbers &amp; images.
+                      {activeFilterCount > 0
+                        ? 'Try clearing or adjusting your active search, date range, process, or party filters.'
+                        : 'Click "Create Job Challan" to issue your first job work challan with Design Numbers & images.'}
                     </div>
-                    <button
-                      type="button"
-                      onClick={openCreateModal}
-                      style={{
-                        padding: '0.55rem 1rem',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: brandColor,
-                        color: '#ffffff',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      + Create Job Challan
-                    </button>
+                    {activeFilterCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="erp-filter-clear-btn"
+                        style={{ margin: '0 auto' }}
+                      >
+                        <X size={14} /> Reset All Filters
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={openCreateModal}
+                        style={{
+                          padding: '0.55rem 1rem',
+                          borderRadius: '8px',
+                          border: 'none',
+                          background: brandColor,
+                          color: '#ffffff',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        + Create Job Challan
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
-                challans.map((c) => {
+                displayedChallans.map((c) => {
                   const st = STATUS_STYLES[c.status] || STATUS_STYLES.ISSUED;
                   const items = c.items || [];
                   return (
@@ -1040,14 +1202,17 @@ export default function JobChallanPanel({ companyId = 'stitching', currentUser =
                       </td>
                       <td style={{ padding: '0.75rem 0.9rem' }}>
                         <select
+                          aria-label={`Change status for ${c.challanNo}`}
                           value={c.status}
                           onChange={(e) => handleStatusChange(c, e.target.value)}
                           style={{
-                            background: st.bg,
+                            width: 'auto',
+                            minWidth: '112px',
+                            backgroundColor: st.bg,
                             color: st.color,
                             border: `1px solid ${st.border}`,
                             borderRadius: '999px',
-                            padding: '3px 8px',
+                            padding: '4px 10px',
                             fontSize: '0.72rem',
                             fontWeight: 800,
                             cursor: 'pointer',

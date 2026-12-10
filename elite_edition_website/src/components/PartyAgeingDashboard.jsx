@@ -163,8 +163,8 @@ export default function PartyAgeingDashboard({ companyEntity = 'ALL', allowCompa
       </div>
 
       {/* Filters */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.85rem', alignItems: 'center' }}>
-        <div style={{ position: 'relative', flex: '1 1 220px' }}>
+      <div className="erp-filter-bar glass-panel">
+        <div className="erp-filter-search" style={{ flex: '1 1 220px' }}>
           <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted, #94a3b8)' }} />
           <input
             type="text"
@@ -172,32 +172,15 @@ export default function PartyAgeingDashboard({ companyEntity = 'ALL', allowCompa
             placeholder="Search party name, phone, GSTIN..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.45rem 0.7rem 0.45rem 2rem',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))',
-              background: 'var(--bg-input, rgba(11, 17, 32, 0.85))',
-              color: 'var(--text-primary, #f8fafc)',
-              fontSize: '0.8rem',
-              boxSizing: 'border-box',
-            }}
           />
         </div>
 
         {allowCompanyFilter && (
           <select
+            className="erp-filter-select"
             aria-label="Filter by company"
             value={selectedCompany}
             onChange={(e) => setSelectedCompany(e.target.value)}
-            style={{
-              padding: '0.45rem 0.7rem',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color, rgba(148, 163, 184, 0.28))',
-              background: 'var(--bg-input, rgba(11, 17, 32, 0.85))',
-              color: 'var(--text-primary, #f8fafc)',
-              fontSize: '0.8rem',
-            }}
           >
             {companyOptions.map((c) => (
               <option key={c} value={c}>{c === 'ALL' ? 'All Companies' : c}</option>

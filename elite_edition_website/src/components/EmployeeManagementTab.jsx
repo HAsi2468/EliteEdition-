@@ -318,20 +318,22 @@ export default function EmployeeManagementTab() {
       </div>
 
       {/* Action Toolbar */}
-      <div className="glass-card" style={{ padding: '0.9rem 1rem', display: 'flex', flexWrap: 'wrap', gap: '0.65rem', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', flex: 1, minWidth: 240 }}>
-          <div style={{ position: 'relative', flex: '1 1 210px', maxWidth: 320 }}>
-            <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted, #94a3b8)' }} />
+      <div className="erp-filter-bar glass-card" style={{ justifyContent: 'space-between', marginBottom: 0 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', flex: 1, minWidth: 240, alignItems: 'center' }}>
+          <div className="erp-filter-search" style={{ flex: '1 1 210px', maxWidth: 320 }}>
+            <Search size={15} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted, #94a3b8)' }} />
             <input
               type="text"
+              aria-label="Search employee code, name, mobile, or PAN"
               placeholder="Search code (AIM-001), name, mobile, PAN..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ ...controlInputStyle, width: '100%', paddingLeft: '2.1rem', boxSizing: 'border-box' }}
             />
           </div>
 
           <select
+            className="erp-filter-select"
+            aria-label="Filter employees by position"
             value={positionFilter}
             onChange={(e) => setPositionFilter(e.target.value)}
             style={controlInputStyle}
@@ -341,6 +343,21 @@ export default function EmployeeManagementTab() {
               <option key={p.id || p._id} value={p.id || p._id}>{p.name}</option>
             ))}
           </select>
+
+          {(search.trim() || positionFilter !== 'all' || statusFilter !== 'all') && (
+            <button
+              type="button"
+              className="erp-filter-clear-btn"
+              onClick={() => {
+                setSearch('');
+                setPositionFilter('all');
+                setStatusFilter('all');
+              }}
+              title="Clear employee filters"
+            >
+              <span>Clear</span>
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>

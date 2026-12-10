@@ -1,6 +1,43 @@
 const mongoose = require('mongoose');
 const { JobFusingLog, JobCard, RawMaterialTransaction } = require('../db/models');
 const logger = require('../config/logger');
+const { emitSocketEvent } = require('../utils/socketEmitHelper');
+
+function invalidateDigitalPrintCaches() {
+  try {
+    const jc = require('./jobCard.controller');
+    if (typeof jc.invalidateJobStatsCache === 'function') jc.invalidateJobStatsCache();
+  } catch (_) {}
+  try {
+    const dp = require('./digitalPrintDashboard.controller');
+    if (typeof dp.invalidateOpsSummaryCache === 'function') dp.invalidateOpsSummaryCache();
+  } catch (_) {}
+}
+
+function emitFusingLogRealtime(req, summary, extra = {}) {
+  const card = summary && summary.jobCard;
+  if (!card || !card._id) return;
+  const dept = card.department || 'digital_print';
+  emitSocketEvent(req, 'job-updated', {
+    _id: String(card._id),
+    id: String(card._id),
+    jobNo: card.jobNo,
+    fusingMtr: card.fusingMtr,
+    freshMtr: card.freshMtr,
+    totalWastageMtr: card.totalWastageMtr,
+    pendingFusingMtr: card.pendingFusingMtr,
+    fusingStatus: card.fusingStatus,
+    fusingDate: card.fusingDate,
+    fusingMachine: card.fusingMachine,
+    fusingOperator: card.fusingOperator,
+    status: card.status,
+    department: dept,
+    companyId: dept,
+    actionType: extra.actionType || 'fusing-log',
+    logData: extra.logData || null,
+    deletedLogId: extra.deletedLogId || null
+  });
+}
 
 // Helper to parse dates flexibly
 function parseFlexibleDate(dateInput, isEnd = false) {
@@ -244,6 +281,8 @@ const createFusingLog = async (req, res) => {
 
     // 3. Rollup Job Card metrics
     const summary = await syncJobCardFusingTotals(targetJob._id, targetJob.jobNo);
+    invalidateDigitalPrintCaches();
+    emitFusingLogRealtime(req, summary, { actionType: 'fusing-log-created', logData: fusingLog });
 
     res.status(201).json({
       success: true,
@@ -412,9 +451,14 @@ const updateFusingLog = async (req, res) => {
 
     // Re-sync Job Card totals
     const summary = await syncJobCardFusingTotals(log.jobCardId, log.jobNo);
+    let oldSummary = null;
     if (oldJobCardId && String(oldJobCardId) !== String(log.jobCardId)) {
-      await syncJobCardFusingTotals(oldJobCardId, oldJobNo);
+      oldSummary = await syncJobCardFusingTotals(oldJobCardId, oldJobNo);
     }
+
+    invalidateDigitalPrintCaches();
+    emitFusingLogRealtime(req, summary, { actionType: 'fusing-log-updated', logData: log });
+    if (oldSummary) emitFusingLogRealtime(req, oldSummary, { actionType: 'fusing-log-updated' });
 
     res.json({
       success: true,
@@ -441,6 +485,8 @@ const deleteFusingLog = async (req, res) => {
     await JobFusingLog.findByIdAndDelete(id);
 
     const summary = await syncJobCardFusingTotals(jobCardId, jobNo);
+    invalidateDigitalPrintCaches();
+    emitFusingLogRealtime(req, summary, { actionType: 'fusing-log-deleted', deletedLogId: id });
     res.json({
       success: true,
       message: 'Fusing Log entry deleted successfully.',

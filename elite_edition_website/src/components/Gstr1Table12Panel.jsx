@@ -949,22 +949,15 @@ export default function Gstr1Table12Panel({
               </div>
 
               {/* Entity / Branch Selector */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <Building size={15} color="#4f46e5" />
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569' }}>Entity:</span>
+              <div className="erp-filter-group">
+                <Building size={15} color="#4f46e5" aria-hidden="true" />
+                <span className="erp-filter-label">Entity:</span>
                 <select
                   id="select-entity-table12"
+                  className="erp-filter-select"
+                  aria-label="Filter by GST entity"
                   value={entityFilter}
                   onChange={(e) => setEntityFilter(e.target.value)}
-                  style={{
-                    padding: '5px 10px',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    borderRadius: '7px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: '#334155'
-                  }}
                 >
                   <option value="ALL">All Entities (Combined)</option>
                   <option value="Elite Digital Prints">Elite Digital Prints ({companyGstin})</option>
@@ -973,22 +966,15 @@ export default function Gstr1Table12Panel({
               </div>
 
               {/* Party Type (B2B vs B2C) */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <Filter size={14} color="#4f46e5" />
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569' }}>Supply Type:</span>
+              <div className="erp-filter-group">
+                <Filter size={14} color="#4f46e5" aria-hidden="true" />
+                <span className="erp-filter-label">Supply Type:</span>
                 <select
                   id="select-party-type-table12"
+                  className="erp-filter-select"
+                  aria-label="Filter by GST supply type"
                   value={partyTypeFilter}
                   onChange={(e) => setPartyTypeFilter(e.target.value)}
-                  style={{
-                    padding: '5px 10px',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    borderRadius: '7px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: '#334155'
-                  }}
                 >
                   <option value="ALL">All Supplies (B2B + B2C)</option>
                   <option value="B2B">B2B (Registered Taxpayers)</option>
@@ -997,22 +983,15 @@ export default function Gstr1Table12Panel({
               </div>
 
               {/* Turnover Tier Validation Selector */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <CheckCircle2 size={14} color="#059669" />
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569' }}>Turnover:</span>
+              <div className="erp-filter-group">
+                <CheckCircle2 size={14} color="#059669" aria-hidden="true" />
+                <span className="erp-filter-label">Turnover:</span>
                 <select
                   id="select-turnover-tier-table12"
+                  className="erp-filter-select"
+                  aria-label="Select turnover HSN digit requirement"
                   value={turnoverTier}
                   onChange={(e) => setTurnoverTier(e.target.value)}
-                  style={{
-                    padding: '5px 10px',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    borderRadius: '7px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: '#334155'
-                  }}
                   title="Statutory HSN Digits Requirement based on annual turnover"
                 >
                   <option value="LE_5CR">Turnover ≤ ₹5 Cr (Min 4 Digits)</option>

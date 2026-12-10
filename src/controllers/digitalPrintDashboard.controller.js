@@ -17,6 +17,9 @@ function toYMD(d) {
 
 // High-performance operations summary cache (15s TTL)
 const opsSummaryCache = new Map();
+const invalidateOpsSummaryCache = () => {
+  opsSummaryCache.clear();
+};
 
 const getDailyOperationsSummary = async (req, res) => {
   try {
@@ -788,5 +791,6 @@ const getDailyOperationsSummary = async (req, res) => {
 };
 
 module.exports = {
-  getDailyOperationsSummary
+  getDailyOperationsSummary,
+  invalidateOpsSummaryCache
 };

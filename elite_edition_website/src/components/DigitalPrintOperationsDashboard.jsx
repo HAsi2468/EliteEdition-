@@ -578,9 +578,9 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
   const [error, setError] = useState('');
   const [lastRefreshed, setLastRefreshed] = useState(new Date());
 
-  const fetchDashboardData = useCallback(async () => {
+  const fetchDashboardData = useCallback(async (isSilent = false) => {
     try {
-      setLoading(true);
+      if (!isSilent) setLoading(true);
       setError('');
       const res = await api.getDigitalPrintDashboard({
         dateStart,
@@ -597,13 +597,19 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
       console.error('Dashboard fetch error:', err);
       setError(err.message || 'Error loading dashboard.');
     } finally {
-      setLoading(false);
+      if (!isSilent) setLoading(false);
     }
   }, [dateStart, dateEnd, shift]);
 
   useEffect(() => {
-    fetchDashboardData();
-    const handleGlobalRefresh = () => fetchDashboardData();
+    fetchDashboardData(false);
+    const OPS_ENTITIES = new Set(['all', 'multi', 'job', 'jobcards', 'jobcard', 'fabric', 'fusing', 'print', 'rawmaterial', 'expense', 'invoice', 'complaint', 'challan']);
+    const handleGlobalRefresh = (e) => {
+      const d = e?.detail;
+      const src = typeof d === 'string' ? d : (d?.entity || d?.source);
+      if (src && !OPS_ENTITIES.has(String(src).toLowerCase())) return;
+      fetchDashboardData(true);
+    };
     window.addEventListener('elite-data-refresh', handleGlobalRefresh);
     return () => window.removeEventListener('elite-data-refresh', handleGlobalRefresh);
   }, [fetchDashboardData]);
@@ -612,7 +618,7 @@ export default function DigitalPrintOperationsDashboard({ onNavigateDepartment }
   useEffect(() => {
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      fetchDashboardData();
+      fetchDashboardData(true);
     }, 120000);
     return () => clearInterval(timer);
   }, [fetchDashboardData]);

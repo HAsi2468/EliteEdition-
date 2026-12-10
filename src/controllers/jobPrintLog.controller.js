@@ -1,30 +1,93 @@
 const JobPrintLog = require('../db/models/jobPrintLog.model');
 const JobCard = require('../db/models/jobCard.model');
+const { emitSocketEvent } = require('../utils/socketEmitHelper');
 
-// Helper to recalculate JobCard totals & status based on print logs
-async function syncJobCardPrintTotals(jobCardId, jobNo) {
+function invalidateDigitalPrintCaches() {
+  try {
+    const jc = require('./jobCard.controller');
+    if (typeof jc.invalidateJobStatsCache === 'function') jc.invalidateJobStatsCache();
+  } catch (_) {}
+  try {
+    const dp = require('./digitalPrintDashboard.controller');
+    if (typeof dp.invalidateOpsSummaryCache === 'function') dp.invalidateOpsSummaryCache();
+  } catch (_) {}
+}
+
+function emitPrintLogRealtime(req, summary, extra = {}) {
+  const card = summary && summary.jobCard;
+  if (!card || !card._id) return;
+  const dept = card.department || 'digital_print';
+  emitSocketEvent(req, 'job-updated', {
+    _id: String(card._id),
+    id: String(card._id),
+    jobNo: card.jobNo,
+    party: card.party,
+    designNo: card.designNo,
+    totalMtr: card.totalMtr,
+    printMtr: card.printMtr,
+    pendingPrintMtr: card.pendingPrintMtr,
+    printStatus: card.printStatus,
+    printDate: card.printDate,
+    operatorName: card.operatorName,
+    machineName: card.machineName,
+    pass: card.pass,
+    status: card.status,
+    department: dept,
+    companyId: dept,
+    actionType: extra.actionType || 'print-log',
+    logData: extra.logData || null,
+    deletedLogId: extra.deletedLogId || null,
+    modified_date_time: card.modified_date_time || new Date()
+  });
+
+  if (summary.prevPrintStatus && card.printStatus && summary.prevPrintStatus !== card.printStatus) {
+    emitSocketEvent(req, 'job-stage-updated', {
+      jobCardId: String(card._id),
+      jobNo: card.jobNo,
+      newStage: card.printStatus,
+      prevStage: summary.prevPrintStatus,
+      department: dept,
+      companyId: dept
+    });
+  }
+}
+
+// Helper to recalculate JobCard totals & status based on print logs (uses indexed jobCardId + atomic update)
+async function syncJobCardPrintTotals(jobCardId, jobNo, preloadedJobCard = null) {
   if (!jobCardId && !jobNo) return null;
-  let jobCard = null;
-  if (jobCardId) {
-    jobCard = await JobCard.findById(jobCardId);
+  let jobCard = preloadedJobCard || null;
+  if (!jobCard && jobCardId) {
+    jobCard = await JobCard.findById(jobCardId).select('-auditTrail').lean();
   }
   if (!jobCard && jobNo) {
-    jobCard = await JobCard.findOne({ jobNo: String(jobNo).trim() });
+    jobCard = await JobCard.findOne({ jobNo: String(jobNo).trim() }).select('-auditTrail').lean();
     if (!jobCard) {
       const cleanNo = String(jobNo).replace(/^JOB\s*(NO\.?)?\s*-\s*/i, '').trim();
-      jobCard = await JobCard.findOne({ jobNo: new RegExp(cleanNo, 'i') });
+      jobCard = await JobCard.findOne({ jobNo: new RegExp(cleanNo, 'i') }).select('-auditTrail').lean();
     }
   }
   if (!jobCard) return null;
 
-  const cleanNo = jobCard.jobNo.replace(/^JOB\s*(NO\.?)?\s*-\s*/i, '').trim();
-  const logs = await JobPrintLog.find({
-    $or: [
-      { jobCardId: jobCard._id },
-      { jobNo: jobCard.jobNo },
-      { jobNo: new RegExp(cleanNo, 'i') }
-    ]
-  }).sort({ date: -1, created_date_time: -1 });
+  const prevPrintStatus = jobCard.printStatus || 'Printing Pending';
+
+  // Fast indexed query by jobCardId first; regex fallback only if empty
+  let logs = await JobPrintLog.find({ jobCardId: jobCard._id })
+    .select('meters operatorName machineName pass date created_date_time')
+    .sort({ date: -1, created_date_time: -1 })
+    .lean();
+
+  if (logs.length === 0 && jobCard.jobNo) {
+    const cleanNo = String(jobCard.jobNo).replace(/^JOB\s*(NO\.?)?\s*-\s*/i, '').trim();
+    logs = await JobPrintLog.find({
+      $or: [
+        { jobNo: jobCard.jobNo },
+        ...(cleanNo ? [{ jobNo: new RegExp(cleanNo, 'i') }] : [])
+      ]
+    })
+      .select('meters operatorName machineName pass date created_date_time')
+      .sort({ date: -1, created_date_time: -1 })
+      .lean();
+  }
 
   const totalPrintedMtr = logs.reduce((sum, log) => sum + (Number(log.meters) || 0), 0);
 
@@ -33,62 +96,61 @@ async function syncJobCardPrintTotals(jobCardId, jobNo) {
   const targetMatch = String(targetStr).match(/[\d.]+/);
   const targetMtr = targetMatch ? parseFloat(targetMatch[0]) : 0;
 
-  jobCard.printMtr = `${totalPrintedMtr.toFixed(2)} mtr`;
-  
+  const pendingPrintMtr = targetMtr > 0 ? Math.max(0, targetMtr - totalPrintedMtr) : 0;
+  let nextPrintStatus = 'Printing Pending';
+  let nextStatus = jobCard.status;
+  if (totalPrintedMtr > 0) {
+    nextPrintStatus = (targetMtr > 0 && totalPrintedMtr >= (targetMtr - 1.0)) ? 'Printing Done' : 'Printing In Progress';
+    if (nextStatus === 'Pending') nextStatus = 'In Progress';
+  }
+
+  const updateSet = {
+    printMtr: `${totalPrintedMtr.toFixed(2)} mtr`,
+    pendingPrintMtr: Number(pendingPrintMtr.toFixed(2)),
+    printStatus: nextPrintStatus,
+    status: nextStatus
+  };
+
   if (logs.length > 0) {
     const latestLog = logs[0];
-    if (latestLog.operatorName) {
-      jobCard.operatorName = latestLog.operatorName;
-    }
-    if (latestLog.machineName) {
-      jobCard.machineName = latestLog.machineName;
-    }
-    if (latestLog.pass) {
-      jobCard.pass = latestLog.pass;
-    }
+    if (latestLog.operatorName) updateSet.operatorName = latestLog.operatorName;
+    if (latestLog.machineName) updateSet.machineName = latestLog.machineName;
+    if (latestLog.pass) updateSet.pass = latestLog.pass;
     if (latestLog.date) {
       const dt = new Date(latestLog.date);
       const yr = dt.getFullYear();
       const mo = String(dt.getMonth() + 1).padStart(2, '0');
       const dy = String(dt.getDate()).padStart(2, '0');
-      jobCard.printDate = `${yr}-${mo}-${dy}`;
+      updateSet.printDate = `${yr}-${mo}-${dy}`;
     }
   }
 
-  // Calculate Pending Print Mtr = JobCard.totalMtr - sum(Print Logs)
-  const pendingPrintMtr = targetMtr > 0 ? Math.max(0, targetMtr - totalPrintedMtr) : 0;
-  jobCard.pendingPrintMtr = Number(pendingPrintMtr.toFixed(2));
-
-  if (totalPrintedMtr <= 0) {
-    jobCard.printStatus = 'Printing Pending';
-  } else if (targetMtr > 0 && totalPrintedMtr >= (targetMtr - 1.0)) {
-    jobCard.printStatus = 'Printing Done';
-    if (jobCard.status === 'Pending') {
-      jobCard.status = 'In Progress';
-    }
-  } else {
-    jobCard.printStatus = 'Printing In Progress';
-    if (jobCard.status === 'Pending') {
-      jobCard.status = 'In Progress';
-    }
-  }
-
+  const updateDoc = { $set: updateSet };
   if (logs.length > 0) {
     const latestLog = logs[0];
-    const auditEntry = {
-      performedBy: latestLog.operatorName || 'Printing Operator',
-      performedByName: latestLog.operatorName || 'Printing Operator',
-      action: 'PRINT_ENTRY',
-      timestamp: new Date(),
-      details: `Print Run Logged: ${latestLog.meters}m on ${latestLog.machineName} (${latestLog.pass || '4 Pass'}) [Cumulative: ${totalPrintedMtr.toFixed(1)}m]`,
-      changesSummary: `Print Status: ${jobCard.printStatus}; Total Printed: ${totalPrintedMtr.toFixed(1)}m`
+    updateDoc.$push = {
+      auditTrail: {
+        performedBy: latestLog.operatorName || 'Printing Operator',
+        performedByName: latestLog.operatorName || 'Printing Operator',
+        action: 'PRINT_ENTRY',
+        timestamp: new Date(),
+        details: `Print Run Logged: ${latestLog.meters}m on ${latestLog.machineName} (${latestLog.pass || '4 Pass'}) [Cumulative: ${totalPrintedMtr.toFixed(1)}m]`,
+        changesSummary: `Print Status: ${nextPrintStatus}; Total Printed: ${totalPrintedMtr.toFixed(1)}m`
+      }
     };
-    if (!Array.isArray(jobCard.auditTrail)) jobCard.auditTrail = [];
-    jobCard.auditTrail.push(auditEntry);
   }
 
-  await jobCard.save();
-  return { jobCard, totalPrintedMtr, targetMtr, logsCount: logs.length };
+  const updatedJobCard = await JobCard.findByIdAndUpdate(jobCard._id, updateDoc, { new: true })
+    .select('-auditTrail')
+    .lean();
+
+  return {
+    jobCard: updatedJobCard || { ...jobCard, ...updateSet },
+    prevPrintStatus,
+    totalPrintedMtr,
+    targetMtr,
+    logsCount: logs.length
+  };
 }
 
 // 1. Create a Print Log entry
@@ -177,8 +239,10 @@ const createPrintLog = async (req, res) => {
 
     await printLog.save();
 
-    // Recalculate Job Card Rollup stats
-    const summary = await syncJobCardPrintTotals(targetJob._id, targetJob.jobNo);
+    // Recalculate Job Card Rollup stats (reuse already-loaded targetJob)
+    const summary = await syncJobCardPrintTotals(targetJob._id, targetJob.jobNo, targetJob.toObject ? targetJob.toObject() : targetJob);
+    invalidateDigitalPrintCaches();
+    emitPrintLogRealtime(req, summary, { actionType: 'print-log-created', logData: printLog });
 
     res.status(201).json({
       success: true,
@@ -513,11 +577,16 @@ const updatePrintLog = async (req, res) => {
 
     // Sync Job Card totals
     const summary = await syncJobCardPrintTotals(log.jobCardId, log.jobNo);
+    let oldSummary = null;
 
     // If job card was changed, also sync old job card
     if (oldJobCardId && String(oldJobCardId) !== String(log.jobCardId)) {
-      await syncJobCardPrintTotals(oldJobCardId, oldJobNo);
+      oldSummary = await syncJobCardPrintTotals(oldJobCardId, oldJobNo);
     }
+
+    invalidateDigitalPrintCaches();
+    emitPrintLogRealtime(req, summary, { actionType: 'print-log-updated', logData: log });
+    if (oldSummary) emitPrintLogRealtime(req, oldSummary, { actionType: 'print-log-updated' });
 
     res.status(200).json({
       success: true,
@@ -547,6 +616,8 @@ const deletePrintLog = async (req, res) => {
 
     // Sync Job Card totals
     const summary = await syncJobCardPrintTotals(jobCardId, jobNo);
+    invalidateDigitalPrintCaches();
+    emitPrintLogRealtime(req, summary, { actionType: 'print-log-deleted', deletedLogId: id });
 
     res.status(200).json({
       success: true,

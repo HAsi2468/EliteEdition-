@@ -306,18 +306,14 @@ export default function AdminSignedDocumentsApproval() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           {/* DocType select */}
           <select
+            className="erp-filter-select"
+            aria-label="Filter signed documents by type"
             value={typeFilter}
             onChange={e => setTypeFilter(e.target.value)}
             style={{
-              background: 'rgba(15, 23, 42, 0.85)',
-              border: '1px solid var(--border-color)',
-              color: '#f8fafc',
-              padding: '0.55rem 0.85rem',
-              borderRadius: '8px',
-              fontSize: '0.82rem',
-              outline: 'none',
-              fontWeight: 600,
-              cursor: 'pointer'
+              backgroundColor: 'var(--bg-input, rgba(15, 23, 42, 0.85))',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-primary, #f8fafc)',
             }}
           >
             <option value="all">All Documents</option>
@@ -325,6 +321,20 @@ export default function AdminSignedDocumentsApproval() {
             <option value="invoice">Invoices Only</option>
             <option value="purchase">Purchases (Soft Copy)</option>
           </select>
+
+          {(typeFilter !== 'all' || search.trim()) && (
+            <button
+              type="button"
+              className="erp-filter-clear-btn"
+              onClick={() => {
+                setTypeFilter('all');
+                setSearch('');
+              }}
+              title="Clear document filters"
+            >
+              <span>Clear</span>
+            </button>
+          )}
 
           {/* Search Bar */}
           <div

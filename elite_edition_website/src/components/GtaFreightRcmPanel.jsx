@@ -641,8 +641,8 @@ export default function GtaFreightRcmPanel({
       </div>
 
       {/* ── TOOLBAR & FILTERS ── */}
-      <div className="glass-panel" style={{ padding: '0.6rem 0.85rem', background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.55rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+      <div className="erp-filter-bar glass-panel" style={{ padding: '0.65rem 0.9rem', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', flex: '1 1 auto' }}>
           {/* Date Picker */}
           <DateRangePicker
             preset={datePreset}
@@ -653,42 +653,27 @@ export default function GtaFreightRcmPanel({
               setCustomStart(s);
               setCustomEnd(e);
             }}
+            buttonStyle={{ minHeight: '38px' }}
           />
 
           {/* Search Box */}
-          <div style={{ position: 'relative', width: 220 }}>
-            <Search size={14} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+          <div className="erp-filter-search" style={{ flex: '1 1 200px', maxWidth: '280px' }}>
+            <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted, #94a3b8)' }} />
             <input
               type="text"
+              aria-label="Search LR, Transporter, or SINV"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search LR, Transporter, SINV..."
-              style={{
-                width: '100%',
-                padding: '5px 8px 5px 28px',
-                fontSize: '0.75rem',
-                borderRadius: '8px',
-                border: '1px solid #e2e8f0',
-                background: '#f8fafc',
-                outline: 'none'
-              }}
             />
           </div>
 
           {/* Transporter Type Filter */}
           <select
+            className="erp-filter-select"
+            aria-label="Filter by transporter registration type"
             value={transporterTypeFilter}
             onChange={(e) => setTransporterTypeFilter(e.target.value)}
-            style={{
-              padding: '5px 8px',
-              fontSize: '0.75rem',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              background: '#f8fafc',
-              fontWeight: 700,
-              color: '#334155',
-              cursor: 'pointer'
-            }}
           >
             <option value="ALL">All Transporters</option>
             <option value="UNREGISTERED">⚠️ Unregistered GTA (Sec 9(3))</option>
@@ -697,23 +682,30 @@ export default function GtaFreightRcmPanel({
 
           {/* Settlement Status Filter */}
           <select
+            className="erp-filter-select"
+            aria-label="Filter by settlement status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            style={{
-              padding: '5px 8px',
-              fontSize: '0.75rem',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              background: '#f8fafc',
-              fontWeight: 700,
-              color: '#334155',
-              cursor: 'pointer'
-            }}
           >
             <option value="ALL">All Settlement Status</option>
             <option value="PENDING">Pending Settlement</option>
             <option value="PAID">Settled in Cash</option>
           </select>
+
+          {(searchQuery.trim() || transporterTypeFilter !== 'ALL' || statusFilter !== 'ALL') && (
+            <button
+              type="button"
+              className="erp-filter-clear-btn"
+              onClick={() => {
+                setSearchQuery('');
+                setTransporterTypeFilter('ALL');
+                setStatusFilter('ALL');
+              }}
+              title="Reset freight filters"
+            >
+              <span>Clear</span>
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>

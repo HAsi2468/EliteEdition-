@@ -2323,5 +2323,5 @@ module.exports = {
   getAllJobCards, getJobCard, getJobCardAuditTrail, createJobCard, createClientBulkOrder, updateJobCard,
   deleteJobCard, calcExpTimeEndpoint, getNextJobCardNumber, downloadJobCardPdf,
   downloadBulkJobCardsPdf, calculatePrintCost, updateProductionStage, updateProofingStatus,
-  syncFusingFromDelivery
+  syncFusingFromDelivery, invalidateJobStatsCache
 };
