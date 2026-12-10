@@ -230,30 +230,30 @@ function formatExecutiveSummaryChatMessage({
 }) {
   const s = summary || {};
   const lines = [
-    `🏭 **${title || 'ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT'}**`,
+    `🏭 **${title || 'ELITE DIGITAL PRINTS — PRINTING MODULE REPORT'}**`,
     `📅 **Period:** ${periodLabel} · 🕒 **Shift:** ${shiftBadge}`,
     '',
     `🖨️ **Machine Production:** **${fmtMtr(s.totalMachinePrintedMtr)}** *(${s.totalMachineJobCardCount || 0} Job Cards · ${s.detailedPrintLogsCount || 0} Logs)*`,
     `   • Grando: **${fmtMtr(s.grandoTotal)}** *(1P: ${fmtMtr(s.grando1Pass)} | 2P: ${fmtMtr(s.grando2Pass)})*`,
     `   • Printdot: **${fmtMtr(s.printdotTotal)}** *(1P: ${fmtMtr(s.printdot1Pass)} | 2P: ${fmtMtr(s.printdot2Pass)})*`,
-    `   • MTD Printed: **${fmtMtr(s.mtdMachinePrintedMtr)}** | WTD: **${fmtMtr(s.wtdMachinePrintedMtr)}**`,
-    '',
-    `🧵 **Fabric Inventory:** Open **${fmtMtr(s.totalFabricOpeningMtr)}** | Inw **+${fmtMtr(s.totalInwardMtr)}** | Used **-${fmtMtr(s.totalOutwardMtr)}** | Closing **${fmtMtr(s.totalFabricClosingMtr)}**`,
-    `🚚 **Challan Dispatches:** **${fmtMtr(s.totalChallanMtr)}** *(${s.challanCount || 0} Challans · ${s.totalChallanTp || 0} TP · Dispatch Pending: ${fmtMtr(s.pendingDispatches)})*`,
-    `📜 **Consumables:** Paper Used **${fmtMtr(s.grandTotPaperAll)}** (${Number(s.grandTotPaperRolls || 0).toFixed(1)} Rolls) · Ink Consumed **${Number(s.grandTotInkAll || 0).toFixed(2)} Ltr**`,
-    '',
-    `💰 **Accounts & Liquidity:**`,
-    `   • Sales Invoices (${s.periodInvoicesCount || 0}): Billed **${fmtRs(s.totalInvBilled)}** | Collected **${fmtRs(s.totalInvPaid)}** | Due **${fmtRs(s.totalInvDue)}**`,
-    `   • Funds Closing: Cash **${fmtRs(s.cashClosing)}** | Bank **${fmtRs(s.bankClosing)}** | Total **${fmtRs(s.totalFundsClosing)}**`,
-    '',
-    `⚙️ **Efficiency:** **${Number(s.prodEfficiencyPct || 0).toFixed(1)}%** *(Shortage/Wastage: ${fmtMtr(s.prodShortageMtr)} / ${Number(s.prodWastagePct || 0).toFixed(2)}%)*`,
+    `   • WTD Printed: **${fmtMtr(s.wtdMachinePrintedMtr)}** | MTD: **${fmtMtr(s.mtdMachinePrintedMtr)}**`,
   ];
 
-  if (Array.isArray(s.topDebtors) && s.topDebtors.length > 0) {
+  if (Array.isArray(s.operatorSummaryRows) && s.operatorSummaryRows.length > 0) {
     lines.push(
-      `📌 **Top Receivables:** ${s.topDebtors.map((d) => `${d.name} (${fmtRs(d.due)})`).join(' · ')}`
+      `👷 **Operators:** ${s.operatorSummaryRows
+        .slice(0, 6)
+        .map((op) => `${op.operatorName} (${fmtMtr(op.totalMtr)})`)
+        .join(' · ')}`
     );
   }
+
+  if (Number(s.grandTotPaperAll || 0) > 0 || Number(s.grandTotInkAll || 0) > 0) {
+    lines.push(
+      `📜 **Print Consumables:** Paper Used **${fmtMtr(s.grandTotPaperAll)}** (${Number(s.grandTotPaperRolls || 0).toFixed(1)} Rolls) · Ink **${Number(s.grandTotInkAll || 0).toFixed(2)} Ltr**`
+    );
+  }
+
   if (note) {
     lines.push('', `ℹ️ ${note}`);
   }
@@ -383,6 +383,7 @@ async function postExecutiveSummaryReportToGroup({
     query: {
       dateStart,
       dateEnd,
+      reports: 'machine',
       shift,
       shiftFilterMode,
       shiftLabel,

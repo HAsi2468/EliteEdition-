@@ -2106,8 +2106,11 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     const BillingInvoice = require('../db/models/billingInvoice.model');
 
     const selectedReports = reports
-      ? reports.split(',').map(s => s.trim().toLowerCase())
+      ? reports.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
       : ['challan', 'inward', 'outward', 'lotwise', 'stock', 'machine', 'expense', 'invoice'];
+    const isMachineOnly =
+      selectedReports.length > 0 &&
+      selectedReports.every(r => r === 'machine' || r === 'machine_print');
 
     const dsStr = dateStart ? String(dateStart).split('T')[0] : '';
     const deStr = dateEnd ? String(dateEnd).split('T')[0] : '';
@@ -2409,9 +2412,9 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     const mtdEnd = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 23, 59, 59, 999);
     const mtdDateFilter = { date: { $gte: mtdStart, $lte: mtdEnd } };
 
-    const mtdInwardData = await FabricTransaction.find({ type: 'INWARD', ...mtdDateFilter, ...lotTransferExclude }).lean();
-    const mtdOutwardData = await FabricTransaction.find({ type: 'OUTWARD', ...mtdDateFilter, ...lotTransferExclude }).lean();
-    const mtdChallanData = await FabricChallan.find({ ...mtdDateFilter }).lean();
+    const mtdInwardData = isMachineOnly ? [] : await FabricTransaction.find({ type: 'INWARD', ...mtdDateFilter, ...lotTransferExclude }).lean();
+    const mtdOutwardData = isMachineOnly ? [] : await FabricTransaction.find({ type: 'OUTWARD', ...mtdDateFilter, ...lotTransferExclude }).lean();
+    const mtdChallanData = isMachineOnly ? [] : await FabricChallan.find({ ...mtdDateFilter }).lean();
 
     const mtdTotalInwardMtr = mtdInwardData.reduce((s, r) => s + (r.qty || 0), 0);
     const mtdTotalOutwardMtr = mtdOutwardData.reduce((s, r) => s + (r.qty || 0), 0);
@@ -2474,7 +2477,7 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     const mtdMachinePrintedMtr = mtdPrintLogs.reduce((s, l) => s + (Number(l.meters) || 0), 0);
 
     // ── FABRIC DEPARTMENT OPENING, INWARD, OUTWARD, CLOSING SUMMARY ──
-    const fabricOpeningAgg = dsStr ? await FabricTransaction.aggregate([
+    const fabricOpeningAgg = (dsStr && !isMachineOnly) ? await FabricTransaction.aggregate([
       {
         $match: {
           department: 'digital_print',
@@ -2752,7 +2755,7 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     };
 
     let expPrior = [];
-    if (dsStr) {
+    if (dsStr && !isMachineOnly) {
       expPrior = await Expense.find({
         date: { $lt: dsStr },
         ...compEntityFilter
@@ -2776,7 +2779,9 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
       expPeriodQuery.date = { $lte: deStr };
     }
 
-    const periodExpenses = await Expense.find(expPeriodQuery).sort({ date: -1, voucherNo: -1 }).lean();
+    const periodExpenses = isMachineOnly
+      ? []
+      : await Expense.find(expPeriodQuery).sort({ date: -1, voucherNo: -1 }).lean();
     let cashInward = 0, cashUsed = 0, bankInward = 0, bankUsed = 0;
     periodExpenses.forEach(e => {
       const mode = (e.paymentMode || '').trim().toLowerCase();
@@ -2808,10 +2813,12 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
       if (deLocal) invDateFilter.invoiceDate.$lte = deLocal;
     }
 
-    const periodInvoices = await BillingInvoice.find({
-      ...invDateFilter,
-      invoiceStatus: { $ne: 'CANCELLED' }
-    }).sort({ invoiceDate: -1, invoiceNo: -1 }).lean();
+    const periodInvoices = isMachineOnly
+      ? []
+      : await BillingInvoice.find({
+          ...invDateFilter,
+          invoiceStatus: { $ne: 'CANCELLED' }
+        }).sort({ invoiceDate: -1, invoiceNo: -1 }).lean();
 
     let totalInvTaxable = 0, totalInvTax = 0, totalInvBilled = 0, totalInvPaid = 0, totalInvDue = 0;
     const debtorMap = {};
@@ -2848,10 +2855,49 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     const fmtRs = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const fmtRsCompact = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
+    // Operator-wise Print Module breakdown
+    const operatorSummaryMap = {};
+    (detailedPrintLogsList || []).forEach(l => {
+      const opName = String(l.operatorName || 'Unassigned').trim() || 'Unassigned';
+      if (!operatorSummaryMap[opName]) {
+        operatorSummaryMap[opName] = {
+          operatorName: opName,
+          logs: 0,
+          jobNos: new Set(),
+          grandoMtr: 0,
+          printdotMtr: 0,
+          otherMtr: 0,
+          totalMtr: 0,
+        };
+      }
+      const bucket = operatorSummaryMap[opName];
+      const mtr = Number(l.meters) || 0;
+      const mUpper = String(l.machineName || '').toUpperCase();
+      bucket.logs += 1;
+      if (l.jobNo && l.jobNo !== '—') bucket.jobNos.add(String(l.jobNo).trim());
+      if (mUpper.includes('GRANDO')) bucket.grandoMtr += mtr;
+      else if (mUpper.includes('PRINTDOT')) bucket.printdotMtr += mtr;
+      else bucket.otherMtr += mtr;
+      bucket.totalMtr += mtr;
+    });
+    const operatorSummaryRows = Object.values(operatorSummaryMap)
+      .map(b => ({
+        operatorName: b.operatorName,
+        logs: b.logs,
+        jobCardCount: b.jobNos.size,
+        grandoMtr: b.grandoMtr,
+        printdotMtr: b.printdotMtr,
+        otherMtr: b.otherMtr,
+        totalMtr: b.totalMtr,
+      }))
+      .sort((a, b) => b.totalMtr - a.totalMtr);
+
     const pendingDispatchesVal = Math.max(0, totalMachinePrintedMtr - totalChallanMtr);
     const reportSummary = {
       dsStr,
       deStr,
+      isMachineOnly,
+      operatorSummaryRows,
       shiftLabel: shiftLabel || (qShift && qShift !== 'all' ? qShift : 'All Shifts'),
       totalFabricOpeningMtr,
       totalInwardMtr,
@@ -2972,7 +3018,9 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
         doc.image(logoPath, ML, 14, { width: 110 });
       }
 
-      const headerTitle = isFirstPage ? 'ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT' : 'ELITE DIGITAL PRINTS — TRANSACTION DETAILS';
+      const headerTitle = isFirstPage
+        ? (isMachineOnly ? 'ELITE DIGITAL PRINTS — PRINTING MODULE REPORT' : 'ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT')
+        : (isMachineOnly ? 'ELITE DIGITAL PRINTS — PRINTING RUN LOGS' : 'ELITE DIGITAL PRINTS — TRANSACTION DETAILS');
       doc.fillColor('#000000').fontSize(12).font('Helvetica-Bold')
         .text(headerTitle, ML + 130, 16, { width: contentWidth - 130, align: 'right', lineBreak: false });
 
@@ -2992,8 +3040,280 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
 
     drawPageHeader(true);
 
-    // ── PAGE 1: COMPLETE DEPARTMENTAL EXECUTIVE SUMMARY ──
+    // ── PAGE 1: COMPLETE DEPARTMENTAL EXECUTIVE SUMMARY (OR PRINT MODULE ONLY) ──
     let currentY = 68;
+
+    const drawInkSummaryBlock = () => {
+      doc.rect(ML, currentY, contentWidth, 14).fill('#f5f3ff').stroke('#ddd6fe');
+      doc.fillColor('#5b21b6').fontSize(7.5).font('Helvetica-Bold')
+        .text('PRINTING INK SUMMARY (GRANDO & PRINTDOT CONSUMPTION)', ML + 6, currentY + 3, { lineBreak: false });
+      currentY += 15;
+
+      const inkCols = [
+        { title: 'INK TYPE / BRAND', w: 140, align: 'left' },
+        { title: 'CYAN (LTR)', w: 75, align: 'center' },
+        { title: 'MAGENTA (LTR)', w: 75, align: 'center' },
+        { title: 'YELLOW (LTR)', w: 75, align: 'center' },
+        { title: 'BLACK (LTR)', w: 75, align: 'center' },
+        { title: 'TOTAL CONSUMED (L)', w: 90, align: 'right' }
+      ];
+
+      let curInkX = ML;
+      doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+      inkCols.forEach(col => {
+        doc.fillColor('#334155').fontSize(6.5).font('Helvetica-Bold')
+          .text(col.title, curInkX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+        curInkX += col.w;
+      });
+      currentY += 13;
+
+      const gTotC = grandoDayInk.C + grandoNightInk.C;
+      const gTotM = grandoDayInk.M + grandoNightInk.M;
+      const gTotY = grandoDayInk.Y + grandoNightInk.Y;
+      const gTotK = grandoDayInk.K + grandoNightInk.K;
+      const gAllTot = gTotC + gTotM + gTotY + gTotK;
+
+      const pTotC = printdotDayInk.C + printdotNightInk.C;
+      const pTotM = printdotDayInk.M + printdotNightInk.M;
+      const pTotY = printdotDayInk.Y + printdotNightInk.Y;
+      const pTotK = printdotDayInk.K + printdotNightInk.K;
+      const pAllTot = pTotC + pTotM + pTotY + pTotK;
+
+      const inkRows = [
+        { b: 'GRANDO INK CONSUMPTION', c: gTotC.toFixed(2), m: gTotM.toFixed(2), y: gTotY.toFixed(2), k: gTotK.toFixed(2), tot: `${gAllTot.toFixed(2)} Ltr` },
+        { b: 'PRINTDOT INK CONSUMPTION', c: pTotC.toFixed(2), m: pTotM.toFixed(2), y: pTotY.toFixed(2), k: pTotK.toFixed(2), tot: `${pAllTot.toFixed(2)} Ltr` }
+      ];
+
+      inkRows.forEach((r, idx) => {
+        const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+        doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
+        let x = ML;
+        doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica').text(r.b, x + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
+        x += 140;
+        doc.fillColor('#0284c7').text(r.c, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+        x += 75;
+        doc.fillColor('#e11d48').text(r.m, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+        x += 75;
+        doc.fillColor('#d97706').text(r.y, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+        x += 75;
+        doc.fillColor('#0f172a').text(r.k, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+        x += 75;
+        doc.fillColor('#5b21b6').font('Helvetica-Bold').text(r.tot, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+        currentY += 12;
+      });
+
+      doc.rect(ML, currentY, contentWidth, 13).fill('#f5f3ff').stroke('#ddd6fe');
+      doc.fillColor('#000000').fontSize(6.8).font('Helvetica-Bold').text('TOTAL INK CONSUMED', ML + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
+      doc.fillColor('#0284c7').font('Helvetica-Bold').text((gTotC + pTotC).toFixed(2), ML + 140 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#e11d48').text((gTotM + pTotM).toFixed(2), ML + 140 + 75 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#d97706').text((gTotY + pTotY).toFixed(2), ML + 140 + 150 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#0f172a').text((gTotK + pTotK).toFixed(2), ML + 140 + 225 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#5b21b6').text(`${grandTotInkAll.toFixed(2)} Ltr`, ML + 140 + 300 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+      currentY += 18;
+    };
+
+    const drawMachineSummaryBlock = (sectionPrefix = '1.') => {
+      doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
+      doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
+        .text(`${sectionPrefix} MACHINE PRODUCTION & SHIFT PERFORMANCE`, ML + 6, currentY + 3, { lineBreak: false });
+      currentY += 15;
+
+      const machCols = [
+        { title: 'MACHINE NAME', w: 125, align: 'left' },
+        { title: '1-PASS (MTR)', w: 80, align: 'right' },
+        { title: '2-PASS (MTR)', w: 80, align: 'right' },
+        { title: 'DAY SHIFT (MTR)', w: 80, align: 'right' },
+        { title: 'NIGHT SHIFT (MTR)', w: 80, align: 'right' },
+        { title: 'TOTAL PRINTED', w: 90, align: 'right' }
+      ];
+
+      let curMachX = ML;
+      doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+      machCols.forEach(col => {
+        doc.fillColor('#334155').fontSize(6.5).font('Helvetica-Bold')
+          .text(col.title, curMachX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+        curMachX += col.w;
+      });
+      currentY += 13;
+
+      const machRows = [
+        { m: 'GRANDO', p1: grando1Pass.toFixed(2), p2: grando2Pass.toFixed(2), day: grandoDayMtr.toFixed(2), night: grandoNightMtr.toFixed(2), tot: `${grandoTotal.toFixed(2)} m` },
+        { m: 'PRINTDOT', p1: printdot1Pass.toFixed(2), p2: printdot2Pass.toFixed(2), day: printdotDayMtr.toFixed(2), night: printdotNightMtr.toFixed(2), tot: `${printdotTotal.toFixed(2)} m` }
+      ];
+
+      machRows.forEach((r, idx) => {
+        const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+        doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
+        let x = ML;
+        doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica').text(r.m, x + 2, currentY + 2.5, { width: 125 - 4, lineBreak: false });
+        x += 125;
+        doc.fillColor('#475569').text(r.p1, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+        x += 80;
+        doc.fillColor('#475569').text(r.p2, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+        x += 80;
+        doc.fillColor('#0f172a').text(r.day, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+        x += 80;
+        doc.fillColor('#0f172a').text(r.night, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+        x += 80;
+        doc.fillColor('#1e40af').font('Helvetica-Bold').text(r.tot, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+        currentY += 12;
+      });
+
+      doc.rect(ML, currentY, contentWidth, 13).fill('#eff6ff').stroke('#bfdbfe');
+      doc.fillColor('#000000').fontSize(6.8).font('Helvetica-Bold').text('TOTAL MACHINE PRINTED', ML + 2, currentY + 2.5, { width: 125 - 4, lineBreak: false });
+      doc.fillColor('#475569').text((grando1Pass + printdot1Pass).toFixed(2), ML + 125 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+      doc.fillColor('#475569').text((grando2Pass + printdot2Pass).toFixed(2), ML + 125 + 80 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+      doc.fillColor('#0f172a').text((grandoDayMtr + printdotDayMtr).toFixed(2), ML + 125 + 160 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+      doc.fillColor('#0f172a').text((grandoNightMtr + printdotNightMtr).toFixed(2), ML + 125 + 240 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+      doc.fillColor('#1e40af').text(`${totalMachinePrintedMtr.toFixed(2)} mtr`, ML + 125 + 320 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+      currentY += 18;
+    };
+
+    if (isMachineOnly) {
+      // ── PRINT MODULE ONLY PAGE 1 SUMMARY ──
+      const printKpiCards = [
+        { label: 'MACHINE PRINTED', val: `${totalMachinePrintedMtr.toFixed(2)} mtr`, sub: `${totalMachineJobCardCount} Job Cards (${(detailedPrintLogsList || []).length} Logs)` },
+        { label: 'SHIFT SPLIT (M / N)', val: `M: ${morningMachinePrintedMtr.toFixed(1)} | N: ${nightMachinePrintedMtr.toFixed(1)}`, sub: 'Morning vs Night Shift Output' },
+        { label: 'WTD PRINTED', val: `${wtdMachinePrintedMtr.toFixed(2)} mtr`, sub: 'Week-To-Date Machine Production' },
+        { label: 'MTD PRINTED', val: `${mtdMachinePrintedMtr.toFixed(2)} mtr`, sub: 'Month-To-Date (Strict Operational)' }
+      ];
+
+      const gapW = 6;
+      const kpiCardW = (contentWidth - 3 * gapW) / 4;
+      let cardX = ML;
+      printKpiCards.forEach((card, idx) => {
+        const isBlue = idx % 2 === 0;
+        const bg = isBlue ? '#eff6ff' : '#f5f3ff';
+        const stroke = isBlue ? '#bfdbfe' : '#ddd6fe';
+        const labelColor = isBlue ? '#1e40af' : '#5b21b6';
+
+        doc.rect(cardX, currentY, kpiCardW, 36).fill(bg).stroke(stroke);
+        doc.fillColor(labelColor).fontSize(6.5).font('Helvetica-Bold')
+          .text(card.label, cardX + 2, currentY + 3.5, { width: kpiCardW - 4, align: 'center', lineBreak: false });
+        doc.fillColor('#0f172a').fontSize(8.2).font('Helvetica-Bold')
+          .text(card.val, cardX + 2, currentY + 14, { width: kpiCardW - 4, align: 'center', lineBreak: false });
+        doc.fillColor('#475569').fontSize(5.5).font('Helvetica')
+          .text(card.sub, cardX + 2, currentY + 25, { width: kpiCardW - 4, align: 'center', lineBreak: false });
+        cardX += kpiCardW + gapW;
+      });
+      currentY += 44;
+
+      drawMachineSummaryBlock('1.');
+
+      // 2. Operator-Wise Breakdown
+      if (operatorSummaryRows.length > 0) {
+        doc.rect(ML, currentY, contentWidth, 14).fill('#ede9fe').stroke('#ddd6fe');
+        doc.fillColor('#5b21b6').fontSize(7.5).font('Helvetica-Bold')
+          .text('2. OPERATOR-WISE PRINTING PERFORMANCE', ML + 6, currentY + 3, { lineBreak: false });
+        currentY += 15;
+
+        const opCols = [
+          { title: 'OPERATOR NAME', w: 165, align: 'left' },
+          { title: 'JOB CARDS', w: 60, align: 'center' },
+          { title: 'LOGS', w: 50, align: 'center' },
+          { title: 'GRANDO (MTR)', w: 85, align: 'right' },
+          { title: 'PRINTDOT (MTR)', w: 85, align: 'right' },
+          { title: 'TOTAL PRINTED', w: 90, align: 'right' }
+        ];
+        const drawOpHeaders = () => {
+          let ox = ML;
+          doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+          opCols.forEach(col => {
+            doc.fillColor('#334155').fontSize(6.4).font('Helvetica-Bold')
+              .text(col.title, ox + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+            ox += col.w;
+          });
+          currentY += 13;
+        };
+        drawOpHeaders();
+
+        operatorSummaryRows.forEach((op, idx) => {
+          if (currentY + 14 > maxY) {
+            doc.addPage();
+            drawPageHeader(false);
+            currentY = 68;
+            drawOpHeaders();
+          }
+          const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+          doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
+          let x = ML;
+          doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica-Bold').text(op.operatorName, x + 2, currentY + 2.5, { width: 165 - 4, lineBreak: false });
+          x += 165;
+          doc.fillColor('#475569').font('Helvetica').text(String(op.jobCardCount), x + 2, currentY + 2.5, { width: 60 - 4, align: 'center', lineBreak: false });
+          x += 60;
+          doc.fillColor('#475569').text(String(op.logs), x + 2, currentY + 2.5, { width: 50 - 4, align: 'center', lineBreak: false });
+          x += 50;
+          doc.fillColor('#0f172a').text(op.grandoMtr.toFixed(2), x + 2, currentY + 2.5, { width: 85 - 4, align: 'right', lineBreak: false });
+          x += 85;
+          doc.fillColor('#0f172a').text(op.printdotMtr.toFixed(2), x + 2, currentY + 2.5, { width: 85 - 4, align: 'right', lineBreak: false });
+          x += 85;
+          doc.fillColor('#5b21b6').font('Helvetica-Bold').text(`${op.totalMtr.toFixed(2)} m`, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+          currentY += 12;
+        });
+        currentY += 16;
+      }
+
+      if (paperPannaRows.length > 0 && (grandTotPaperInwRolls > 0 || grandTotPaperRolls > 0)) {
+        if (currentY + 70 > maxY) {
+          doc.addPage();
+          drawPageHeader(false);
+          currentY = 68;
+        }
+        doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
+        doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
+          .text('3. PLOTTER PAPER USED & STOCK (PRINT FLOOR)', ML + 6, currentY + 3, { lineBreak: false });
+        currentY += 15;
+        const paperCols = [
+          { title: 'PAPER GRADE', w: 75, align: 'left' },
+          { title: 'PANNA', w: 45, align: 'center' },
+          { title: 'OPENING (R)', w: 65, align: 'center' },
+          { title: 'INWARD (R)', w: 65, align: 'center' },
+          { title: 'USED (R)', w: 65, align: 'center' },
+          { title: 'CLOSING (R)', w: 70, align: 'center' },
+          { title: 'USED (MTR)', w: 75, align: 'right' },
+          { title: 'BAL (MTR)', w: 75, align: 'right' }
+        ];
+        let curPapX = ML;
+        doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+        paperCols.forEach(col => {
+          doc.fillColor('#334155').fontSize(6.3).font('Helvetica-Bold')
+            .text(col.title, curPapX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+          curPapX += col.w;
+        });
+        currentY += 13;
+        paperPannaRows.forEach((r, idx) => {
+          if (currentY + 14 > maxY) {
+            doc.addPage();
+            drawPageHeader(false);
+            currentY = 68;
+          }
+          const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+          doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
+          let x = ML;
+          const gradeLabel = r.grade === 'Butter Paper' ? 'BUTTER PAPER' : `GRADE ${r.grade}`;
+          doc.fillColor('#0f172a').fontSize(6.4).font('Helvetica-Bold').text(gradeLabel, x + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false }); x += 75;
+          doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${r.panna}"`, x + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false }); x += 45;
+          doc.fillColor('#475569').font('Helvetica').text(`${r.opRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+          doc.fillColor('#047857').font('Helvetica-Bold').text(`${r.inwRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+          doc.fillColor('#b91c1c').text(`${r.outRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+          doc.fillColor(r.clRolls <= 2 ? '#d97706' : '#1e40af').text(`${r.clRolls} R`, x + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false }); x += 70;
+          doc.fillColor('#0f172a').font('Helvetica').text(`${Math.round(r.outMtr).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false }); x += 75;
+          doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${Math.max(0, Math.round(r.clMtr)).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
+          currentY += 12;
+        });
+        currentY += 16;
+      }
+
+      if (grandTotInkAll > 0) {
+        if (currentY + 60 > maxY) {
+          doc.addPage();
+          drawPageHeader(false);
+          currentY = 68;
+        }
+        drawInkSummaryBlock();
+      }
+    } else {
+    // ── PAGE 1: COMPLETE DEPARTMENTAL EXECUTIVE SUMMARY ──
 
     // 1. Top Executive KPI Cards (Row of 4 Cards)
     const execKpiCards = [
@@ -3444,6 +3764,7 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     doc.page.margins.bottom = 10;
     drawPageHeader(false);
     currentY = 70;
+    } // end else (!isMachineOnly)
 
     const checkAddPage = (heightNeeded) => {
       if (currentY + heightNeeded > maxY) {
@@ -3634,7 +3955,7 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
 
         doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
         doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
-          .text('4. DETAILS OF PRINTING JOBCARD (PRINT RUN LOGS)', ML + 8, currentY + 5, { lineBreak: false });
+          .text(isMachineOnly ? 'PRINT RUN LOGS (DETAILS OF PRINTING JOBCARD)' : '4. DETAILS OF PRINTING JOBCARD (PRINT RUN LOGS)', ML + 8, currentY + 5, { lineBreak: false });
         doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
           .text(`Total: ${detailedPrintLogsList.length} Logs (${totalMachinePrintedMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
 
@@ -3917,7 +4238,7 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     for (let i = pageRange.start; i < pageRange.start + pageRange.count; i++) {
       doc.switchToPage(i);
       doc.fillColor('#6b21a8').fontSize(8).font('Helvetica')
-        .text(`Page ${i + 1} of ${pageRange.count} — Elite Digital Prints 1 Page Report`, ML, 795, { width: contentWidth, align: 'center', lineBreak: false });
+        .text(`Page ${i + 1} of ${pageRange.count} — Elite Digital Prints ${isMachineOnly ? 'Print Module Report' : '1 Page Report'}`, ML, 795, { width: contentWidth, align: 'center', lineBreak: false });
     }
 
     doc.end();

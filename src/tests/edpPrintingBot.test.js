@@ -70,7 +70,7 @@ test('parseEdpPrintingCommand handles shift, range, and status commands accurate
   assert.equal(parseEdpPrintingCommand('hey team please start grando 2'), null);
 });
 
-test('formatExecutiveSummaryChatMessage includes KPIs and receivables clearly', () => {
+test('formatExecutiveSummaryChatMessage includes Print Module KPIs only (no Fabric/Accounts)', () => {
   const msg = formatExecutiveSummaryChatMessage({
     title: 'ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT (MORNING SHIFT)',
     periodLabel: '10/12/2026',
@@ -87,32 +87,25 @@ test('formatExecutiveSummaryChatMessage includes KPIs and receivables clearly', 
       printdot2Pass: 820.5,
       mtdMachinePrintedMtr: 41200,
       wtdMachinePrintedMtr: 14800,
-      totalFabricOpeningMtr: 12000,
-      totalInwardMtr: 3000,
-      totalOutwardMtr: 4600,
-      totalFabricClosingMtr: 10400,
-      totalChallanMtr: 4300,
-      challanCount: 9,
-      totalChallanTp: 112,
-      pendingDispatches: 220.5,
+      operatorSummaryRows: [
+        { operatorName: 'Durgesh Yadav', totalMtr: 2500 },
+        { operatorName: 'Harshit', totalMtr: 2020.5 },
+      ],
       grandTotPaperAll: 4650,
       grandTotPaperRolls: 46.5,
       grandTotInkAll: 18.4,
-      periodInvoicesCount: 6,
+      totalFabricOpeningMtr: 12000,
+      totalChallanMtr: 4300,
       totalInvBilled: 245000,
-      totalInvPaid: 180000,
-      totalInvDue: 65000,
-      cashClosing: 42000,
-      bankClosing: 510000,
-      totalFundsClosing: 552000,
-      prodEfficiencyPct: 98.27,
-      prodShortageMtr: 79.5,
-      prodWastagePct: 1.73,
       topDebtors: [{ name: 'Yamunaji Tex', due: 40000 }],
     },
   });
   assert.match(msg, /ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT/);
   assert.match(msg, /Morning Shift/);
   assert.match(msg, /4,520\.5 m/);
-  assert.match(msg, /Yamunaji Tex/);
+  assert.match(msg, /Durgesh Yadav/);
+  assert.doesNotMatch(msg, /Fabric Inventory/);
+  assert.doesNotMatch(msg, /Challan Dispatches/);
+  assert.doesNotMatch(msg, /Sales Invoices/);
+  assert.doesNotMatch(msg, /Yamunaji Tex/);
 });
