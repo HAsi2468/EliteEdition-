@@ -103,6 +103,31 @@ const BOT_GROUP_MANUALS = [
       '• Daily pending summary runs at **9:30 AM & 9:30 PM IST** · `help` / `manual` for this guide.',
     ].join('\n'),
   },
+  {
+    slug: 'edp-printing-department',
+    groupName: 'EDP | Printing Department',
+    botName: 'EDP Printing Bot',
+    senderTag: 'edp-printing-bot',
+    localAssetFile: 'EDP_Printing_Department_User_Manual.pdf',
+    displayFileName: 'EDP Printing Department — Team User Manual.pdf',
+    moduleName: 'Fabric',
+    description:
+      '📌 EDP | Printing Department Bot: Auto-posts ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT (Mon–Sat 9:30 PM Morning Shift + 9:30 AM Night Shift if active). Commands: `report`, `morning`, `night`, `yesterday`, `week`, `month`, `summary`.',
+    quickGuide: [
+      '📘 EDP | Printing Department — Executive Summary Bot Guide',
+      '',
+      '1️⃣ **Automatic Shift Schedule *(Asia/Kolkata IST)*:**',
+      '• 🌙 **Mon–Sat at 9:30 PM IST:** Auto-posts **Morning Shift** Executive Summary + full PDF.',
+      '• ☀️ **9:30 AM IST *(Next Morning)*:** Checks overnight Night Shift activity & auto-posts **Night Shift** Report + PDF *only if Night Shift ran*.',
+      '',
+      '2️⃣ **On-Demand Chat Commands:**',
+      '• `report` / `today` → Today’s full Executive Summary + PDF',
+      '• `morning` / `night` → Shift-specific Executive Summary + PDF',
+      '• `yesterday` / `week` / `month` → Prior day, WTD, or MTD report + PDF',
+      '• `10-12-2026` or `01-12-2026 to 10-12-2026` → Any custom date or range',
+      '• `summary` / `kpi` → Fast text-only KPI snapshot *(no PDF wait)* · `help` / `manual` for this guide.',
+    ].join('\n'),
+  },
 ];
 
 function getManualConfigByGroupName(groupName) {

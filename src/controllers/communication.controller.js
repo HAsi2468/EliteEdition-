@@ -947,6 +947,19 @@ const postGroupMessage = async (req, res) => {
       console.warn('[postGroupMessage SampleTrackingBot error]:', stErr.message);
     }
 
+    // EDP Printing Department Bot Trigger (Executive Summary reports & shift digests)
+    try {
+      const edpPrintingBotService = require('../services/edpPrintingBot.service');
+      edpPrintingBotService.processEdpPrintingMessage({
+        room: targetRoom,
+        message: newMessage,
+        user: req.user,
+        io
+      }).catch((err) => console.warn('[postGroupMessage EdpPrintingBot error]:', err.message));
+    } catch (epErr) {
+      console.warn('[postGroupMessage EdpPrintingBot error]:', epErr.message);
+    }
+
     invalidateGroupsCache();
     invalidateGroupMessagesCache(groupId);
     res.json({ success: true, data: populatedMessage });

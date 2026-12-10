@@ -2076,9 +2076,23 @@ const getFabricLotWiseReportData = async (req, res) => {
   }
 };
 
-const downloadFabricCombinedReportPdf = async (req, res) => {
-  try {
-    const { dateStart, dateEnd, reports, startTime, stopTime, operator, machineName: qMachine, shift: qShift, operatorName: qOperator, pass: qPass } = req.query;
+async function generateCombinedExecutiveReport({ query = {}, outputStream = null, collectPdf = true } = {}) {
+    const {
+      dateStart,
+      dateEnd,
+      reports,
+      startTime,
+      stopTime,
+      operator,
+      machineName: qMachine,
+      shift: qShift,
+      operatorName: qOperator,
+      pass: qPass,
+      shiftFilterMode,
+      shiftLabel,
+      overnightStartIso,
+      overnightEndIso,
+    } = query || {};
     const PDFDocument = require('pdfkit');
     const path = require('path');
     const fs = require('fs');
@@ -2207,18 +2221,49 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
         }
       }
 
-      const { machineName: qMachine, shift: qShift, operatorName: qOperator, pass: qPass } = req.query;
-      if (qMachine) {
-        logDateFilter.machineName = { $regex: qMachine.trim(), $options: 'i' };
-      }
-      if (qShift && qShift.trim() !== '' && qShift.toLowerCase() !== 'all') {
-        logDateFilter.shift = { $regex: qShift.trim(), $options: 'i' };
-      }
-      if (qOperator) {
-        logDateFilter.operatorName = { $regex: qOperator.trim(), $options: 'i' };
-      }
-      if (qPass) {
-        logDateFilter.pass = { $regex: qPass.trim(), $options: 'i' };
+      if (shiftFilterMode === 'night_overnight' && overnightStartIso && overnightEndIso) {
+        const onStart = new Date(overnightStartIso);
+        const onEnd = new Date(overnightEndIso);
+        const overnightConditions = [
+          { created_date_time: { $gte: onStart, $lte: onEnd } },
+        ];
+        if (dsStr) {
+          overnightConditions.push({ date: { $gte: new Date(`${dsStr}T00:00:00.000+05:30`), $lte: new Date(`${dsStr}T23:59:59.999+05:30`) } });
+          overnightConditions.push({ date: { $gte: new Date(`${dsStr}T00:00:00.000Z`), $lte: new Date(`${dsStr}T23:59:59.999Z`) } });
+          overnightConditions.push({ date: dsStr });
+        }
+        logDateFilter = {
+          $and: [
+            { shift: { $regex: /^(?:night|evening)$/i } },
+            { $or: overnightConditions },
+          ],
+        };
+        if (qMachine) logDateFilter.$and.push({ machineName: { $regex: qMachine.trim(), $options: 'i' } });
+        if (qOperator) logDateFilter.$and.push({ operatorName: { $regex: qOperator.trim(), $options: 'i' } });
+        if (qPass) logDateFilter.$and.push({ pass: { $regex: qPass.trim(), $options: 'i' } });
+      } else {
+        if (qMachine) {
+          logDateFilter.machineName = { $regex: qMachine.trim(), $options: 'i' };
+        }
+        if (shiftFilterMode === 'morning_inclusive') {
+          logDateFilter.$and = (logDateFilter.$and || []).concat([
+            {
+              $or: [
+                { shift: { $regex: /^(?:morning|day|general)$/i } },
+                { shift: { $in: ['', null] } },
+                { shift: { $exists: false } },
+              ],
+            },
+          ]);
+        } else if (qShift && qShift.trim() !== '' && qShift.toLowerCase() !== 'all') {
+          logDateFilter.shift = { $regex: qShift.trim(), $options: 'i' };
+        }
+        if (qOperator) {
+          logDateFilter.operatorName = { $regex: qOperator.trim(), $options: 'i' };
+        }
+        if (qPass) {
+          logDateFilter.pass = { $regex: qPass.trim(), $options: 'i' };
+        }
       }
 
       // 1. Fetch print logs strictly from JobPrintLog collection (Machine Printing Entry & Logs Screen)
@@ -2396,7 +2441,20 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
       wtdLogQuery.machineName = { $regex: qMachine.trim(), $options: 'i' };
       mtdLogQuery.machineName = { $regex: qMachine.trim(), $options: 'i' };
     }
-    if (qShift && qShift.trim() !== '' && qShift.toLowerCase() !== 'all') {
+    if (shiftFilterMode === 'morning_inclusive') {
+      const mShiftCond = {
+        $or: [
+          { shift: { $regex: /^(?:morning|day|general)$/i } },
+          { shift: { $in: ['', null] } },
+          { shift: { $exists: false } },
+        ],
+      };
+      wtdLogQuery.$and = [mShiftCond];
+      mtdLogQuery.$and = [mShiftCond];
+    } else if (shiftFilterMode === 'night_overnight') {
+      wtdLogQuery.shift = { $regex: /^(?:night|evening)$/i };
+      mtdLogQuery.shift = { $regex: /^(?:night|evening)$/i };
+    } else if (qShift && qShift.trim() !== '' && qShift.toLowerCase() !== 'all') {
       wtdLogQuery.shift = { $regex: qShift.trim(), $options: 'i' };
       mtdLogQuery.shift = { $regex: qShift.trim(), $options: 'i' };
     }
@@ -2790,14 +2848,97 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
     const fmtRs = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const fmtRsCompact = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
+    const pendingDispatchesVal = Math.max(0, totalMachinePrintedMtr - totalChallanMtr);
+    const reportSummary = {
+      dsStr,
+      deStr,
+      shiftLabel: shiftLabel || (qShift && qShift !== 'all' ? qShift : 'All Shifts'),
+      totalFabricOpeningMtr,
+      totalInwardMtr,
+      totalOutwardMtr,
+      totalFabricClosingMtr,
+      totalMachinePrintedMtr,
+      totalMachineJobCardCount,
+      detailedPrintLogsCount: (detailedPrintLogsList || []).length,
+      morningMachinePrintedMtr,
+      nightMachinePrintedMtr,
+      totalChallanMtr,
+      totalChallanTp,
+      challanCount: challanData.length,
+      wtdMachinePrintedMtr,
+      mtdMachinePrintedMtr,
+      grandoTotal,
+      grando1Pass,
+      grando2Pass,
+      grandoDayMtr,
+      grandoNightMtr,
+      printdotTotal,
+      printdot1Pass,
+      printdot2Pass,
+      printdotDayMtr,
+      printdotNightMtr,
+      paperPannaRows,
+      grandTotPaperOpRolls,
+      grandTotPaperInwRolls,
+      grandTotPaperRolls,
+      grandTotPaperClRolls,
+      grandTotPaperAll,
+      grandTotPaperClMtr,
+      dayTotInk,
+      nightTotInk,
+      grandTotInkAll,
+      gDayTot,
+      gNightTot,
+      pDayTot,
+      pNightTot,
+      cashOpening,
+      cashInward,
+      cashUsed,
+      cashClosing,
+      bankOpening,
+      bankInward,
+      bankUsed,
+      bankClosing,
+      totalFundsOpening,
+      totalFundsInward,
+      totalFundsUsed,
+      totalFundsClosing,
+      periodInvoicesCount: periodInvoices.length,
+      totalInvTaxable,
+      totalInvTax,
+      totalInvBilled,
+      totalInvPaid,
+      totalInvDue,
+      topDebtors,
+      prodEfficiencyPct,
+      prodShortageMtr,
+      prodWastagePct,
+      pendingDispatches: pendingDispatchesVal,
+      topFabQualities,
+    };
+
+    if (!outputStream && !collectPdf) {
+      return { pdfBuffer: null, summary: reportSummary };
+    }
+
     const doc = new PDFDocument({ margin: 25, size: 'A4', autoFirstPage: true, bufferPages: true });
     doc.page.margins.bottom = 10;
     doc.on('pageAdded', () => {
       doc.page.margins.bottom = 10;
     });
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'attachment; filename="Elite_Digital_Prints_1_Page_Report.pdf"');
-    doc.pipe(res);
+
+    const pdfChunks = [];
+    const pdfDonePromise = !outputStream
+      ? new Promise((resolve, reject) => {
+          doc.on('data', (chunk) => pdfChunks.push(chunk));
+          doc.on('end', () => resolve(Buffer.concat(pdfChunks)));
+          doc.on('error', reject);
+        })
+      : null;
+
+    if (outputStream) {
+      doc.pipe(outputStream);
+    }
 
     const PW = 595, PH = 842, ML = 30, MR = 30;
     const contentWidth = PW - ML - MR;
@@ -2836,6 +2977,7 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
         .text(headerTitle, ML + 130, 16, { width: contentWidth - 130, align: 'right', lineBreak: false });
 
       let timeText = `Report Period: ${startDateStr} to ${endDateStr}`;
+      if (shiftLabel) timeText += ` | ${shiftLabel}`;
       if (startTimeVal || stopTimeVal) timeText += ` | Shift Time: ${startTimeVal || '—'} to ${stopTimeVal || '—'}`;
       if (operator) timeText += ` | Operator: ${operator}`;
 
@@ -3779,6 +3921,18 @@ const downloadFabricCombinedReportPdf = async (req, res) => {
     }
 
     doc.end();
+    if (pdfDonePromise) {
+      const pdfBuffer = await pdfDonePromise;
+      return { pdfBuffer, summary: reportSummary };
+    }
+    return { pdfBuffer: null, summary: reportSummary };
+}
+
+const downloadFabricCombinedReportPdf = async (req, res) => {
+  try {
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="Elite_Digital_Prints_1_Page_Report.pdf"');
+    await generateCombinedExecutiveReport({ query: req.query, outputStream: res, collectPdf: false });
   } catch (err) {
     console.error('Error generating combined fabric PDF:', err);
     if (!res.headersSent) {
@@ -4911,6 +5065,7 @@ module.exports = {
   downloadFabricLotWisePdf,
   downloadSingleLotStatementPdf,
   downloadFabricCombinedReportPdf,
+  generateCombinedExecutiveReport,
   getFabricInwardReportData,
   getFabricOutwardReportData,
   getFabricLotWiseReportData,
