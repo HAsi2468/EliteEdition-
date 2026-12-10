@@ -409,9 +409,34 @@ function renderValidJobCardHtml(card, options = {}) {
   const { candidates1 = [], candidates2 = [], challans = [], nonce = '' } = options;
   const { rows: tpRows, totalMtr: finalTpTotal, challanNosStr, totalW = 0 } = buildTpAndWasteGrid(challans, card);
   const jobNo = card.jobNo || '—';
+  const encJobNo = encodeURIComponent(String(card.jobNo || '').trim());
   const designNo = card.designNo || card.designName || '—';
   const machine = (card.machineName || 'PRINTDOT').toUpperCase();
   const machineBg = machine === 'GRANDO' ? '#0b5394' : '#cc0000';
+
+  const pStatus = String(card.printStatus || '').toLowerCase();
+  const fStatus = String(card.fusingStatus || '').toLowerCase();
+  const dStatus = String(card.deliveryStatus || '').toLowerCase();
+  const isPrintDone = pStatus.includes('done') || (parseFloat(card.printMtr) || 0) > 0;
+  const isFusingDone = fStatus.includes('done') || (parseFloat(card.freshMtr) || 0) > 0 || (parseFloat(card.fusingMtr) || 0) > 0;
+  const isDeliveryDone = dStatus.includes('done') || (parseFloat(card.deliveredMtr) || 0) > 0 || (Array.isArray(challans) && challans.length > 0);
+
+  let nextStageUrl = `/#printing?qrJob=${encJobNo}`;
+  let nextStageLabel = 'Enter Printing Meters';
+  let nextStageColor = '#0284c7';
+  if (isPrintDone && !isFusingDone) {
+    nextStageUrl = `/#fusing?qrJob=${encJobNo}`;
+    nextStageLabel = 'Enter Fusing Output';
+    nextStageColor = '#d97706';
+  } else if (isFusingDone && !isDeliveryDone) {
+    nextStageUrl = `/#fabric?qrJob=${encJobNo}&qrAction=challan`;
+    nextStageLabel = 'Create Dispatch Challan';
+    nextStageColor = '#059669';
+  } else if (isDeliveryDone) {
+    nextStageUrl = `/#jobcards?qrScan=${encJobNo}`;
+    nextStageLabel = 'View Complete Card in ERP';
+    nextStageColor = '#4f46e5';
+  }
 
   const preset = getFabricFusingPreset(card.fabric);
   const fusingTemp = card.fusingTemp || card.temperature || preset.temp || '—';
@@ -490,12 +515,82 @@ function renderValidJobCardHtml(card, options = {}) {
   <style>
     @page { size: A5 portrait; margin: 6mm; }
     @media print {
-      body { background-color: #ffffff; padding: 0; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { background-color: #ffffff; padding: 0; margin: 0; display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .card-container { max-width: 100%; border: 1.5px solid #000000; box-shadow: none; margin: 0 auto; }
+      .no-print { display: none !important; }
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
-    body { background-color: #f1f5f9; color: #000000; padding: 10px; display: flex; justify-content: center; }
+    body { background-color: #f1f5f9; color: #000000; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
     .card-container { max-width: 580px; width: 100%; background: #ffffff; border: 1.5px solid #000000; box-shadow: 0 10px 25px rgba(0,0,0,0.08); overflow: hidden; margin: 0 auto; }
+    .staff-quick-bar {
+      max-width: 580px;
+      width: 100%;
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+      border: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .staff-quick-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .stage-pills {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .stage-pill {
+      font-size: 7.5pt;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255,255,255,0.08);
+      color: #cbd5e1;
+    }
+    .stage-pill.done {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #6ee7b7;
+    }
+    .staff-action-grid {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .staff-btn-primary {
+      flex: 1 1 180px;
+      text-align: center;
+      text-decoration: none;
+      color: #ffffff;
+      font-size: 9pt;
+      font-weight: 900;
+      padding: 8px 12px;
+      border-radius: 7px;
+      background: ${nextStageColor};
+      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    }
+    .staff-btn-sec {
+      text-decoration: none;
+      color: #e2e8f0;
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.2);
+      font-size: 8pt;
+      font-weight: 700;
+      padding: 7px 9px;
+      border-radius: 7px;
+      white-space: nowrap;
+    }
     
     /* Header */
     .header-bar { display: flex; align-items: stretch; justify-content: space-between; border-bottom: 1.5px solid #000; background: #ffffff; }
@@ -676,6 +771,23 @@ function renderValidJobCardHtml(card, options = {}) {
   </style>
 </head>
 <body>
+  <div class="staff-quick-bar no-print">
+    <div class="staff-quick-top">
+      <div style="font-size: 8.5pt; font-weight: 800; color: #38bdf8;">⚡ STAFF QUICK ENTRY — JOB #${jobNo}</div>
+      <div class="stage-pills">
+        <span class="stage-pill ${isPrintDone ? 'done' : ''}">${isPrintDone ? '✓' : '1.'} Print${card.printMtr ? ` (${card.printMtr}m)` : ''}</span>
+        <span class="stage-pill ${isFusingDone ? 'done' : ''}">${isFusingDone ? '✓' : '2.'} Fusing${card.freshMtr ? ` (${card.freshMtr}m)` : ''}</span>
+        <span class="stage-pill ${isDeliveryDone ? 'done' : ''}">${isDeliveryDone ? '✓' : '3.'} Delivery</span>
+      </div>
+    </div>
+    <div class="staff-action-grid">
+      <a class="staff-btn-primary" href="${nextStageUrl}">⚡ ${nextStageLabel} →</a>
+      <a class="staff-btn-sec" href="/#printing?qrJob=${encJobNo}">🖨️ Print</a>
+      <a class="staff-btn-sec" href="/#fusing?qrJob=${encJobNo}">🔥 Fusing</a>
+      <a class="staff-btn-sec" href="/#fabric?qrJob=${encJobNo}&qrAction=challan">📦 Challan</a>
+      <a class="staff-btn-sec" href="/#jobcards?qrScan=${encJobNo}">🔍 ERP</a>
+    </div>
+  </div>
   <div class="card-container">
     <!-- HEADER -->
     <div class="header-bar">
