@@ -784,9 +784,19 @@ const updateTaskStage = async (req, res) => {
       if (incomingImages.length > 0) {
         task.drowDesignImages = Array.from(new Set([...(task.drowDesignImages || []), ...incomingImages]));
       }
-      if (task.status === 'New' || task.status === 'Assigned') {
-        task.status = 'In Progress';
+      // Clear blocking downstream/hold states when actively working on or restarting Drow stage
+      if (String(task.finalDesignStatus || '').trim().toLowerCase().startsWith('reject') || task.status === 'Revision Requested') {
+        task.finalDesignStatus = '';
+      } else if (String(task.finalDesignStatus || '').trim().toLowerCase().startsWith('approved') || task.status === 'Approved') {
+        task.finalDesignStatus = '';
       }
+      if (task.stage3Status === 'Hold') {
+        task.stage3Status = '';
+      }
+      if (targetStage === 'Start Design' || targetStage === 'START WORKING') {
+        task.colourMatchingStatus = '';
+      }
+      task.status = 'In Progress';
     }
 
     // 2. Colour Matching Status ('Start Design' | 'Final Sample')
@@ -795,14 +805,29 @@ const updateTaskStage = async (req, res) => {
       if (incomingImages.length > 0) {
         task.colourMatchingImages = Array.from(new Set([...(task.colourMatchingImages || []), ...incomingImages]));
       }
-      if (task.status !== 'Approved') {
-        task.status = 'Colour Matching';
+      if (String(task.finalDesignStatus || '').trim().toLowerCase().startsWith('reject') || String(task.finalDesignStatus || '').trim().toLowerCase().startsWith('approved')) {
+        task.finalDesignStatus = '';
       }
+      if (task.stage3Status === 'Hold') {
+        task.stage3Status = '';
+      }
+      task.status = 'Colour Matching';
     }
 
     // 3. Stage 3 Status ('Hold' | 'Continue')
     if (detectedCategory === 'stage_3' || detectedCategory === 'stage3' || (detectedStatusType && (detectedStatusType.toUpperCase().includes('STAGE 3') || detectedStatusType.toUpperCase().includes('STAGE3') || detectedStatusType.toUpperCase().includes('GATE') || detectedStatusType.toUpperCase().includes('HOLD') || detectedStatusType.toUpperCase().includes('CONTINUE')))) {
-      if (targetStage) task.stage3Status = targetStage;
+      const stageLower = String(targetStage || '').trim().toLowerCase();
+      if (stageLower === 'continue') {
+        // Resuming from Hold clears active Hold lock while preserving 'Continue' in stageHistory
+        task.stage3Status = '';
+        if (task.status !== 'Approved') {
+          if (task.colourMatchingStatus) task.status = 'Colour Matching';
+          else if (task.drowDesignStatus) task.status = 'In Progress';
+          else task.status = 'New';
+        }
+      } else if (targetStage) {
+        task.stage3Status = targetStage;
+      }
       if (incomingImages.length > 0) {
         task.stage3Images = Array.from(new Set([...(task.stage3Images || []), ...incomingImages]));
       }
@@ -816,6 +841,9 @@ const updateTaskStage = async (req, res) => {
       }
       const stageUpper = String(targetStage).toUpperCase();
       if (stageUpper === 'APPROVED' || stageUpper === 'APPROVED SAMPLE') {
+        if (task.stage3Status === 'Hold') {
+          task.stage3Status = '';
+        }
         task.status = 'Approved';
       } else if (stageUpper.startsWith('REJECT')) {
         task.status = 'Revision Requested';

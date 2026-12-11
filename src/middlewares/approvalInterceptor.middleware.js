@@ -341,6 +341,53 @@ const approvalInterceptor = async (req, res, next) => {
       }
     }
 
+    // If non-admin user/designer is updating design workflow stage, status, proofs, or comments on DesignerTask,
+    // allow direct execution so designer status updates take effect immediately without approval blocking
+    if (moduleName === 'DesignerTask' && !isDelete) {
+      if (lowerUrl.includes('/stage') || lowerUrl.includes('/comments')) {
+        return next();
+      }
+      if (req.body && typeof req.body === 'object') {
+        const masterDesignerFields = [
+          'designName',
+          'taskNo',
+          'parties',
+          'party',
+          'fabrics',
+          'fabricName',
+          'designers',
+          'designerName',
+          'colourMatches',
+          'colourMatching',
+          'priority',
+          'targetDueDate',
+        ];
+        const touchesMasterSpec = masterDesignerFields.some((f) => req.body[f] !== undefined);
+        const isDesignerWorkflowUpdate =
+          !touchesMasterSpec &&
+          (
+            req.body.status !== undefined ||
+            req.body.drowDesignStatus !== undefined ||
+            req.body.colourMatchingStatus !== undefined ||
+            req.body.stage3Status !== undefined ||
+            req.body.finalDesignStatus !== undefined ||
+            req.body.newOutputImages !== undefined ||
+            req.body.outputImages !== undefined ||
+            req.body.outputImage !== undefined ||
+            req.body.outputLink !== undefined ||
+            req.body.newDrowImages !== undefined ||
+            req.body.newColourMatchingImages !== undefined ||
+            req.body.newFinalDesignImages !== undefined ||
+            req.body.stageNote !== undefined ||
+            req.body.newComment !== undefined ||
+            req.body.notes !== undefined
+          );
+        if (isDesignerWorkflowUpdate) {
+          return next();
+        }
+      }
+    }
+
     // Snapshot existing document for "Before" data
     let beforeData = null;
     let targetIdentifier = '';

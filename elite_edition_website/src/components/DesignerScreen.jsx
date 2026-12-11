@@ -355,6 +355,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
   const [stageTab, setStageTab] = useState('DROW'); // 'DROW' | 'CM' | 'STAGE_3' | 'APPROVED' | 'REVISION' | 'ALL'
   const [selectedWorkloadUser, setSelectedWorkloadUser] = useState(''); // '' = all users
   const [openStatusDropdownId, setOpenStatusDropdownId] = useState(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState(null);
 
   // Comment & Image Upload states
   const [uploadingRowId, setUploadingRowId] = useState(null);
@@ -1570,6 +1571,8 @@ const DesignerScreen = forwardRef(function DesignerScreen(
   // Directly update task status without opening form modal
   const handleDirectStatusChange = async (task, opt) => {
     setOpenStatusDropdownId(null);
+    if (!task?._id || !opt) return;
+    setUpdatingStatusId(task._id);
     try {
       const payload = {
         category: opt.category,
@@ -1581,8 +1584,17 @@ const DesignerScreen = forwardRef(function DesignerScreen(
         outputLink: '',
       };
       const res = await api.updateDesignerTaskStage(task._id, payload);
+      if (res?.requiresApproval) {
+        triggerPushNotification(
+          '⏳ Pending Admin Approval',
+          res.message || `${task.designName}: Status update submitted for admin approval.`,
+          'info'
+        );
+        loadData(true);
+        return;
+      }
       const isApprovedAction = opt.category === 'final_design' && String(opt.value || '').toUpperCase().startsWith('APPROVED');
-      const updatedTask = res?.data || null;
+      const updatedTask = res?.data && res.data._id ? res.data : null;
       if (isApprovedAction && (res?.catalogSynced || updatedTask?.isCatalogUploaded)) {
         triggerPushNotification(
           'Approved & Added to Design Catalog',
@@ -1603,18 +1615,46 @@ const DesignerScreen = forwardRef(function DesignerScreen(
         if (t._id !== task._id) return t;
         if (updatedTask) return updatedTask;
         const updated = { ...t };
-        if (opt.category === 'drow_design') updated.drowDesignStatus = opt.value;
-        else if (opt.category === 'colour_matching') updated.colourMatchingStatus = opt.value;
-        else if (opt.category === 'stage_3') updated.stage3Status = opt.value;
-        else if (opt.category === 'final_design') {
+        if (opt.category === 'drow_design') {
+          updated.drowDesignStatus = opt.value;
+          if (opt.value === 'Start Design' || opt.value === 'START WORKING') {
+            updated.colourMatchingStatus = '';
+          }
+          if (updated.stage3Status === 'Hold') updated.stage3Status = '';
+          if (String(updated.finalDesignStatus || '').toLowerCase().startsWith('reject') || String(updated.finalDesignStatus || '').toLowerCase().startsWith('approved')) {
+            updated.finalDesignStatus = '';
+          }
+          updated.status = 'In Progress';
+        } else if (opt.category === 'colour_matching') {
+          updated.colourMatchingStatus = opt.value;
+          if (updated.stage3Status === 'Hold') updated.stage3Status = '';
+          if (String(updated.finalDesignStatus || '').toLowerCase().startsWith('reject') || String(updated.finalDesignStatus || '').toLowerCase().startsWith('approved')) {
+            updated.finalDesignStatus = '';
+          }
+          updated.status = 'Colour Matching';
+        } else if (opt.category === 'stage_3') {
+          if (String(opt.value || '').toLowerCase() === 'continue') {
+            updated.stage3Status = '';
+            updated.status = updated.colourMatchingStatus ? 'Colour Matching' : updated.drowDesignStatus ? 'In Progress' : 'New';
+          } else {
+            updated.stage3Status = opt.value;
+          }
+        } else if (opt.category === 'final_design') {
           updated.finalDesignStatus = opt.value;
-          if (isApprovedAction) updated.status = 'Approved';
+          if (isApprovedAction) {
+            if (updated.stage3Status === 'Hold') updated.stage3Status = '';
+            updated.status = 'Approved';
+          } else if (String(opt.value || '').toLowerCase().startsWith('reject')) {
+            updated.status = 'Revision Requested';
+          }
         }
         return updated;
       }));
       loadData(true);
     } catch (err) {
       alert('Failed to update status: ' + err.message);
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
@@ -2010,7 +2050,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
   }, [multipleUploadModalTask, activeModalData, showCreateModal, hoveredTaskId, tasks]);
 
   const getTaskCurrentStatusBadge = (task) => {
-    if (task.finalDesignStatus === 'Approved' || task.finalDesignStatus === 'APPROVED SAMPLE') {
+    if (task.finalDesignStatus === 'Approved' || task.finalDesignStatus === 'APPROVED SAMPLE' || task.status === 'Approved') {
       return { label: 'Approved', icon: Check, color: '#16a34a', bg: '#f0fdf4', border: '#86efac' };
     }
     if (String(task.finalDesignStatus || '').toLowerCase().startsWith('reject')) {
@@ -2019,14 +2059,14 @@ const DesignerScreen = forwardRef(function DesignerScreen(
     if (task.stage3Status === 'Hold') {
       return { label: 'On Hold', icon: Pause, color: '#ea580c', bg: '#fff7ed', border: '#fdba74' };
     }
-    if (task.stage3Status === 'Continue') {
-      return { label: 'Continuing', icon: Play, color: '#0284c7', bg: '#eff6ff', border: '#bfdbfe' };
-    }
     if (task.colourMatchingStatus) {
       return { label: `Colour Match: ${task.colourMatchingStatus}`, icon: Palette, color: '#db2777', bg: '#fdf2f8', border: '#f472b6' };
     }
     if (task.drowDesignStatus) {
-      return { label: `Drow: ${task.drowDesignStatus}`, icon: Play, color: '#0284c7', bg: '#f0f9ff', border: '#38bdf8' };
+      return { label: `Draw: ${task.drowDesignStatus}`, icon: Play, color: '#0284c7', bg: '#f0f9ff', border: '#38bdf8' };
+    }
+    if (task.stage3Status === 'Continue') {
+      return { label: 'Continuing', icon: Play, color: '#0284c7', bg: '#eff6ff', border: '#bfdbfe' };
     }
     return { label: task.status || 'New / In Queue', icon: Clock, color: '#475569', bg: '#f8fafc', border: '#cbd5e1' };
   };
@@ -2052,56 +2092,64 @@ const DesignerScreen = forwardRef(function DesignerScreen(
     const createdAt = task.createdAt ? new Date(task.createdAt) : null;
     const history = Array.isArray(task.stageHistory) ? task.stageHistory : [];
 
-    // Filter stage updates (exclude pure comments)
-    const stageEntries = history.filter(
-      (h) => h.category !== 'comment' && h.statusType !== 'Comment' && h.stage !== 'Comment Added'
-    );
+    // Filter stage updates (exclude pure comments and image-only logs without a stage change)
+    const stageEntries = history
+      .filter((h) => h.category !== 'comment' && h.statusType !== 'Comment' && h.stage !== 'Comment Added')
+      .slice()
+      .sort((a, b) => new Date(a.updatedAt || 0) - new Date(b.updatedAt || 0));
 
-    // Calculate time in current status
-    let currentStageStart = createdAt;
-    if (stageEntries.length > 0) {
-      const lastEntry = stageEntries[stageEntries.length - 1];
-      if (lastEntry.updatedAt) {
-        currentStageStart = new Date(lastEntry.updatedAt);
+    // Build chronological segments: each entry starts a stage and runs until the next transition (or now)
+    const segments = [];
+    if (createdAt) {
+      const firstEntry = stageEntries[0];
+      const firstIsInitialNew =
+        firstEntry &&
+        String(firstEntry.stage || '').trim().toLowerCase() === 'new' &&
+        Math.abs(new Date(firstEntry.updatedAt || createdAt) - createdAt) < 120000;
+
+      if (!firstEntry || !firstIsInitialNew) {
+        segments.push({
+          stageName: 'New',
+          fullLabel: 'New',
+          startTime: createdAt,
+          updatedByName: task.createdByName || '',
+        });
       }
     }
 
+    for (const entry of stageEntries) {
+      const entryTime = entry.updatedAt ? new Date(entry.updatedAt) : (createdAt || now);
+      segments.push({
+        stageName: entry.stage || 'Stage',
+        fullLabel: `${entry.statusType ? `${entry.statusType}: ` : ''}${entry.stage || 'Stage'}`,
+        startTime: entryTime,
+        updatedByName: entry.updatedByName || '',
+      });
+    }
+
+    const currentBadge = getTaskCurrentStatusBadge(task);
+    const lastSeg = segments[segments.length - 1];
+    const currentStageStart = lastSeg ? lastSeg.startTime : createdAt;
     const currentDurationMs = currentStageStart ? Math.max(0, now - currentStageStart) : 0;
     const currentDurationStr = formatDurationText(currentDurationMs);
 
-    // Total duration from creation
     const totalDurationMs = createdAt ? Math.max(0, now - createdAt) : 0;
     const totalDurationStr = formatDurationText(totalDurationMs);
 
-    // Breakdown across stages
-    const stageBreakdown = [];
-    if (stageEntries.length > 0 && createdAt) {
-      let prevTime = createdAt;
-      for (let i = 0; i < stageEntries.length; i++) {
-        const entry = stageEntries[i];
-        const entryTime = entry.updatedAt ? new Date(entry.updatedAt) : prevTime;
-        const durMs = Math.max(0, entryTime - prevTime);
-        const name = entry.stage || 'Stage';
-        stageBreakdown.push({
-          stageName: name,
-          fullLabel: `${entry.statusType ? `${entry.statusType}: ` : ''}${name}`,
-          durationMs: durMs,
-          durationStr: formatDurationText(durMs),
-          isCurrent: false,
-          updatedByName: entry.updatedByName,
-        });
-        prevTime = entryTime;
-      }
-      // Add current active status
-      const currentBadge = getTaskCurrentStatusBadge(task);
-      stageBreakdown.push({
-        stageName: currentBadge.label,
-        fullLabel: currentBadge.label,
-        durationMs: currentDurationMs,
-        durationStr: currentDurationStr,
-        isCurrent: true,
-      });
-    }
+    const stageBreakdown = segments.map((seg, i) => {
+      const isCurrent = i === segments.length - 1;
+      const endTime = isCurrent ? now : segments[i + 1].startTime;
+      const durMs = Math.max(0, endTime - seg.startTime);
+      const displayName = isCurrent ? currentBadge.label : seg.stageName;
+      return {
+        stageName: displayName,
+        fullLabel: isCurrent ? currentBadge.label : seg.fullLabel,
+        durationMs: durMs,
+        durationStr: formatDurationText(durMs),
+        isCurrent,
+        updatedByName: seg.updatedByName,
+      };
+    });
 
     // Last stage updater for accountability badge
     const lastStageActor = stageEntries.length > 0
@@ -2124,18 +2172,29 @@ const DesignerScreen = forwardRef(function DesignerScreen(
     const isRejected = String(task.finalDesignStatus || '').toLowerCase().startsWith('reject');
     if (isApproved || isRejected) return null;
 
-    if (!task.drowDesignStatus && !task.colourMatchingStatus && !task.stage3Status) {
+    if (task.stage3Status === 'Hold') {
+      return {
+        category: 'stage_3',
+        statusType: 'STAGE 3 STATUS',
+        value: 'Continue',
+        label: 'Resume',
+        color: '#0284c7',
+        bg: '#eff6ff',
+        border: '#93c5fd',
+      };
+    }
+    if (!task.drowDesignStatus && !task.colourMatchingStatus) {
       return {
         category: 'drow_design',
         statusType: 'DROW DESIGN STATUS',
         value: 'Start Design',
-        label: 'Start Drow',
+        label: 'Start Design',
         color: '#0369a1',
         bg: '#eff6ff',
         border: '#93c5fd',
       };
     }
-    if (task.drowDesignStatus && !task.colourMatchingStatus && !task.stage3Status) {
+    if (task.drowDesignStatus && !task.colourMatchingStatus) {
       return {
         category: 'colour_matching',
         statusType: 'COLOUR MATCHING STATUS',
@@ -2163,24 +2222,48 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       category: 'drow_design',
       statusType: 'DROW DESIGN STATUS',
       value: 'Start Design',
-      label: '1. Start Design (Drow)',
+      label: '1. Start Design (Draw)',
       icon: Play,
       color: '#0284c7',
       bg: '#eff6ff',
       border: '#bfdbfe',
-      isActive: task.drowDesignStatus === 'Start Design' || task.drowDesignStatus === 'START WORKING'
+      isActive: (task.drowDesignStatus === 'Start Design' || task.drowDesignStatus === 'START WORKING') && !task.colourMatchingStatus && task.stage3Status !== 'Hold' && !task.finalDesignStatus
+    },
+    {
+      id: 'drow_final',
+      category: 'drow_design',
+      statusType: 'DROW DESIGN STATUS',
+      value: 'Final Sample',
+      label: '1b. Draw Final Sample',
+      icon: FileCheck,
+      color: '#4f46e5',
+      bg: '#eef2ff',
+      border: '#c7d2fe',
+      isActive: (task.drowDesignStatus === 'Final Sample' || task.drowDesignStatus === 'FINAL SAMPLE') && !task.colourMatchingStatus && task.stage3Status !== 'Hold' && !task.finalDesignStatus
     },
     {
       id: 'colour_matching',
       category: 'colour_matching',
       statusType: 'COLOUR MATCHING STATUS',
       value: 'Start Design',
-      label: '2. Start Design (Colour Match)',
+      label: '2. Start Colour Match',
       icon: Palette,
       color: '#db2777',
       bg: '#fdf2f8',
       border: '#fbcfe8',
-      isActive: task.colourMatchingStatus === 'Start Design'
+      isActive: (task.colourMatchingStatus === 'Start Design' || task.colourMatchingStatus === 'COLOUR PANTON') && task.stage3Status !== 'Hold' && !task.finalDesignStatus
+    },
+    {
+      id: 'colour_matching_final',
+      category: 'colour_matching',
+      statusType: 'COLOUR MATCHING STATUS',
+      value: 'Final Sample',
+      label: '2b. Colour Match Final',
+      icon: FileCheck,
+      color: '#be185d',
+      bg: '#fdf2f8',
+      border: '#f9a8d4',
+      isActive: (task.colourMatchingStatus === 'Final Sample' || task.colourMatchingStatus === 'FINAL SAMPLE') && task.stage3Status !== 'Hold' && !task.finalDesignStatus
     },
     {
       id: 'stage_3',
@@ -2204,7 +2287,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       color: '#16a34a',
       bg: '#f0fdf4',
       border: '#bbf7d0',
-      isActive: task.finalDesignStatus === 'Approved' || task.finalDesignStatus === 'APPROVED SAMPLE'
+      isActive: task.finalDesignStatus === 'Approved' || task.finalDesignStatus === 'APPROVED SAMPLE' || task.status === 'Approved'
     },
     {
       id: 'final_reject',
@@ -2284,7 +2367,13 @@ const DesignerScreen = forwardRef(function DesignerScreen(
       const modalRes = await api.updateDesignerTaskStage(task._id, payload);
       setUploadProgress(100);
 
-      if (modalRes?.catalogSynced || modalRes?.data?.isCatalogUploaded) {
+      if (modalRes?.requiresApproval) {
+        triggerPushNotification(
+          '⏳ Pending Admin Approval',
+          modalRes.message || `${task.taskNo}: Stage update submitted for admin review.`,
+          'info'
+        );
+      } else if (modalRes?.catalogSynced || modalRes?.data?.isCatalogUploaded) {
         triggerPushNotification(
           'Approved & Added to Design Catalog',
           `${task.taskNo} (${task.designName}) approved and synced to Design Catalogue!`,
@@ -3030,10 +3119,11 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                           {task.category || (allFabrics[0] ? allFabrics[0] : 'ALLOWER')}
                         </span>
 
-                        <div style={{ position: 'relative' }}>
+                        <div className="status-dropdown-container" style={{ position: 'relative' }}>
                           <span
                             onClick={(e) => {
                               e.stopPropagation();
+                              if (updatingStatusId === task._id) return;
                               setOpenStatusDropdownId(isStatusOpen ? null : task._id);
                             }}
                             style={{
@@ -3042,14 +3132,15 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                               fontSize: '0.67rem', fontWeight: 800, padding: '2px 8px', borderRadius: '6px',
                               border: currentBadge.border ? `1px solid ${currentBadge.border}` : '1px solid #a7f3d0',
                               whiteSpace: 'nowrap',
-                              cursor: 'pointer',
+                              cursor: updatingStatusId === task._id ? 'wait' : 'pointer',
+                              opacity: updatingStatusId === task._id ? 0.65 : 1,
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '3px'
                             }}
                             title="Click to change status"
                           >
-                            <span>{currentBadge.label}</span>
+                            <span>{updatingStatusId === task._id ? 'Updating...' : currentBadge.label}</span>
                             <span style={{ fontSize: '0.6rem' }}>▾</span>
                           </span>
 
@@ -3348,7 +3439,7 @@ const DesignerScreen = forwardRef(function DesignerScreen(
           ) : (
             /* ─── STANDALONE DESIGNER SCREEN TABLE VIEW (SAME AS CURRENT) ─── */
             <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-          <div style={{ overflowX: 'auto', minHeight: '360px', paddingBottom: openStatusDropdownId ? '160px' : '20px' }}>
+          <div style={{ overflowX: 'auto', minHeight: '360px', paddingBottom: openStatusDropdownId ? '230px' : '20px' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.8rem' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
@@ -3578,13 +3669,15 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                                   <button
                                     type="button"
+                                    disabled={updatingStatusId === task._id}
                                     onClick={() => setOpenStatusDropdownId(isOpen ? null : task._id)}
                                     style={{
                                       padding: '0.35rem 0.65rem',
                                       borderRadius: '7px',
                                       fontSize: '0.74rem',
                                       fontWeight: 800,
-                                      cursor: 'pointer',
+                                      cursor: updatingStatusId === task._id ? 'wait' : 'pointer',
+                                      opacity: updatingStatusId === task._id ? 0.65 : 1,
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '0.35rem',
@@ -3597,20 +3690,22 @@ const DesignerScreen = forwardRef(function DesignerScreen(
                                     title="Click to select status action"
                                   >
                                     {CurrentIcon && <CurrentIcon size={12} />}
-                                    <span>{currentBadge.label}</span>
+                                    <span>{updatingStatusId === task._id ? 'Updating...' : currentBadge.label}</span>
                                     <ChevronDown size={12} style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
                                   </button>
 
                                   {nextQuickOpt && (
                                     <button
                                       type="button"
+                                      disabled={updatingStatusId === task._id}
                                       onClick={() => handleDirectStatusChange(task, nextQuickOpt)}
                                       style={{
                                         padding: '0.3rem 0.55rem',
                                         borderRadius: '6px',
                                         fontSize: '0.68rem',
                                         fontWeight: 800,
-                                        cursor: 'pointer',
+                                        cursor: updatingStatusId === task._id ? 'wait' : 'pointer',
+                                        opacity: updatingStatusId === task._id ? 0.65 : 1,
                                         border: `1px solid ${nextQuickOpt.border}`,
                                         background: nextQuickOpt.bg,
                                         color: nextQuickOpt.color,
