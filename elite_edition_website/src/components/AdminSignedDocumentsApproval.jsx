@@ -37,6 +37,7 @@ export default function AdminSignedDocumentsApproval() {
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [bulkRejectPrompt, setBulkRejectPrompt] = useState(false);
   const [bulkRejectionReason, setBulkRejectionReason] = useState('');
+  const [brokenImages, setBrokenImages] = useState({});
 
   const toggleSelectDoc = (id) => {
     setSelectedDocIds(prev =>
@@ -120,6 +121,7 @@ export default function AdminSignedDocumentsApproval() {
       });
       if (res) {
         setDocuments(res.data || []);
+        setBrokenImages({});
         if (res.stats) setStats(res.stats);
       }
     } catch (err) {
@@ -649,10 +651,57 @@ export default function AdminSignedDocumentsApproval() {
                             <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#e2e8f0', letterSpacing: '0.04em' }}>PDF DOCUMENT</span>
                             <span style={{ fontSize: '0.65rem', color: '#94a3b8' }}>Click to preview</span>
                           </div>
+                        ) : brokenImages[imgUrl] ? (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                              padding: '0.75rem',
+                              textAlign: 'center',
+                              color: '#fca5a5',
+                              width: '100%',
+                              height: '100%'
+                            }}
+                          >
+                            <AlertCircle size={24} color="#f59e0b" />
+                            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#fde68a' }}>
+                              Image missing in storage
+                            </span>
+                            <span style={{ fontSize: '0.67rem', color: '#94a3b8', lineHeight: 1.3 }}>
+                              File not found in R2 (404). Re-upload signed copy.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setUploadTargetDoc(doc);
+                              }}
+                              style={{
+                                marginTop: '4px',
+                                background: '#2563eb',
+                                color: '#fff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                padding: '0.32rem 0.7rem',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                            >
+                              <UploadCloud size={12} /> Re-upload Copy
+                            </button>
+                          </div>
                         ) : (
                           <img
                             src={imgUrl}
                             alt={`Document copy ${idx + 1}`}
+                            onError={() => setBrokenImages(prev => (prev[imgUrl] ? prev : { ...prev, [imgUrl]: true }))}
                             style={{
                               maxWidth: '100%',
                               maxHeight: '100%',

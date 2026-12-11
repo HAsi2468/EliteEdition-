@@ -36,6 +36,7 @@ export default function SignedDocumentPreviewModal({
   const [viewMode, setViewMode] = useState('fit'); // 'fit' = whole page on 1 screen | 'width' = full width reading from top | 'custom'
   const [zoomLevel, setZoomLevel] = useState(1); // 1 = fit page
   const [rotation, setRotation] = useState(0); // 0, 90, 180, 270
+  const [brokenImages, setBrokenImages] = useState({});
   const scrollContainerRef = useRef(null);
 
   if (!isOpen || !documentData) return null;
@@ -468,6 +469,53 @@ export default function SignedDocumentPreviewModal({
                   boxShadow: '0 10px 35px rgba(0,0,0,0.5)'
                 }}
               />
+            ) : brokenImages[images[activeImageIdx]] ? (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.65rem',
+                padding: '2rem',
+                textAlign: 'center',
+                color: '#cbd5e1',
+                maxWidth: '380px'
+              }}
+            >
+              <AlertCircle size={38} color="#f59e0b" />
+              <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#fde68a' }}>
+                Image missing in storage (404)
+              </div>
+              <div style={{ fontSize: '0.8rem', color: '#94a3b8', lineHeight: 1.45 }}>
+                This document image could not be loaded from Cloudflare R2 storage. Please re-upload the signed copy to restore it.
+              </div>
+              {onReupload && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onReupload(documentData);
+                  }}
+                  style={{
+                    marginTop: '0.35rem',
+                    background: '#2563eb',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.55rem 1.1rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <UploadCloud size={15} /> Re-upload Signed Copy
+                </button>
+              )}
+            </div>
             ) : (
             <div
               style={{
@@ -485,6 +533,12 @@ export default function SignedDocumentPreviewModal({
               <img
                 src={images[activeImageIdx]}
                 alt={`Signed Copy ${activeImageIdx + 1}`}
+                onError={() => {
+                  const failedUrl = images[activeImageIdx];
+                  if (failedUrl) {
+                    setBrokenImages(prev => (prev[failedUrl] ? prev : { ...prev, [failedUrl]: true }));
+                  }
+                }}
                 style={{
                   maxHeight: (viewMode === 'fit' && zoomLevel === 1) ? 'calc(66vh - 2.5rem)' : 'none',
                   maxWidth: (viewMode === 'fit' && zoomLevel === 1) ? '100%' : 'none',
