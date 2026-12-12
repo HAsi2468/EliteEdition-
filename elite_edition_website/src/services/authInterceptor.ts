@@ -12,7 +12,7 @@
  */
 
 import type { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { setInMemoryToken } from './api';
+import { setInMemoryToken } from '../api/tokenStore';
 
 export interface TokenRefreshResponse {
   tokens?: {

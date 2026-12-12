@@ -200,11 +200,19 @@ export class RootErrorBoundary extends Component<RootErrorBoundaryProps, RootErr
       } catch {
         // Ignore cache API failures
       }
-      const cacheBuster = `retry=${Date.now()}`;
-      const search = window.location.search
-        ? `${window.location.search}&${cacheBuster}`
-        : `?${cacheBuster}`;
-      window.location.href = `${window.location.pathname}${search}${window.location.hash}`;
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('retry', String(Date.now()));
+        window.location.href = url.toString();
+      } catch {
+        const cacheBuster = `retry=${Date.now()}`;
+        const cleanedSearch = window.location.search
+          .replace(/([?&])retry=[^&]*/g, '$1')
+          .replace(/[?&]+$/, '')
+          .replace(/^&/, '?');
+        const search = cleanedSearch ? `${cleanedSearch}&${cacheBuster}` : `?${cacheBuster}`;
+        window.location.href = `${window.location.pathname}${search}${window.location.hash}`;
+      }
     }
   };
 

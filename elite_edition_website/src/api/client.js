@@ -12,6 +12,7 @@ import {
 } from '../services/offlineFloorQueue';
 import { ENV } from '../config/env';
 import { ApiClientError, isTransientNetworkError, parseApiErrorResponse } from './errors';
+import { getAccessToken, getInMemoryToken, setInMemoryToken } from './tokenStore';
 
 const DEFAULT_URL = ENV.API_BASE_URL;
 export const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
@@ -31,14 +32,11 @@ export const setBaseUrl = (url) => {
 };
 
 // In-Memory Token Store: Keeps JWTs out of window.localStorage to block XSS token exfiltration
-let inMemoryAccessToken = null;
-export const setInMemoryToken = (t) => { inMemoryAccessToken = t; };
-export const getInMemoryToken = () => inMemoryAccessToken;
-export const getAccessToken = () => inMemoryAccessToken;
-export const isAuthenticated = () => Boolean(inMemoryAccessToken || (typeof localStorage !== 'undefined' && localStorage.getItem('elite_user')));
+export { setInMemoryToken, getInMemoryToken, getAccessToken };
+export const isAuthenticated = () => Boolean(getInMemoryToken() || (typeof localStorage !== 'undefined' && localStorage.getItem('elite_user')));
 
 export const authFetch = async (url, options = {}) => {
-  const token = inMemoryAccessToken;
+  const token = getInMemoryToken();
   const headers = {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
@@ -173,7 +171,7 @@ const _executeRequest = async (path, options = {}, methodOverride, isMutatingOve
   while (attempt <= maxRetries) {
     attempt++;
     const baseUrl = getBaseUrl();
-    const token = inMemoryAccessToken;
+    const token = getInMemoryToken();
     const activeCompanyId = typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_department') || '') : '';
 
     let csrfToken = null;
@@ -354,7 +352,7 @@ export const request = async (path, options = {}) => {
 
   if (method === 'GET' && !options.signal && !options.bypassDedupe && !rawCleanPath.includes('/auth/')) {
     const cacheCompany = typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_department') || '') : '';
-    const dedupeKey = `${getBaseUrl()}::${rawCleanPath}::${cacheCompany}::${inMemoryAccessToken ? 'auth' : 'anon'}`;
+    const dedupeKey = `${getBaseUrl()}::${rawCleanPath}::${cacheCompany}::${getInMemoryToken() ? 'auth' : 'anon'}`;
 
     if (!options.noCache && shortGetCache.has(dedupeKey)) {
       const entry = shortGetCache.get(dedupeKey);

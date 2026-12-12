@@ -1,6 +1,14 @@
 import { request, authFetch, getBaseUrl } from '../client';
 import { downloadOrPreviewPdf } from '../../utils/pdfDownloadService';
-import { triggerPushNotification } from '../../components/NotificationToast';
+
+async function notifyReportEvent(title, message, type) {
+  try {
+    const mod = await import('../../components/NotificationToast');
+    mod.triggerPushNotification?.(title, message, type);
+  } catch (_) {
+    // Non-blocking notification fallback
+  }
+}
 
 export const reportsApi = {
   // Reports & Background Job Handling
@@ -25,7 +33,7 @@ export const reportsApi = {
       } catch (_) { }
       const jobId = jobData.jobId;
 
-      triggerPushNotification(
+      notifyReportEvent(
         'Generating Background Report',
         'Dataset exceeds 5,000 rows. Processing out-of-band to keep browser fast. It will download automatically once ready.',
         'info'
@@ -50,10 +58,10 @@ export const reportsApi = {
             if (!downloadRes.ok) throw new Error('Failed to retrieve completed report file');
             const blob = await downloadRes.blob();
             downloadOrPreviewPdf(blob, fileName, options);
-            triggerPushNotification('Report Ready', `${fileName} has finished downloading.`, 'success');
+            notifyReportEvent('Report Ready', `${fileName} has finished downloading.`, 'success');
             return;
           } else if (jobStatus.status === 'failed') {
-            triggerPushNotification('Report Failed', jobStatus.error || 'Failed to generate report', 'error');
+            notifyReportEvent('Report Failed', jobStatus.error || 'Failed to generate report', 'error');
             throw new Error(jobStatus.error || 'Background report generation failed');
           }
         } catch (pollErr) {

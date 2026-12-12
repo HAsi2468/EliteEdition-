@@ -23,8 +23,7 @@
  */
 
 import { io } from 'socket.io-client';
-import { getAccessToken } from './api';
-import { getBaseUrl } from './api';
+import { getAccessToken, getBaseUrl, httpMethods } from '../api/client';
 import { lifecycleManager } from './resilientLifecycleManager';
 import { normalizeCompanyId } from '../config/companiesConfig';
 
@@ -150,9 +149,7 @@ class SocketManager {
 
       // Flush project-wide IndexedDB offline sync queue across all company modules
       import('./offlineSyncQueue').then(({ syncPendingMutations }) => {
-        import('./api').then(({ api }) => {
-          syncPendingMutations(api);
-        });
+        syncPendingMutations(httpMethods);
       }).catch((e) => console.warn('[SocketManager] Failed to trigger offline queue sync:', e));
     });
 

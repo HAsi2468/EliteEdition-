@@ -131,8 +131,8 @@ export async function syncPendingMutations(api) {
 // Auto-sync listener on reconnection
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
-    import('./api').then(({ default: api }) => {
-      syncPendingMutations(api);
+    import('../api/client').then(({ httpMethods }) => {
+      syncPendingMutations(httpMethods);
     }).catch(() => {});
   });
 }
