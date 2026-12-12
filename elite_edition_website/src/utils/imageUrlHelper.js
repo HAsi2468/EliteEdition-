@@ -3,7 +3,9 @@
  * Solves all extension mismatches (.jpg vs .jpeg vs .png), space encodings, and suffix discrepancies.
  */
 
-export const R2_PUBLIC_BASE = 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev';
+import { ENV, isInternalAssetHost } from '../config/env';
+
+export const R2_PUBLIC_BASE = ENV.R2_PUBLIC_URL;
 
 /**
  * Extracts a usable product image URL from any EON / API product, inventory, or sale order object.
@@ -70,14 +72,7 @@ function isExternalCdnUrl(raw) {
   try {
     const parsed = new URL(trimmed);
     const host = (parsed.hostname || '').toLowerCase();
-    return !(
-      host === '3.7.174.180' ||
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.endsWith('eliteedition.in') ||
-      host.endsWith('.r2.dev') ||
-      host.endsWith('.r2.cloudflarestorage.com')
-    );
+    return !isInternalAssetHost(host);
   } catch (e) {
     return false;
   }

@@ -38,18 +38,15 @@ const { safeRestGuard } = require('./middlewares/safeRestGuard');
 const app = express();
 
 
+const appEnv = require('./config/appEnv');
+
 // Trust reverse proxy (Nginx) so client IP and rate limiting are properly identified
 app.set('trust proxy', 1);
 
 // ─── HOST GUARD ──────────────────────────────────────────────────────────────
-// Block all requests that do not originate from the official domain.
+// Block all requests that do not originate from the configured official domain.
 // This prevents direct access to the Node.js process via raw IP:port.
-const ALLOWED_HOSTS = [
-  'erp.eliteedition.in',
-  'www.erp.eliteedition.in',
-  'localhost',
-  '127.0.0.1',
-];
+const ALLOWED_HOSTS = appEnv.allowedHosts;
 
 app.use((req, res, next) => {
   // In test/dev mode skip the guard entirely
@@ -64,7 +61,7 @@ app.use((req, res, next) => {
   if (!isAllowed) {
     // Return a plain 403 – no HTML, no redirect that could be followed
     res.status(403).set('Content-Type', 'text/plain').end(
-      'Access Denied: Direct IP access is not permitted. Use https://erp.eliteedition.in'
+      `Access Denied: Direct IP access is not permitted. Use ${appEnv.appUrl}`
     );
     return;
   }
@@ -115,8 +112,8 @@ app.use(
 				],
 				connectSrc: [
 					"'self'",
-					'https://erp.eliteedition.in',
-					'wss://erp.eliteedition.in',
+					`https://${appEnv.appDomain}`,
+					`wss://${appEnv.appDomain}`,
 					'ws://localhost:3001',
 					'http://localhost:3001',
 					'https://*.r2.dev',

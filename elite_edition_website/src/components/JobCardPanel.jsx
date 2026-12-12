@@ -16,6 +16,7 @@ import { socketManager } from '../services/socketManager';
 import UnifiedFilterPopover from './common/UnifiedFilterPopover';
 import QuickActionMenu from './common/QuickActionMenu';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
+import { getPublicAppUrl } from '../config/env';
 const DesignCatalogue = lazy(() => import('./DesignCatalogue'));
 const DesignMaster = lazy(() => import('./DesignMaster'));
 const JobCardTracking = lazy(() => import('./JobCardTracking'));
@@ -64,8 +65,7 @@ export const JobCardQrBadge = React.memo(function JobCardQrBadge({ card, size = 
       return;
     }
     let active = true;
-    const origin = (typeof window !== 'undefined' && window.location.origin) ? window.location.origin : 'https://erp.eliteedition.in';
-    const baseUrl = origin.includes('localhost') ? 'https://erp.eliteedition.in' : origin;
+    const baseUrl = getPublicAppUrl();
     const targetUrl = `${baseUrl}/verify/jobcard/${encodeURIComponent(id)}`;
     QRCode.toDataURL(targetUrl, { width: 120, margin: 1, errorCorrectionLevel: 'M' }).then(url => {
       qrCodeCache.set(id, url);
@@ -328,8 +328,7 @@ export async function triggerJobCardPrint(cardOrCards) {
 
     const cleanJobNo = String(card.jobNo || '').replace(/^JC-/i, '').replace(/^JOB\s*NO\.?\s*[-:]?\s*/i, '').trim();
     const qrIdentifier = cleanJobNo || card._id || card.id || '';
-    const origin = (typeof window !== 'undefined' && window.location.origin) ? window.location.origin : 'https://erp.eliteedition.in';
-    const baseUrl = origin.includes('localhost') ? 'https://erp.eliteedition.in' : origin;
+    const baseUrl = getPublicAppUrl();
     const qrTargetUrl = `${baseUrl}/verify/jobcard/${encodeURIComponent(qrIdentifier)}`;
     let qrDataUrl = '';
     try {

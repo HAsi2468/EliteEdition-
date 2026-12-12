@@ -1,4 +1,5 @@
 const config = require('../config/config');
+const appEnv = require('../config/appEnv');
 
 /**
  * Extracts a usable image URL from any API product / inventory / order object.
@@ -103,7 +104,7 @@ function normalizeImageUrl(url, designName = '') {
     if (fid) return `https://lh3.googleusercontent.com/d/${fid}=s1000`;
   }
 
-  const r2Base = ((config.r2 && config.r2.publicUrl) || 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev').replace(/\/+$/, '');
+  const r2Base = ((config.r2 && config.r2.publicUrl) || appEnv.r2PublicUrl).replace(/\/+$/, '');
 
   // If this is an full HTTP/HTTPS URL, check whether it's an external API/CDN URL vs our own internal storage
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
@@ -111,9 +112,11 @@ function normalizeImageUrl(url, designName = '') {
       const parsed = new URL(trimmed);
       const host = (parsed.hostname || '').toLowerCase();
       const isInternalHost =
-        host === '3.7.174.180' ||
+        appEnv.isLegacyIpHost(host) ||
         host === 'localhost' ||
         host === '127.0.0.1' ||
+        host === appEnv.appDomain ||
+        host.endsWith(`.${appEnv.appDomain}`) ||
         host.endsWith('eliteedition.in') ||
         host.endsWith('.r2.dev') ||
         host.endsWith('.r2.cloudflarestorage.com');

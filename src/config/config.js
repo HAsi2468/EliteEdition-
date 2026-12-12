@@ -43,6 +43,12 @@ const envVarsSchema = Joi.object()
 		R2_SECRET_ACCESS_KEY: Joi.string().description('Cloudflare R2 Secret Access Key'),
 		R2_BUCKET_NAME: Joi.string().description('Cloudflare R2 Bucket Name'),
 		R2_PUBLIC_URL: Joi.string().description('Cloudflare R2 Public URL or Custom Domain'),
+		APP_DOMAIN: Joi.string().default('erp.eliteedition.in').description('Primary canonical domain'),
+		APP_URL: Joi.string().default('https://erp.eliteedition.in').description('Primary public HTTPS origin'),
+		ALLOWED_HOSTS: Joi.string().allow('').description('Comma-separated allowed Host header values'),
+		CORS_ALLOWED_ORIGINS: Joi.string().allow('').description('Comma-separated allowed CORS origins'),
+		LEGACY_SERVER_IPS: Joi.string().default('3.7.174.180').description('Comma-separated legacy server IPs'),
+		COOKIE_DOMAIN: Joi.string().allow('').description('Auth cookie domain override'),
 	})
 	.unknown();
 
@@ -54,9 +60,19 @@ if (error) {
 	throw new Error(`Config validation error: ${error.message}`);
 }
 
+const appEnv = require('./appEnv');
+
 module.exports = {
 	env: envVars.NODE_ENV,
 	port: envVars.PORT,
+	app: {
+		domain: envVars.APP_DOMAIN || appEnv.appDomain,
+		url: (envVars.APP_URL || appEnv.appUrl).replace(/\/+$/, ''),
+		allowedHosts: appEnv.allowedHosts,
+		corsAllowedOrigins: appEnv.corsAllowedOrigins,
+		legacyServerIps: appEnv.legacyServerIps,
+		cookieDomain: envVars.COOKIE_DOMAIN || appEnv.cookieDomain,
+	},
 	pagination: {
 		limit: 10,
 		page: 1,

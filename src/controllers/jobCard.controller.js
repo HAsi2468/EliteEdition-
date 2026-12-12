@@ -8,6 +8,7 @@ const axios = require('axios');
 const { publishActivity } = require('../utils/activityEvent');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
 const { updateWithOCC } = require('../services/concurrencyService');
+const appEnv = require('../config/appEnv');
 
 // ─── Google Drive URL converter ───────────────────────────────────────────────
 function convertDriveUrl(link) {
@@ -1636,7 +1637,7 @@ async function renderJobCardA5Page(doc, jobCard, activeLogo) {
   const qrBoxW = 44;
   try {
     const qrcode = require('qrcode');
-    const qrUrl = `https://erp.eliteedition.in/verify/jobcard/${encodeURIComponent(jobCard.jobNo || jobCard._id)}`;
+    const qrUrl = `${appEnv.appUrl}/verify/jobcard/${encodeURIComponent(jobCard.jobNo || jobCard._id)}`;
     const qrBuf = await qrcode.toBuffer(qrUrl, { width: 140, margin: 1, errorCorrectionLevel: 'M' });
     if (qrBuf) {
       doc.image(qrBuf, ML + CW - qrBoxW + 6, curY + 2, { fit: [32, 32] });

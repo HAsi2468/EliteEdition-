@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { ENV } from '../config/env';
 import { 
   ShoppingBag, 
   PackageCheck, 
@@ -463,7 +464,7 @@ export default function MyntraIntegration() {
 
   const webhookReceiverUrl = typeof window !== 'undefined'
     ? `${window.location.origin}/api/v1/myntra/webhook`
-    : 'https://erp.eliteedition.in/api/v1/myntra/webhook';
+    : `${ENV.APP_URL}/api/v1/myntra/webhook`;
 
   const handleCopyWebhookUrl = () => {
     navigator.clipboard.writeText(webhookReceiverUrl);

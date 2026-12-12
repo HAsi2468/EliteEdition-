@@ -8,8 +8,9 @@
 const mongoose = require('mongoose');
 const db = require('../db/models');
 const { normalizeImageUrl } = require('../utils/imageUrlHelper');
+const appEnv = require('../config/appEnv');
 
-const R2_BASE = 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev';
+const R2_BASE = appEnv.r2PublicUrl;
 
 /**
  * Generate candidate URLs for a design image so that if one URL fails,
@@ -69,7 +70,7 @@ function getDesignCandidates(rawUrl, designName) {
       add(`${R2_BASE}/${rawFilename}`);
     } else {
       add(`${R2_BASE}/designs/${encodeURIComponent(rawFilename)}`);
-      add(`https://erp.eliteedition.in/v1/designs/${encodeURIComponent(rawFilename)}`);
+      add(`${appEnv.appUrl}/v1/designs/${encodeURIComponent(rawFilename)}`);
       add(`/v1/designs/${encodeURIComponent(rawFilename)}`);
     }
 
@@ -85,7 +86,7 @@ function getDesignCandidates(rawUrl, designName) {
 
   if (cleanDesign) {
     add(`${R2_BASE}/designs/${encodeURIComponent(cleanDesign)}.jpg`);
-    add(`https://erp.eliteedition.in/v1/designs/${encodeURIComponent(cleanDesign)}.jpg`);
+    add(`${appEnv.appUrl}/v1/designs/${encodeURIComponent(cleanDesign)}.jpg`);
     add(`/v1/designs/${encodeURIComponent(cleanDesign)}.jpg`);
     add(`${R2_BASE}/designs/${encodeURIComponent(cleanDesign)}.jpeg`);
     add(`${R2_BASE}/designs/${encodeURIComponent(cleanDesign)}.png`);
@@ -98,7 +99,7 @@ function getDesignCandidates(rawUrl, designName) {
     for (const s of [s1, s2, s3]) {
       if (s && s !== cleanDesign) {
         add(`${R2_BASE}/designs/${encodeURIComponent(s)}.jpg`);
-        add(`https://erp.eliteedition.in/v1/designs/${encodeURIComponent(s)}.jpg`);
+        add(`${appEnv.appUrl}/v1/designs/${encodeURIComponent(s)}.jpg`);
         add(`/v1/designs/${encodeURIComponent(s)}.jpg`);
         add(`${R2_BASE}/designs/${encodeURIComponent(s)}.jpeg`);
         add(`${R2_BASE}/designs/${encodeURIComponent(s)}.png`);

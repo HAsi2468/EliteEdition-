@@ -11,6 +11,7 @@ const {
 } = require('../services');
 const { verifyToken } = require('../utils/auth');
 const { recordAuditLog } = require('../utils/auditLogger');
+const appEnv = require('../config/appEnv');
 
 /**
  * Helper to set hardened auth cookies with HttpOnly, Secure, SameSite=Lax
@@ -67,7 +68,7 @@ function clearAuthCookies(res, req) {
     cookieDomain,
     reqHost || undefined,
     reqHost ? `.${reqHost}` : undefined,
-    'erp.eliteedition.in',
+    appEnv.appDomain,
     '.eliteedition.in'
   ].filter((d, i, self) => self.indexOf(d) === i);
 

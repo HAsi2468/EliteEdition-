@@ -13,6 +13,7 @@ import { setupGlobalCrashListeners } from './utils/globalCrashListeners'
 import { initERPTelemetry } from './telemetry/deviceTelemetry'
 import axios from 'axios'
 import './services/telemetryService.ts'
+import { ENV, containsLegacyHost } from './config/env'
 import { initCrossTabSync } from './utils/crossTabSync'
 import { enforceGlobalDDMMYYYYFormat } from './utils/dateUtils'
 import './styles/glassmorphicTheme.css'
@@ -70,7 +71,7 @@ createRoot(document.getElementById('root')).render(
 
 
 // Strict Host Verification: Ensure users are never stranded on raw IP address
-if (window.location.hostname === '3.7.174.180' || /^(\d{1,3}\.){3}\d{1,3}$/.test(window.location.hostname)) {
+if (containsLegacyHost(window.location.hostname) || /^(\d{1,3}\.){3}\d{1,3}$/.test(window.location.hostname)) {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations().then((registrations) => {
       registrations.forEach((r) => r.unregister());
@@ -79,12 +80,13 @@ if (window.location.hostname === '3.7.174.180' || /^(\d{1,3}\.){3}\d{1,3}$/.test
   if ('caches' in window) {
     caches.keys().then((keys) => keys.forEach((key) => caches.delete(key)));
   }
-  window.location.replace('https://erp.eliteedition.in' + window.location.pathname + window.location.search + window.location.hash);
+  window.location.replace(ENV.APP_URL + window.location.pathname + window.location.search + window.location.hash);
 }
 
 // Register service worker for PWA support on official domain and localhost
-const isAllowedPwaHost = window.location.hostname.includes('eliteedition.in') || 
-                         window.location.hostname === 'localhost' || 
+const isAllowedPwaHost = window.location.hostname.includes('eliteedition.in') ||
+                         window.location.hostname === ENV.APP_DOMAIN ||
+                         window.location.hostname === 'localhost' ||
                          window.location.hostname === '127.0.0.1';
 
 if ('serviceWorker' in navigator && isAllowedPwaHost) {

@@ -23,9 +23,10 @@ import {
 import DateRangePicker from './DateRangePicker';
 import { toLocalYMD } from '../utils/dateUtils';
 import EntityBrandBadge from './common/EntityBrandBadge';
+import { ENV, containsLegacyHost } from '../config/env';
 import QuickActionMenu from './common/QuickActionMenu';
 
-const R2_PUBLIC_BASE = 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev';
+const R2_PUBLIC_BASE = ENV.R2_PUBLIC_URL;
 
 function convertDriveUrl(link) {
   if (!link || typeof link !== 'string' || !link.trim()) return '';
@@ -59,7 +60,7 @@ function convertDriveUrl(link) {
 
   if (trimmed.startsWith('https://')) return encodeURI(trimmed);
 
-  if (trimmed.includes('3.7.174.180') || trimmed.startsWith('http://')) {
+  if (containsLegacyHost(trimmed) || trimmed.startsWith('http://')) {
     const clean = trimmed.replace(/^http:\/\/[^\/]+/, '');
     if (clean.includes('/designs/') || clean.includes('/uploads/')) {
       const sub = clean.startsWith('/') ? clean.substring(1) : clean;

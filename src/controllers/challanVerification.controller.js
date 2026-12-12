@@ -8,15 +8,16 @@
 const crypto = require('crypto');
 const FabricChallan = require('../db/models/fabricChallan.model');
 const qrcode = require('qrcode');
+const appEnv = require('../config/appEnv');
 
 /**
  * Generates a high-resolution QR code PNG buffer for a given verification UUID.
  *
  * @param {string} uuid - The unique verification identifier
- * @param {string} [baseUrl='https://erp.eliteedition.in'] - Host domain
+ * @param {string} [baseUrl=appEnv.appUrl] - Host domain
  * @returns {Promise<Buffer>}
  */
-async function generateChallanQrBuffer(uuid, baseUrl = 'https://erp.eliteedition.in') {
+async function generateChallanQrBuffer(uuid, baseUrl = appEnv.appUrl) {
   const verifyUrl = `${baseUrl.replace(/\/+$/, '')}/verify/challan/${uuid}`;
   return qrcode.toBuffer(verifyUrl, {
     width: 200,

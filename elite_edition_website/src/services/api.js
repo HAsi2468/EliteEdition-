@@ -1,6 +1,7 @@
 import { downloadOrPreviewPdf } from '../utils/pdfDownloadService';
 import { triggerPushNotification } from '../components/NotificationToast';
 import { silentAuth } from './authInterceptor';
+import { ENV } from '../config/env';
 import {
   enqueueFloorAction,
   flushFloorQueue,
@@ -37,7 +38,7 @@ if (typeof window !== 'undefined') {
 }
 
 // API Base URL management
-const DEFAULT_URL = '/v1';
+const DEFAULT_URL = ENV.API_BASE_URL;
 export const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
 export const getBaseUrl = () => {

@@ -19,6 +19,7 @@ import { generateCode128Svg, resolveItemSize, resolveBarcodeTitle, resolveBarcod
 import { EntityBrandBadge } from './common/EntityBrandBadge';
 import QuickActionMenu from './common/QuickActionMenu';
 import { extractApiProductImage } from '../utils/imageUrlHelper';
+import { ENV, isInternalAssetHost, containsLegacyHost } from '../config/env';
 import { extractBaseSku } from '../utils/skuHelper';
 import DesignImage from './DesignImage';
 import {
@@ -27,7 +28,7 @@ import {
   clearErpDeepLink,
 } from '../utils/erpDeepLink';
 
-const R2_PUBLIC_BASE = 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev';
+const R2_PUBLIC_BASE = ENV.R2_PUBLIC_URL;
 
 function convertDriveUrl(link) {
   if (!link || typeof link !== 'string' || !link.trim()) return '';
@@ -53,13 +54,7 @@ function convertDriveUrl(link) {
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     try {
       const parsed = new URL(trimmed);
-      const host = (parsed.hostname || '').toLowerCase();
-      const isInternal =
-        host === '3.7.174.180' ||
-        host === 'localhost' ||
-        host === '127.0.0.1' ||
-        host.endsWith('eliteedition.in') ||
-        host.endsWith('.r2.dev');
+      const isInternal = isInternalAssetHost(parsed.hostname);
       if (!isInternal) {
         return trimmed.startsWith('http://') ? trimmed.replace(/^http:\/\//i, 'https://') : trimmed;
       }
@@ -77,7 +72,7 @@ function convertDriveUrl(link) {
 
   if (trimmed.startsWith('https://')) return trimmed;
 
-  if (trimmed.includes('3.7.174.180') || trimmed.startsWith('http://')) {
+  if (containsLegacyHost(trimmed) || trimmed.startsWith('http://')) {
     const clean = trimmed.replace(/^http:\/\/[^\/]+/, '');
     if (clean.includes('/designs/') || clean.includes('/uploads/')) {
       const sub = clean.startsWith('/') ? clean.substring(1) : clean;

@@ -23,6 +23,7 @@ import ScreenGroupRoster from './ScreenGroupRoster';
 import { dispatchScreenGroupEvent } from '../services/screenGroupService';
 import { triggerEliteAlert, triggerEliteConfirm } from './EliteModalDialog';
 import { openPrintOptionsDialog } from '../utils/printService';
+import { ENV, containsLegacyHost } from '../config/env';
 import DateRangePicker, { getDatePresetRange } from './DateRangePicker';
 import UnifiedFilterPopover from './common/UnifiedFilterPopover';
 import SignedDocumentUploadModal from './SignedDocumentUploadModal';
@@ -35,7 +36,7 @@ import { lookupPincode, lookupLocation, getStateCode, inferStateFromGstin } from
 import MasterInvoiceTemplate, { getCompanyTheme } from './MasterInvoiceTemplate';
 import InfiniteScrollPagination from './InfiniteScrollPagination';
 
-const R2_PUBLIC_BASE = 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev';
+const R2_PUBLIC_BASE = ENV.R2_PUBLIC_URL;
 
 function convertDriveUrl(link) {
   if (!link || typeof link !== 'string' || !link.trim()) return '';
@@ -69,7 +70,7 @@ function convertDriveUrl(link) {
 
   if (trimmed.startsWith('https://')) return encodeURI(trimmed);
 
-  if (trimmed.includes('3.7.174.180') || trimmed.startsWith('http://')) {
+  if (containsLegacyHost(trimmed) || trimmed.startsWith('http://')) {
     const clean = trimmed.replace(/^http:\/\/[^\/]+/, '');
     if (clean.includes('/designs/') || clean.includes('/uploads/')) {
       const sub = clean.startsWith('/') ? clean.substring(1) : clean;

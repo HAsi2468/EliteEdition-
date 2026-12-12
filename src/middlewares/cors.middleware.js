@@ -1,4 +1,5 @@
 const logger = require('../config/logger');
+const appEnv = require('../config/appEnv');
 
 /**
  * Production-Grade Hardened CORS Middleware Engine
@@ -13,8 +14,9 @@ const logger = require('../config/logger');
 
 // Default trusted exact origin allowlist (Set for O(1) exact lookups)
 const DEFAULT_ALLOWED_ORIGINS = new Set([
-  'https://erp.eliteedition.in',
-  'http://erp.eliteedition.in',
+  appEnv.appUrl,
+  `http://${appEnv.appDomain}`,
+  `https://${appEnv.appDomain}`,
   'https://eliteedition.in',
   'http://eliteedition.in',
   'https://www.eliteedition.in',
@@ -27,17 +29,19 @@ const DEFAULT_ALLOWED_ORIGINS = new Set([
   'http://127.0.0.1:5173',
   'http://127.0.0.1:3000',
   'http://127.0.0.1:3001',
-  'http://3.7.174.180',
-  'https://3.7.174.180'
+  ...appEnv.legacyServerIps.flatMap((ip) => [`http://${ip}`, `https://${ip}`]),
 ]);
 
 // Anchored regular expression patterns for dynamic multi-subdomain validation
 // CRITICAL: Anchored strictly with ^ and $ and escaped dots to prevent prefix/suffix domain hijackings
+const escapedLegacyIpRegexes = appEnv.legacyServerIps.map(
+  (ip) => new RegExp(`^https?:\\/\\/${ip.replace(/\./g, '\\.')}(?::\\d+)?$`)
+);
 const DEFAULT_ANCHORED_REGEXES = [
   /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*eliteedition\.in(?::\d+)?$/,
   /^https:\/\/(?:app|admin|portal)\.eliteerp\.com$/,
   /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/,
-  /^https?:\/\/3\.7\.174\.180(?::\d+)?$/
+  ...escapedLegacyIpRegexes,
 ];
 
 // Permitted preflight methods

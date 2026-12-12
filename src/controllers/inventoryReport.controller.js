@@ -9,6 +9,7 @@ const sharp = require('sharp');
 const { extractBaseSku } = require('../utils/skuHelper');
 const { asyncJobQueue } = require('../services/asyncJobQueue.service');
 const { registerJobArtifact } = require('../routes/v1/jobs.route');
+const appEnv = require('../config/appEnv');
 
 const ensureReportsDir = () => {
   const reportsDir = path.join(os.tmpdir(), 'elite-reports');
@@ -26,10 +27,9 @@ const fetchImageBuffer = async (imageUrl) => {
   try {
     let url = imageUrl.trim();
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      const baseUrl = process.env.APP_URL || 'https://erp.eliteedition.in';
-      url = `${baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
+      url = `${appEnv.appUrl}${url.startsWith('/') ? '' : '/'}${url}`;
     } else {
-      url = url.replace(/http:\/\/3\.7\.174\.180(:3001)?/g, 'https://erp.eliteedition.in');
+      url = appEnv.normalizeLegacyIpUrls(url);
     }
     url = url
       .replace(/tr:f-webp,w-\d+/g, 'tr:f-jpg,w-400')

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const appEnv = require('../config/appEnv');
 
 /**
  * Enterprise Content Security Policy (CSP) Middleware for Express
@@ -10,14 +11,14 @@ const crypto = require('crypto');
  * - object-src 'none'; base-uri 'self'; frame-ancestors 'none'
  */
 function createCspMiddleware(options = {}) {
-  const r2AccountId = options.r2AccountId || process.env.CLOUDFLARE_R2_ACCOUNT_ID || process.env.R2_ACCOUNT_ID || 'dbdba1b10ec8bff95252f8f2073ccf49';
+  const r2AccountId = options.r2AccountId || appEnv.r2AccountId;
   let r2Subdomain = options.r2Subdomain || process.env.CLOUDFLARE_R2_SUBDOMAIN;
-  if (!r2Subdomain && process.env.R2_PUBLIC_URL) {
-    const m = process.env.R2_PUBLIC_URL.match(/pub-([^.]+)\.r2\.dev/);
+  if (!r2Subdomain && appEnv.r2PublicUrl) {
+    const m = appEnv.r2PublicUrl.match(/pub-([^.]+)\.r2\.dev/);
     if (m) r2Subdomain = m[1];
   }
   if (!r2Subdomain) r2Subdomain = '66cb4aaa7dca442893dd7569e70ff7bd';
-  const customDomain = options.customDomain || 'erp.eliteedition.in';
+  const customDomain = options.customDomain || appEnv.appDomain;
   const reportOnly = !!options.reportOnly;
 
   return function cspMiddleware(req, res, next) {
