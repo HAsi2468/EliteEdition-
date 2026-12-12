@@ -5,6 +5,7 @@
   "main": "src/index.js",
   "scripts": {
     "test": "node --test src/tests/inputInjectionRemediation.test.js src/tests/mongoInjectionRemediation.test.js src/tests/sqlInjectionRemediation.test.js src/tests/securityFuzzingSuite.test.js src/tests/clientTenancyAndFlac.test.js src/tests/productionVarianceAndLedgerGuard.test.js src/tests/challanQrVerification.test.js src/tests/eodExecutiveBriefing.test.js && node src/tests/jobCardRaceConditionEngine.test.js",
+    "test:unit": "node --test src/tests/appEnv.test.js src/tests/ttlCache.test.js src/tests/errorResponder.test.js src/tests/printConfigService.test.js",
     "version": "update-changelog && git add CHANGELOG.md",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
