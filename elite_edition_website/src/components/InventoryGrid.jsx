@@ -18,8 +18,7 @@ import { ErpTh, MasterCheckboxTh, RowCheckboxTd, getRowHighlightStyle } from './
 import { generateCode128Svg, resolveItemSize, resolveBarcodeTitle, resolveBarcodeSkuAndSize } from '../utils/barcodeHelper';
 import { EntityBrandBadge } from './common/EntityBrandBadge';
 import QuickActionMenu from './common/QuickActionMenu';
-import { extractApiProductImage } from '../utils/imageUrlHelper';
-import { ENV, isInternalAssetHost, containsLegacyHost } from '../config/env';
+import { extractApiProductImage, convertMediaUrl } from '../utils/imageUrlHelper';
 import { extractBaseSku } from '../utils/skuHelper';
 import DesignImage from './DesignImage';
 import {
@@ -28,66 +27,7 @@ import {
   clearErpDeepLink,
 } from '../utils/erpDeepLink';
 
-const R2_PUBLIC_BASE = ENV.R2_PUBLIC_URL;
-
-function convertDriveUrl(link) {
-  if (!link || typeof link !== 'string' || !link.trim()) return '';
-  const trimmed = link.trim();
-  if (trimmed.startsWith('data:')) return trimmed;
-
-  if (trimmed.includes('drive.google.com') || trimmed.includes('googleusercontent') || trimmed.includes('lh3.google')) {
-    if (trimmed.includes('/folders/')) return '';
-    let fid = '';
-    const fileMatch = trimmed.match(/\/d\/([-\w]{20,})/);
-    if (fileMatch) fid = fileMatch[1];
-    if (!fid) {
-      const openMatch = trimmed.match(/[?&]id=([-\w]{20,})/);
-      if (openMatch) fid = openMatch[1];
-    }
-    if (!fid) {
-      const idMatch = trimmed.match(/([-\w]{25,})/);
-      if (idMatch) fid = idMatch[1];
-    }
-    if (fid) return `https://lh3.googleusercontent.com/d/${fid}=s1000`;
-  }
-
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    try {
-      const parsed = new URL(trimmed);
-      const isInternal = isInternalAssetHost(parsed.hostname);
-      if (!isInternal) {
-        return trimmed.startsWith('http://') ? trimmed.replace(/^http:\/\//i, 'https://') : trimmed;
-      }
-    } catch (e) {}
-  }
-
-  if (trimmed.includes('/designs/')) {
-    const filename = trimmed.split('/designs/')[1].replace(/^\/+/, '');
-    return `${R2_PUBLIC_BASE}/designs/${filename}`;
-  }
-  if (trimmed.includes('/uploads/')) {
-    const filename = trimmed.split('/uploads/')[1].replace(/^\/+/, '');
-    return `${R2_PUBLIC_BASE}/uploads/${filename}`;
-  }
-
-  if (trimmed.startsWith('https://')) return trimmed;
-
-  if (containsLegacyHost(trimmed) || trimmed.startsWith('http://')) {
-    const clean = trimmed.replace(/^http:\/\/[^\/]+/, '');
-    if (clean.includes('/designs/') || clean.includes('/uploads/')) {
-      const sub = clean.startsWith('/') ? clean.substring(1) : clean;
-      return `${R2_PUBLIC_BASE}/${sub}`;
-    }
-    return trimmed.replace('http://', 'https://');
-  }
-
-  if (!trimmed.startsWith('http') && !trimmed.includes('/')) {
-    const filename = trimmed.includes('.') ? trimmed : `${trimmed}.jpeg`;
-    return `${R2_PUBLIC_BASE}/designs/${encodeURIComponent(filename)}`;
-  }
-
-  return trimmed;
-}
+const convertDriveUrl = (link) => convertMediaUrl(link, { encode: false });
 
 export default function InventoryGrid({ 
   items = [], 

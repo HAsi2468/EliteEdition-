@@ -3,7 +3,7 @@
  * Solves all extension mismatches (.jpg vs .jpeg vs .png), space encodings, and suffix discrepancies.
  */
 
-import { ENV, isInternalAssetHost } from '../config/env';
+import { ENV, isInternalAssetHost, containsLegacyHost } from '../config/env';
 
 export const R2_PUBLIC_BASE = ENV.R2_PUBLIC_URL;
 
@@ -459,6 +459,74 @@ export function convertDriveUrl(link, designName) {
   if (!link && !designName) return '';
   const candidates = getImageCandidates(link, designName);
   return candidates[0] || '';
+}
+
+/**
+ * Shared direct URL converter used by report, billing, challan, and inventory panels.
+ * Replaces per-component duplicated Drive / R2 / legacy host conversion helpers.
+ */
+export function convertMediaUrl(link, { encode = true, googleSize = 's1000', fallbackSku = '' } = {}) {
+  if (!link || typeof link !== 'string' || !link.trim()) {
+    if (fallbackSku && typeof fallbackSku === 'string' && fallbackSku.trim()) {
+      return `${R2_PUBLIC_BASE}/${encodeURIComponent(fallbackSku.trim())}.jpg`;
+    }
+    return '';
+  }
+  const trimmed = link.trim();
+  if (trimmed.startsWith('data:')) return trimmed;
+
+  if (trimmed.includes('drive.google.com') || trimmed.includes('googleusercontent') || trimmed.includes('lh3.google')) {
+    if (trimmed.includes('/folders/')) return '';
+    let fid = '';
+    const fileMatch = trimmed.match(/\/d\/([-\w]{20,})/);
+    if (fileMatch) fid = fileMatch[1];
+    if (!fid) {
+      const openMatch = trimmed.match(/[?&]id=([-\w]{20,})/);
+      if (openMatch) fid = openMatch[1];
+    }
+    if (!fid) {
+      const idMatch = trimmed.match(/([-\w]{25,})/);
+      if (idMatch) fid = idMatch[1];
+    }
+    if (fid) return `https://lh3.googleusercontent.com/d/${fid}=${googleSize}`;
+  }
+
+  try {
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      const parsed = new URL(trimmed);
+      if (!isInternalAssetHost(parsed.hostname)) {
+        return trimmed.startsWith('http://') ? trimmed.replace(/^http:\/\//i, 'https://') : trimmed;
+      }
+    }
+  } catch (e) {}
+
+  if (trimmed.includes('/designs/')) {
+    const filename = trimmed.split('/designs/')[1].replace(/^\/+/, '');
+    return `${R2_PUBLIC_BASE}/designs/${filename}`;
+  }
+  if (trimmed.includes('/uploads/')) {
+    const filename = trimmed.split('/uploads/')[1].replace(/^\/+/, '');
+    return `${R2_PUBLIC_BASE}/uploads/${filename}`;
+  }
+
+  if (trimmed.startsWith('https://')) return encode ? encodeURI(trimmed) : trimmed;
+
+  if (containsLegacyHost(trimmed) || trimmed.startsWith('http://')) {
+    const clean = trimmed.replace(/^http:\/\/[^\/]+/, '');
+    if (clean.includes('/designs/') || clean.includes('/uploads/')) {
+      const sub = clean.startsWith('/') ? clean.substring(1) : clean;
+      return `${R2_PUBLIC_BASE}/${sub}`;
+    }
+    const upgraded = trimmed.replace('http://', 'https://');
+    return encode ? encodeURI(upgraded) : upgraded;
+  }
+
+  if (!trimmed.startsWith('http') && !trimmed.includes('/')) {
+    const filename = trimmed.includes('.') ? trimmed : `${trimmed}.jpeg`;
+    return `${R2_PUBLIC_BASE}/designs/${encodeURIComponent(filename)}`;
+  }
+
+  return encode ? encodeURI(trimmed) : trimmed;
 }
 
 /**

@@ -9,21 +9,7 @@ const { publishActivity } = require('../utils/activityEvent');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
 const { updateWithOCC } = require('../services/concurrencyService');
 const appEnv = require('../config/appEnv');
-
-// ─── Google Drive URL converter ───────────────────────────────────────────────
-function convertDriveUrl(link) {
-  if (!link || !link.trim()) return '';
-  if (link.includes('lh3.googleusercontent.com/d/')) return link;
-  const fileMatch = link.match(/\/d\/([-\w]{20,})/) || link.match(/[?&]id=([-\w]{20,})/);
-  if (fileMatch) {
-    return `https://lh3.googleusercontent.com/d/${fileMatch[1]}=s1000`;
-  }
-  if (link.includes('drive.google.com') || link.includes('googleusercontent') || link.includes('lh3.google')) {
-    const idMatch = link.match(/([-\w]{25,})/);
-    return idMatch ? `https://lh3.googleusercontent.com/d/${idMatch[1]}=s1000` : link;
-  }
-  return link;
-}
+const { convertDriveUrl } = require('../utils/imageUrlHelper');
 
 // ─── Fetch image as Buffer for PDF embedding ──────────────────────────────────
 async function getImageBuffer(url) {

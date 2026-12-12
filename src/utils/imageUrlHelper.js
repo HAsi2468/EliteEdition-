@@ -189,4 +189,21 @@ function normalizeImageUrl(url, designName = '') {
   return trimmed;
 }
 
-module.exports = { normalizeImageUrl, extractApiImageUrl };
+/**
+ * Converts a Google Drive share URL into a direct image CDN link.
+ */
+function convertDriveUrl(link) {
+  if (!link || typeof link !== 'string' || !link.trim()) return '';
+  if (link.includes('lh3.googleusercontent.com/d/')) return link;
+  const fileMatch = link.match(/\/d\/([-\w]{20,})/) || link.match(/[?&]id=([-\w]{20,})/);
+  if (fileMatch) {
+    return `https://lh3.googleusercontent.com/d/${fileMatch[1]}=s1000`;
+  }
+  if (link.includes('drive.google.com') || link.includes('googleusercontent') || link.includes('lh3.google')) {
+    const idMatch = link.match(/([-\w]{25,})/);
+    return idMatch ? `https://lh3.googleusercontent.com/d/${idMatch[1]}=s1000` : link;
+  }
+  return link;
+}
+
+module.exports = { normalizeImageUrl, extractApiImageUrl, convertDriveUrl };

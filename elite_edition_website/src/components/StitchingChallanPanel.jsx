@@ -14,58 +14,7 @@ import {
   peekErpDeepLink,
   clearErpDeepLink,
 } from '../utils/erpDeepLink';
-import { ENV, containsLegacyHost } from '../config/env';
-
-const R2_PUBLIC_BASE = ENV.R2_PUBLIC_URL;
-
-function convertDriveUrl(link) {
-  if (!link || typeof link !== 'string' || !link.trim()) return '';
-  const trimmed = link.trim();
-  if (trimmed.startsWith('data:')) return trimmed;
-
-  if (trimmed.includes('drive.google.com') || trimmed.includes('googleusercontent') || trimmed.includes('lh3.google')) {
-    if (trimmed.includes('/folders/')) return '';
-    let fid = '';
-    const fileMatch = trimmed.match(/\/d\/([-\w]{20,})/);
-    if (fileMatch) fid = fileMatch[1];
-    if (!fid) {
-      const openMatch = trimmed.match(/[?&]id=([-\w]{20,})/);
-      if (openMatch) fid = openMatch[1];
-    }
-    if (!fid) {
-      const idMatch = trimmed.match(/([-\w]{25,})/);
-      if (idMatch) fid = idMatch[1];
-    }
-    if (fid) return `https://lh3.googleusercontent.com/d/${fid}=s1000`;
-  }
-
-  if (trimmed.includes('/designs/')) {
-    const filename = trimmed.split('/designs/')[1].replace(/^\/+/, '');
-    return `${R2_PUBLIC_BASE}/designs/${filename}`;
-  }
-  if (trimmed.includes('/uploads/')) {
-    const filename = trimmed.split('/uploads/')[1].replace(/^\/+/, '');
-    return `${R2_PUBLIC_BASE}/uploads/${filename}`;
-  }
-
-  if (trimmed.startsWith('https://')) return encodeURI(trimmed);
-
-  if (containsLegacyHost(trimmed) || trimmed.startsWith('http://')) {
-    const clean = trimmed.replace(/^http:\/\/[^\/]+/, '');
-    if (clean.includes('/designs/') || clean.includes('/uploads/')) {
-      const sub = clean.startsWith('/') ? clean.substring(1) : clean;
-      return `${R2_PUBLIC_BASE}/${sub}`;
-    }
-    return encodeURI(trimmed.replace('http://', 'https://'));
-  }
-
-  if (!trimmed.startsWith('http') && !trimmed.includes('/')) {
-    const filename = trimmed.includes('.') ? trimmed : `${trimmed}.jpeg`;
-    return `${R2_PUBLIC_BASE}/designs/${encodeURIComponent(filename)}`;
-  }
-
-  return encodeURI(trimmed);
-}
+import { convertMediaUrl as convertDriveUrl } from '../utils/imageUrlHelper';
 
 const MAX_ITEMS = 30;
 

@@ -474,7 +474,7 @@ const startChatBackgroundWorkers = (io) => {
   schedulerStarted = true;
 
   let webPushService = null;
-  try { webPushService = require('../services/webPushService'); } catch (_) { }
+  try { webPushService = require('../services/webPush.service'); } catch (_) { }
   const { ChatMessageReminder } = require('../db/models/chat.model');
 
   setInterval(async () => {

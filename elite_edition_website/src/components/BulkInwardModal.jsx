@@ -8,38 +8,10 @@ import CameraBarcodeScanner from './CameraBarcodeScanner';
 import VendorPartyManagerModal from './VendorPartyManagerModal';
 import { SmartThumbnail } from './common/SmartThumbnail';
 import { useHardwareBarcodeSniffer } from '../hooks/useHardwareBarcodeSniffer';
+import { convertMediaUrl } from '../utils/imageUrlHelper';
 
-const R2_PUBLIC_BASE = 'https://pub-66cb4aaa7dca442893dd7569e70ff7bd.r2.dev';
-
-function convertDriveUrl(link, sku = '') {
-  if (!link || typeof link !== 'string' || !link.trim()) {
-    if (sku && typeof sku === 'string' && sku.trim()) {
-      return `${R2_PUBLIC_BASE}/${encodeURIComponent(sku.trim())}.jpg`;
-    }
-    return '';
-  }
-  const trimmed = link.trim();
-  if (trimmed.startsWith('data:')) return trimmed;
-
-  if (trimmed.includes('drive.google.com') || trimmed.includes('googleusercontent') || trimmed.includes('lh3.google')) {
-    if (trimmed.includes('/folders/')) return '';
-    let fid = '';
-    const fileMatch = trimmed.match(/\/d\/([-\w]{20,})/);
-    if (fileMatch) fid = fileMatch[1];
-    if (!fid) {
-      const openMatch = trimmed.match(/[?&]id=([-\w]{20,})/);
-      if (openMatch) fid = openMatch[1];
-    }
-    if (!fid) {
-      const uMatches = trimmed.match(/([-\w]{25,})/g);
-      if (uMatches && uMatches.length > 0) fid = uMatches[0];
-    }
-    if (fid) {
-      return `https://lh3.googleusercontent.com/d/${fid}=s400`;
-    }
-  }
-  return trimmed;
-}
+const convertDriveUrl = (link, sku = '') =>
+  convertMediaUrl(link, { encode: false, googleSize: 's400', fallbackSku: sku });
 
 export default function BulkInwardModal({ onSubmit, onClose }) {
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
