@@ -114,10 +114,11 @@ const errorHandler = (err, req, res, next) => {
 
   res.locals.errorMessage = err.message;
 
-  // Standardized RFC-compliant response contract
+  // Standardized RFC-compliant response contract (includes both message and error for uniform client consumption)
   const response = {
     success: false,
     code: errorCode,
+    error: clientMessage,
     message: clientMessage,
     ...(err.fields ? { fields: err.fields } : {}),
     requestId,
