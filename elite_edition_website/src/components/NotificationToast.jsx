@@ -97,7 +97,7 @@ const playNotificationSound = (type = 'info', title = '', message = '') => {
 
 // ── Tab Title Flasher (Bounces browser tab title when on another tab/window) ──
 let titleFlashTimer = null;
-let originalDocumentTitle = document.title || 'Elite Edition';
+let originalDocumentTitle = (typeof document !== 'undefined' && document.title) ? document.title : 'Elite Edition';
 
 const flashBrowserTabTitle = (text) => {
   if (document.hidden) {

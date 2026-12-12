@@ -1,11 +1,25 @@
 import { QueryClient, useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
 
+/**
+ * Skips redundant retries on client errors (4xx), auth expiry, or manual cancellations.
+ */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 1) return false;
+  const err = error as { status?: number; isCanceled?: boolean; isAuthError?: boolean } | null;
+  if (!err) return true;
+  if (err.isCanceled || err.isAuthError) return false;
+  if (typeof err.status === 'number' && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
+    return false;
+  }
+  return true;
+}
+
 export const erpQueryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
       gcTime: 5 * 60_000,
-      retry: 1,
+      retry: shouldRetryQuery,
       refetchOnWindowFocus: false,
     },
     mutations: {

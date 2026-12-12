@@ -1,11 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { erpQueryClient } from './lib/queryClient'
+import { erpQueryClient, AppStateProvider, SocketProvider } from './state'
 import './styles/tokens.css'
 import './index.css'
 import App from './App.jsx'
-import { SocketProvider } from './contexts/SocketContext.jsx'
 import { RootErrorBoundary } from './components/RootErrorBoundary'
 import { HotkeyProvider } from './keyboard-engine'
 import { installGlobalDialogInterceptors } from './services/dialogService.js'
@@ -59,11 +58,13 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <RootErrorBoundary>
       <QueryClientProvider client={erpQueryClient}>
-        <SocketProvider>
-          <HotkeyProvider>
-            <App />
-          </HotkeyProvider>
-        </SocketProvider>
+        <AppStateProvider>
+          <SocketProvider>
+            <HotkeyProvider>
+              <App />
+            </HotkeyProvider>
+          </SocketProvider>
+        </AppStateProvider>
       </QueryClientProvider>
     </RootErrorBoundary>
   </StrictMode>,
