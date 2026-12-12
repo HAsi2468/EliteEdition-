@@ -284,8 +284,8 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 // sanitize request data against MongoDB Operator Injection
 app.use(mongoSanitize());
 
-// gzip compression
-app.use(compression());
+// fast gzip compression tuned for low API latency
+app.use(compression({ level: 4, threshold: 1024 }));
 
 const jwtUtils = require('./utils/auth');
 

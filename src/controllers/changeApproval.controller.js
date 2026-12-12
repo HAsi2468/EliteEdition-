@@ -4,6 +4,9 @@ const config = require('../config/config');
 const { ChangeApprovalRequest, ...models } = require('../db/models');
 const logger = require('../config/logger');
 const { getApprovalSettings, setApprovalSettings } = require('../middlewares/approvalInterceptor.middleware');
+const TtlCache = require('../utils/ttlCache');
+
+const approvalStatsCache = new TtlCache({ maxEntries: 20, defaultTtlMs: 8000 });
 
 const MASTER_ADMIN_EMAIL = 'harshitsidapara2468@gmail.com';
 
@@ -109,21 +112,31 @@ const getApprovalStats = async (req, res) => {
       baseQuery.companyEntity = companyFilter;
     }
 
-    const [pending, approved, rejected, total] = await Promise.all([
-      ChangeApprovalRequest.countDocuments({ ...baseQuery, status: 'PENDING' }),
-      ChangeApprovalRequest.countDocuments({ ...baseQuery, status: 'APPROVED' }),
-      ChangeApprovalRequest.countDocuments({ ...baseQuery, status: 'REJECTED' }),
-      ChangeApprovalRequest.countDocuments(baseQuery),
-    ]);
+    const statsCacheKey = `stats:${requesterEmail}:${isMainAdmin}:${companyFilter || 'ALL'}`;
+    const statsData = await approvalStatsCache.withCache(statsCacheKey, 8000, async () => {
+      const countsByStatus = await ChangeApprovalRequest.aggregate([
+        { $match: baseQuery },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]);
+
+      const countMap = {};
+      let total = 0;
+      countsByStatus.forEach((row) => {
+        countMap[row._id] = row.count;
+        total += row.count;
+      });
+
+      return {
+        pending: countMap.PENDING || 0,
+        approved: countMap.APPROVED || 0,
+        rejected: countMap.REJECTED || 0,
+        total,
+      };
+    });
 
     return res.status(200).json({
       success: true,
-      data: {
-        pending,
-        approved,
-        rejected,
-        total,
-      },
+      data: statsData,
     });
   } catch (err) {
     logger.error('[ChangeApprovalController] getApprovalStats error: %o', err);
@@ -580,6 +593,7 @@ const approveRequest = async (req, res) => {
     approval.executionResult = executionResult;
 
     await approval.save();
+    approvalStatsCache.clear();
 
     // Broadcast real-time status & instant data refresh across the system
     broadcastApprovalResolution(req, approval, 'APPROVED', executionResult);
@@ -645,6 +659,7 @@ const rejectRequest = async (req, res) => {
     approval.reviewedAt = new Date();
 
     await approval.save();
+    approvalStatsCache.clear();
 
     // Broadcast rejection status
     broadcastApprovalResolution(req, approval, 'REJECTED');
@@ -699,6 +714,7 @@ const bulkApprove = async (req, res) => {
         reqItem.adminNotes = notes;
         reqItem.executionResult = execRes;
         await reqItem.save();
+      approvalStatsCache.clear();
         
         // Broadcast each approved item
         broadcastApprovalResolution(req, reqItem, 'APPROVED', execRes);
@@ -754,6 +770,7 @@ const bulkReject = async (req, res) => {
       };
       reqItem.reviewedAt = new Date();
       await reqItem.save();
+      approvalStatsCache.clear();
       broadcastApprovalResolution(req, reqItem, 'REJECTED');
     }
 

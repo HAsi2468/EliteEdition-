@@ -169,14 +169,20 @@ const getBackoffDelay = (attempt) => {
 // In-flight GET deduplication + short read micro-cache to eliminate thundering-herd spikes
 const inFlightGetRequests = new Map();
 const shortGetCache = new Map();
-const SHORT_CACHE_DEFAULT_MS = 1200;
-const SHORT_CACHE_LONG_MS = 15000;
+const SHORT_CACHE_DEFAULT_MS = 4000;
+const SHORT_CACHE_LONG_MS = 30000;
 
 const getShortCacheTtl = (cleanPath) => {
   if (
     cleanPath.includes('/notifications/vapid-key') ||
     cleanPath.includes('/billing/company-settings') ||
-    cleanPath.includes('/communication/users')
+    cleanPath.includes('/communication/users') ||
+    cleanPath.includes('/print-config') ||
+    cleanPath.includes('/positions') ||
+    cleanPath.includes('/party') ||
+    cleanPath.includes('/designs') ||
+    cleanPath.includes('/vendor') ||
+    cleanPath.includes('/raw-materials')
   ) {
     return SHORT_CACHE_LONG_MS;
   }

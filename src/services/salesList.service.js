@@ -1,7 +1,10 @@
 const db = require('../db/models');
 const { fetchProductImages } = require('./product.service');
+const TtlCache = require('../utils/ttlCache');
 
-const getSalseListFromDB = async (
+const salesListCache = new TtlCache({ maxEntries: 60, defaultTtlMs: 12000 });
+
+const computeSalesListFromDB = async (
   page,
   pageSize,
   sortField,
@@ -186,6 +189,27 @@ const getSalseListFromDB = async (
       error,
     };
   }
+};
+
+const getSalseListFromDB = async (
+  page,
+  pageSize,
+  sortField,
+  sortOrder,
+  whereClause,
+  groupBy = 'order'
+) => {
+  const cacheKey = JSON.stringify({
+    page: parseInt(page, 10) || 1,
+    pageSize: parseInt(pageSize, 10) || 10,
+    sortField: sortField || 'orderDate',
+    sortOrder: String(sortOrder || 'desc').toLowerCase(),
+    whereClause: whereClause || {},
+    groupBy: groupBy || 'order',
+  });
+  return salesListCache.withCache(cacheKey, 12000, () =>
+    computeSalesListFromDB(page, pageSize, sortField, sortOrder, whereClause, groupBy)
+  );
 };
 
 module.exports = {

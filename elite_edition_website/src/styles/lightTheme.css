@@ -842,9 +842,9 @@ body.light-theme-active .erp-modal * {
 
 /* Tables */
 body.light-theme-active .table-container {
-  background: rgba(255, 255, 255, 0.78) !important;
-  backdrop-filter: blur(18px) saturate(170%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(170%) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border-color: rgba(255, 255, 255, 0.85) !important;
 }
 
@@ -917,12 +917,19 @@ body.light-theme-active :is(div, span, section, aside, header, footer, main, nav
   [style*="background-color: rgba(255, 255, 255, 0.1"],
   [style*="background: rgba(255,255,255,0.1"],
   [style*="background-color: rgba(255,255,255,0.1"]) {
-  background: rgba(255, 255, 255, 0.80) !important;
-  background-color: rgba(255, 255, 255, 0.80) !important;
-  backdrop-filter: blur(16px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(165%) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: #0f172a !important;
   border-color: rgba(148, 163, 184, 0.36) !important;
+}
+
+body.light-theme-active table:not(.printable-area table),
+body.light-theme-active table:not(.printable-area table) :is(thead, tbody, tr, th, td, span, div, button),
+body.light-theme-active .table-container :is(table, thead, tbody, tr, th, td, span) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* Translucent white glass borders used in Dark Mode -> visible frosted borders in Light Mode */

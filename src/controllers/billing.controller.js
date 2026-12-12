@@ -21,9 +21,17 @@ const {
   isMeaningfulValue
 } = require('../utils/departmentThemeHelper');
 
+const TtlCache = require('../utils/ttlCache');
+
 const _billingStatsCache = new Map();
 const _billingStatsInFlight = new Map();
+const _billingListCache = new TtlCache({ maxEntries: 80, defaultTtlMs: 8000 });
 const BILLING_STATS_CACHE_TTL_MS = 3000;
+
+function clearBillingCaches() {
+  _billingStatsCache.clear();
+  _billingListCache.clear();
+}
 
 async function withBillingStatsCache(cacheKey, loader) {
   const hit = _billingStatsCache.get(cacheKey);
@@ -732,26 +740,31 @@ const getInvoices = async (req, res) => {
     }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
-    const [invoices, total] = await Promise.all([
-      BillingInvoice.find(filter)
-        .sort({ invoiceSeq: -1, created_at: -1 })
-        .skip(skip)
-        .limit(parseInt(limit))
-        .lean(),
-      BillingInvoice.countDocuments(filter)
-    ]);
+    const listCacheKey = `invoices:${req.user?.role || ''}:${req.user?.companyEntity || ''}:${req.originalUrl}`;
+    const responsePayload = await _billingListCache.withCache(listCacheKey, 8000, async () => {
+      const [invoices, total] = await Promise.all([
+        BillingInvoice.find(filter)
+          .sort({ invoiceSeq: -1, created_at: -1 })
+          .skip(skip)
+          .limit(parseInt(limit))
+          .lean(),
+        BillingInvoice.countDocuments(filter)
+      ]);
 
-    if (req.query.enrichImages === 'true') {
-      await enrichInvoiceItemsWithImages(invoices);
-    }
+      if (req.query.enrichImages === 'true') {
+        await enrichInvoiceItemsWithImages(invoices);
+      }
 
-    res.json({
-      success: true,
-      data: invoices,
-      total,
-      page: parseInt(page),
-      pages: Math.ceil(total / parseInt(limit))
+      return {
+        success: true,
+        data: invoices,
+        total,
+        page: parseInt(page),
+        pages: Math.ceil(total / parseInt(limit))
+      };
     });
+
+    res.json(responsePayload);
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
     res.status(500).json({ success: false, error: error.message });
@@ -1323,7 +1336,7 @@ const createInvoice = async (req, res) => {
       console.warn('[billing.createInvoice] Sister company raw material sync warning:', syncErr.message);
     }
 
-    _billingStatsCache.clear();
+    clearBillingCaches();
     res.status(201).json({ success: true, data: invoice });
   } catch (error) {
     if (error.name === 'CastError' || (error.message && error.message.includes('Cast to ObjectId failed'))) {
@@ -1831,7 +1844,7 @@ const updateInvoice = async (req, res) => {
       console.warn('[billing.updateInvoice] Sister company raw material sync warning:', syncErr.message);
     }
 
-    _billingStatsCache.clear();
+    clearBillingCaches();
     res.json({ success: true, data: invoice });
   } catch (error) {
     if (error.statusCode === 409 || error.code === 'STALE_RECORD_CONFLICT') {
@@ -2110,7 +2123,7 @@ const deleteInvoice = async (req, res) => {
     }
 
     invalidateInvoicePdfCache(req.params.id);
-    _billingStatsCache.clear();
+    clearBillingCaches();
     res.json({ success: true, message: 'Invoice deleted successfully' });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
@@ -2165,7 +2178,7 @@ const recordPayment = async (req, res) => {
 
     await invoice.save();
     invalidateInvoicePdfCache(req.params.id);
-    _billingStatsCache.clear();
+    clearBillingCaches();
     res.json({ success: true, data: invoice });
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
@@ -5902,7 +5915,7 @@ const deletePurchase = async (req, res) => {
       console.warn('[billing.deletePurchase] RawMaterialTransaction cleanup warning:', rmErr.message);
     }
 
-    _billingStatsCache.clear();
+    clearBillingCaches();
     res.json({
       success: true,
       message: 'Purchase record deleted successfully',

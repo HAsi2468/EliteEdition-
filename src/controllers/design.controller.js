@@ -1,6 +1,9 @@
 const db = require('../db/models');
 const logger = require('../config/logger');
 const { normalizeImageUrl } = require('../utils/imageUrlHelper');
+const TtlCache = require('../utils/ttlCache');
+
+const designListCache = new TtlCache({ maxEntries: 80, defaultTtlMs: 15000 });
 
 const getAll = async (req, res) => {
   try {
@@ -111,29 +114,34 @@ const getAll = async (req, res) => {
       }
     }
 
-    const findQuery = db.Design.find(filter);
-    if (!sortBy || sortBy === 'designName' || sortBy === 'category' || sortBy === 'fabricName' || sortBy === 'designerName') {
-      findQuery.collation({ locale: 'en_US', numericOrdering: true });
-    }
+    const cacheKey = `designs:${req.originalUrl}`;
+    const responsePayload = await designListCache.withCache(cacheKey, 15000, async () => {
+      const findQuery = db.Design.find(filter);
+      if (!sortBy || sortBy === 'designName' || sortBy === 'category' || sortBy === 'fabricName' || sortBy === 'designerName') {
+        findQuery.collation({ locale: 'en_US', numericOrdering: true });
+      }
 
-    const [docs, total] = await Promise.all([
-      findQuery.sort(sort).skip(skip).limit(limitNum).lean(),
-      db.Design.countDocuments(filter),
-    ]);
+      const [docs, total] = await Promise.all([
+        findQuery.sort(sort).skip(skip).limit(limitNum).lean(),
+        db.Design.countDocuments(filter),
+      ]);
 
-    const normalizedDocs = docs.map(d => ({
-      ...d,
-      imageUrl: normalizeImageUrl(d.imageUrl, d.designName),
-      imageUrl2: normalizeImageUrl(d.imageUrl2, d.designName ? `${d.designName}-2` : ''),
-    }));
+      const normalizedDocs = docs.map(d => ({
+        ...d,
+        imageUrl: normalizeImageUrl(d.imageUrl, d.designName),
+        imageUrl2: normalizeImageUrl(d.imageUrl2, d.designName ? `${d.designName}-2` : ''),
+      }));
 
-    res.json({
-      data: normalizedDocs,
-      total,
-      page: pageNum,
-      limit: limitNum,
-      pages: Math.max(1, Math.ceil(total / limitNum)),
+      return {
+        data: normalizedDocs,
+        total,
+        page: pageNum,
+        limit: limitNum,
+        pages: Math.max(1, Math.ceil(total / limitNum)),
+      };
     });
+
+    res.json(responsePayload);
   } catch (err) {
     logger.error('design.getAll error: %o', err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -210,6 +218,7 @@ const create = async (req, res) => {
       }
     }
     const doc = await db.Design.create(body);
+    designListCache.clear();
     const result = doc.toObject ? doc.toObject() : doc;
     result.imageUrl = normalizeImageUrl(result.imageUrl, result.designName);
     result.imageUrl2 = normalizeImageUrl(result.imageUrl2, result.designName ? `${result.designName}-2` : '');
@@ -241,6 +250,7 @@ const update = async (req, res) => {
     }
     const doc = await db.Design.findByIdAndUpdate(req.params.id, body, { new: true, runValidators: true }).lean();
     if (!doc) return res.status(404).json({ error: 'Design not found' });
+    designListCache.clear();
     doc.imageUrl = normalizeImageUrl(doc.imageUrl, doc.designName);
     doc.imageUrl2 = normalizeImageUrl(doc.imageUrl2, doc.designName ? `${doc.designName}-2` : '');
     res.json(doc);
@@ -254,6 +264,7 @@ const remove = async (req, res) => {
   try {
     const doc = await db.Design.findByIdAndDelete(req.params.id);
     if (!doc) return res.status(404).json({ error: 'Design not found' });
+    designListCache.clear();
     res.json({ message: 'Deleted successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Internal Server Error' });
@@ -404,6 +415,7 @@ const importPKDOrders = async (req, res) => {
     let createdDocs = [];
     if (toCreate.length > 0) {
       createdDocs = await db.Design.insertMany(toCreate);
+      designListCache.clear();
     }
 
     res.json({

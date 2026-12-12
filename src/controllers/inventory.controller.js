@@ -3,6 +3,7 @@ const logger = require('../config/logger');
 const { getAccessToken, getInventorySnapshot: fetchSnapshot } = require('../services/api.service');
 const { extractBaseSku, extractSizeFromSku } = require('../utils/skuHelper');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
+const TtlCache = require('../utils/ttlCache');
 
 async function resolveMasterSkuForBackend(inputSku, inputSize) {
   if (!inputSku || typeof inputSku !== 'string') return inputSku;
@@ -30,14 +31,12 @@ async function resolveMasterSkuForBackend(inputSku, inputSize) {
   return cleanSku;
 }
 
-let inventoryDefaultCache = null;
-let inventoryCacheTime = 0;
-const INVENTORY_CACHE_TTL = 30 * 1000;
+const inventoryQueryCache = new TtlCache({ maxEntries: 60, defaultTtlMs: 15000 });
+const INVENTORY_CACHE_TTL = 15 * 1000;
 
 
 function invalidateInventoryCache() {
-  inventoryDefaultCache = null;
-  inventoryCacheTime = 0;
+  inventoryQueryCache.clear();
 }
 
 const createInventory = async (req, res) => {
@@ -170,9 +169,13 @@ const getInventory = async (req, res) => {
   try {
     const { search, excludeUniware, facility, limit, page } = req.query;
     
-    const isDefaultQuery = !search && (!facility || facility === 'All') && excludeUniware !== 'false' && !page && !limit;
-    if (isDefaultQuery && inventoryDefaultCache && (Date.now() - inventoryCacheTime < INVENTORY_CACHE_TTL)) {
-      return res.json(inventoryDefaultCache);
+    const isCacheableQuery = !search;
+    const invCacheKey = `inv:${req.originalUrl}`;
+    if (isCacheableQuery) {
+      const cachedPayload = inventoryQueryCache.get(invCacheKey);
+      if (cachedPayload !== undefined) {
+        return res.json(cachedPayload);
+      }
     }
 
     const whereClause = {};
@@ -394,7 +397,7 @@ const getInventory = async (req, res) => {
                 return ops;
               })
             );
-            inventoryDefaultCache = null;
+            invalidateInventoryCache();
           }
         } catch (uwErr) {
           logger.warn(`[INVENTORY] Background Uniware image sync skipped: ${uwErr.message}`);
@@ -404,9 +407,8 @@ const getInventory = async (req, res) => {
       });
     }
 
-    if (isDefaultQuery) {
-      inventoryDefaultCache = mapped;
-      inventoryCacheTime = Date.now();
+    if (isCacheableQuery) {
+      inventoryQueryCache.set(invCacheKey, mapped, INVENTORY_CACHE_TTL);
     }
 
     logger.info(`[INVENTORY] ✅ Returned ${mapped.length} item(s)`);

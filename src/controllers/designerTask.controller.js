@@ -4,6 +4,9 @@ const logger = require('../config/logger');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
 const { isTaskApproved, syncApprovedTaskToCatalog } = require('../services/designerCatalogSync.service');
 const designerSequence = require('../services/designerSequence.service');
+const TtlCache = require('../utils/ttlCache');
+
+const designerTaskCache = new TtlCache({ maxEntries: 100, defaultTtlMs: 8000 });
 
 /**
  * Notify assigned designers / colour matchers via their personal socket rooms.
@@ -256,6 +259,7 @@ const createDesignerTask = async (req, res) => {
       : { synced: false };
 
     emitSocketEvent(req, 'designer-task-created', task);
+    designerTaskCache.clear();
 
     // Notify each assigned designer / colour matcher individually
     notifyAssignedUsers(req, task, true);
@@ -423,16 +427,21 @@ const getDesignerTasks = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === 'asc' ? 1 : -1;
 
-    const tasks = await db.DesignerTask.find(filter)
-      .sort(sort)
-      .limit(parseInt(limit, 10) || 500)
-      .lean();
+    const listCacheKey = `tasks:${req.user?.role || ''}:${req.user?._id || ''}:${req.originalUrl}`;
+    const payload = await designerTaskCache.withCache(listCacheKey, 8000, async () => {
+      const tasks = await db.DesignerTask.find(filter)
+        .sort(sort)
+        .limit(parseInt(limit, 10) || 500)
+        .lean();
 
-    return res.status(200).json({
-      success: true,
-      count: tasks.length,
-      data: tasks,
+      return {
+        success: true,
+        count: tasks.length,
+        data: tasks,
+      };
     });
+
+    return res.status(200).json(payload);
   } catch (err) {
     logger.error('getDesignerTasks error: %o', err);
     return res.status(500).json({ error: err.message || 'Failed to fetch designer tasks' });
@@ -603,6 +612,7 @@ const updateDesignerTask = async (req, res) => {
       task.status = 'Revision Requested';
     }
     await task.save();
+    designerTaskCache.clear();
 
     const catalogSync = isTaskApproved(task)
       ? await syncApprovedTaskToCatalog({ req, task, source: 'task_update_approved' })
@@ -705,6 +715,7 @@ const addTaskComment = async (req, res) => {
 
     task.notes = text;
     await task.save();
+    designerTaskCache.clear();
 
     emitSocketEvent(req, 'designer-task-updated', task);
 
@@ -875,6 +886,7 @@ const updateTaskStage = async (req, res) => {
     });
 
     await task.save();
+    designerTaskCache.clear();
 
     const catalogSync = isTaskApproved(task)
       ? await syncApprovedTaskToCatalog({ req, task, source: 'task_stage_approved' })
@@ -910,6 +922,7 @@ const deleteDesignerTask = async (req, res) => {
     }
 
     emitSocketEvent(req, 'designer-task-deleted', { id: String(deleted._id), taskNo: deleted.taskNo });
+    designerTaskCache.clear();
 
     return res.status(200).json({ success: true, message: 'Designer task deleted successfully' });
   } catch (err) {
@@ -953,49 +966,49 @@ const getDesignerStats = async (req, res) => {
     }
 
     const pipeline = Object.keys(matchStage).length > 0 ? [{ $match: matchStage }] : [];
+    const statsCacheKey = `stats:${req.user?.role || ''}:${req.user?._id || ''}:${req.originalUrl}`;
 
-    const [statusStats, priorityStats, drowStats, cmStats, finalStats, totalCount] = await Promise.all([
-      db.DesignerTask.aggregate([
-        ...pipeline,
-        { $group: { _id: '$status', count: { $sum: 1 } } },
-      ]),
-      db.DesignerTask.aggregate([
-        ...pipeline,
-        { $group: { _id: '$priority', count: { $sum: 1 } } },
-      ]),
-      db.DesignerTask.aggregate([
-        ...pipeline,
-        { $group: { _id: '$drowDesignStatus', count: { $sum: 1 } } },
-      ]),
-      db.DesignerTask.aggregate([
-        ...pipeline,
-        { $group: { _id: '$colourMatchingStatus', count: { $sum: 1 } } },
-      ]),
-      db.DesignerTask.aggregate([
-        ...pipeline,
-        { $group: { _id: '$finalDesignStatus', count: { $sum: 1 } } },
-      ]),
-      db.DesignerTask.countDocuments(matchStage),
-    ]);
+    const statsData = await designerTaskCache.withCache(statsCacheKey, 8000, async () => {
+      const [statusStats, priorityStats, drowStats, cmStats, finalStats, totalCount] = await Promise.all([
+        db.DesignerTask.aggregate([
+          ...pipeline,
+          { $group: { _id: '$status', count: { $sum: 1 } } },
+        ]),
+        db.DesignerTask.aggregate([
+          ...pipeline,
+          { $group: { _id: '$priority', count: { $sum: 1 } } },
+        ]),
+        db.DesignerTask.aggregate([
+          ...pipeline,
+          { $group: { _id: '$drowDesignStatus', count: { $sum: 1 } } },
+        ]),
+        db.DesignerTask.aggregate([
+          ...pipeline,
+          { $group: { _id: '$colourMatchingStatus', count: { $sum: 1 } } },
+        ]),
+        db.DesignerTask.aggregate([
+          ...pipeline,
+          { $group: { _id: '$finalDesignStatus', count: { $sum: 1 } } },
+        ]),
+        db.DesignerTask.countDocuments(matchStage),
+      ]);
 
-    const statusMap = {};
-    statusStats.forEach(s => { statusMap[s._id] = s.count; });
+      const statusMap = {};
+      statusStats.forEach(s => { statusMap[s._id] = s.count; });
 
-    const priorityMap = {};
-    priorityStats.forEach(p => { priorityMap[p._id] = p.count; });
+      const priorityMap = {};
+      priorityStats.forEach(p => { priorityMap[p._id] = p.count; });
 
-    const drowMap = {};
-    drowStats.forEach(d => { if (d._id) drowMap[d._id] = d.count; });
+      const drowMap = {};
+      drowStats.forEach(d => { if (d._id) drowMap[d._id] = d.count; });
 
-    const cmMap = {};
-    cmStats.forEach(c => { if (c._id) cmMap[c._id] = c.count; });
+      const cmMap = {};
+      cmStats.forEach(c => { if (c._id) cmMap[c._id] = c.count; });
 
-    const finalMap = {};
-    finalStats.forEach(f => { if (f._id) finalMap[f._id] = f.count; });
+      const finalMap = {};
+      finalStats.forEach(f => { if (f._id) finalMap[f._id] = f.count; });
 
-    return res.status(200).json({
-      success: true,
-      data: {
+      return {
         total: totalCount,
         new: statusMap['New'] || 0,
         assigned: statusMap['Assigned'] || 0,
@@ -1028,7 +1041,12 @@ const getDesignerStats = async (req, res) => {
           rejectCM: finalMap['REJECT SAMPLE FOR C.M.'] || 0,
           approvedSample: finalMap['APPROVED SAMPLE'] || 0,
         },
-      },
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: statsData,
     });
   } catch (err) {
     logger.error('getDesignerStats error: %o', err);

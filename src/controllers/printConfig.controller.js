@@ -1,6 +1,9 @@
 const httpStatus = require('http-status').default;
 const db = require('../db/models');
 const logger = require('../config/logger');
+const TtlCache = require('../utils/ttlCache');
+
+const printConfigCache = new TtlCache({ maxEntries: 10, defaultTtlMs: 30000 });
 
 // Helper to ensure config exists
 const getConfig = async () => {
@@ -84,45 +87,50 @@ const getConfig = async () => {
   }
   if (changed) {
     await config.save();
+    printConfigCache.clear();
   }
   return config;
 };
 
 const getPrintConfig = async (req, res) => {
   try {
-    const config = await getConfig();
+    const result = await printConfigCache.withCache('printConfig:full', 30000, async () => {
+      const config = await getConfig();
 
-    // Fetch all users with screen access to auto-populate operators list
-    let autoUsers = [];
-    try {
-      const usersWithAccess = await db.user.find({
-        $or: [
-          { role: 'admin' },
-          { permissions: { $in: ['jobcards_printing_log', 'jobcards', 'jobcards_list', 'stitching_jobcards'] } }
-        ]
-      }, { name: 1, email: 1 }).lean();
+      // Fetch all users with screen access to auto-populate operators list
+      let autoUsers = [];
+      try {
+        const usersWithAccess = await db.user.find({
+          $or: [
+            { role: 'admin' },
+            { permissions: { $in: ['jobcards_printing_log', 'jobcards', 'jobcards_list', 'stitching_jobcards'] } }
+          ]
+        }, { name: 1, email: 1 }).lean();
 
-      autoUsers = usersWithAccess.map(u => (u.name || '').trim()).filter(Boolean);
-    } catch (err) {
-      logger.warn('Failed to fetch auto users for operators: %o', err);
-    }
-
-    const mergedOperators = Array.from(new Set([
-      ...(config.operators || []),
-      ...autoUsers
-    ]));
-
-    const result = config.toObject ? config.toObject() : { ...config };
-    result.operators = mergedOperators;
-    result.autoScreenUsers = autoUsers;
-
-    if (config.complaintSubCategories) {
-      if (config.complaintSubCategories instanceof Map) {
-        result.complaintSubCategories = Object.fromEntries(config.complaintSubCategories);
-      } else if (typeof config.complaintSubCategories === 'object') {
-        result.complaintSubCategories = config.complaintSubCategories;
+        autoUsers = usersWithAccess.map(u => (u.name || '').trim()).filter(Boolean);
+      } catch (err) {
+        logger.warn('Failed to fetch auto users for operators: %o', err);
       }
-    }
+
+      const mergedOperators = Array.from(new Set([
+        ...(config.operators || []),
+        ...autoUsers
+      ]));
+
+      const payload = config.toObject ? config.toObject() : { ...config };
+      payload.operators = mergedOperators;
+      payload.autoScreenUsers = autoUsers;
+
+      if (config.complaintSubCategories) {
+        if (config.complaintSubCategories instanceof Map) {
+          payload.complaintSubCategories = Object.fromEntries(config.complaintSubCategories);
+        } else if (typeof config.complaintSubCategories === 'object') {
+          payload.complaintSubCategories = config.complaintSubCategories;
+        }
+      }
+
+      return payload;
+    });
 
     res.status(httpStatus.OK).send(result);
   } catch (error) {
@@ -154,6 +162,7 @@ const updatePrintConfig = async (req, res) => {
         if (companyData.invoiceSuffix !== undefined) config.invoiceSuffix = companyData.invoiceSuffix || '';
 
         await config.save();
+    printConfigCache.clear();
         return res.status(httpStatus.OK).send(config);
       }
     }
@@ -235,6 +244,7 @@ const updatePrintConfig = async (req, res) => {
     }
 
     await config.save();
+    printConfigCache.clear();
     res.status(httpStatus.OK).send(config);
 
   } catch (error) {
@@ -245,14 +255,17 @@ const updatePrintConfig = async (req, res) => {
 
 const getSystemLockStatus = async (req, res) => {
   try {
-    const config = await getConfig();
-    return res.status(httpStatus.OK).json({
-      success: true,
-      isSystemLocked: Boolean(config.isSystemLocked),
-      systemLockedAt: config.systemLockedAt || null,
-      systemLockedBy: config.systemLockedBy || '',
-      systemLockMessage: config.systemLockMessage || 'System operations are temporarily paused by Administrator for routine maintenance. Please wait, operations will resume automatically.',
+    const payload = await printConfigCache.withCache('printConfig:lock', 15000, async () => {
+      const config = await getConfig();
+      return {
+        success: true,
+        isSystemLocked: Boolean(config.isSystemLocked),
+        systemLockedAt: config.systemLockedAt || null,
+        systemLockedBy: config.systemLockedBy || '',
+        systemLockMessage: config.systemLockMessage || 'System operations are temporarily paused by Administrator for routine maintenance. Please wait, operations will resume automatically.',
+      };
     });
+    return res.status(httpStatus.OK).json(payload);
   } catch (error) {
     logger.error('Error fetching system lock status: %o', error);
     return res.status(httpStatus.INTERNAL_SERVER_ERROR).json({
@@ -275,6 +288,7 @@ const setSystemLockStatus = async (req, res) => {
       config.systemLockMessage = message.trim();
     }
     await config.save();
+    printConfigCache.clear();
 
     const payload = {
       isSystemLocked: config.isSystemLocked,
