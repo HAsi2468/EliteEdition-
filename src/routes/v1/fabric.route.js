@@ -3,6 +3,17 @@ const router = express.Router();
 const fabricController = require('../../controllers/fabric.controller');
 const redisIdempotencyMiddleware = require('../../middlewares/redisIdempotency.middleware');
 
+router.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.on('finish', () => {
+      if (res.statusCode < 400) {
+        fabricController.invalidateFabricReadCache();
+      }
+    });
+  }
+  next();
+});
+
 // Create new INWARD transaction
 router.post('/inward', fabricController.createInward);
 

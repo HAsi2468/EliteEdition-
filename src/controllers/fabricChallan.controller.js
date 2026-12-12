@@ -8,7 +8,12 @@ const sharp = require('sharp');
 
 const _challanListCache = new Map();
 const _challanListInFlight = new Map();
-const CHALLAN_LIST_CACHE_TTL_MS = 3000;
+const CHALLAN_LIST_CACHE_TTL_MS = 10000;
+
+function invalidateChallanListCache() {
+  _challanListCache.clear();
+  _challanListInFlight.clear();
+}
 
 async function withChallanListCache(cacheKey, loader) {
   const hit = _challanListCache.get(cacheKey);
@@ -1276,9 +1281,10 @@ const getChallans = async (req, res) => {
       .limit(parsedLimit)
       .lean();
 
-    const isDefaultCacheable = !search && !jobNo && !dateStart && !dateEnd && (!status || status === 'All');
+    const isDefaultCacheable = !search;
+    const challanCacheKey = `challans:${parsedPage}:${parsedLimit}:${status || ''}:${jobNo || ''}:${dateStart || ''}:${dateEnd || ''}`;
     const challans = isDefaultCacheable
-      ? await withChallanListCache(`challans:${parsedPage}:${parsedLimit}`, runQuery)
+      ? await withChallanListCache(challanCacheKey, runQuery)
       : await runQuery();
 
     res.json({ success: true, data: challans });
@@ -2940,5 +2946,6 @@ module.exports = {
   downloadChallanSummaryPdf,
   allocateLotsForChallan,
   reconcileChallanOutwards,
+  invalidateChallanListCache,
 };
 

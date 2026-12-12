@@ -169,7 +169,7 @@ const getBackoffDelay = (attempt) => {
 // In-flight GET deduplication + short read micro-cache to eliminate thundering-herd spikes
 const inFlightGetRequests = new Map();
 const shortGetCache = new Map();
-const SHORT_CACHE_DEFAULT_MS = 4000;
+const SHORT_CACHE_DEFAULT_MS = 8000;
 const SHORT_CACHE_LONG_MS = 30000;
 
 const getShortCacheTtl = (cleanPath) => {

@@ -5,7 +5,12 @@ const { emitSocketEvent } = require('../utils/socketEmitHelper');
 
 const _fabricReadCache = new Map();
 const _fabricReadInFlight = new Map();
-const FABRIC_READ_CACHE_TTL_MS = 3000;
+const FABRIC_READ_CACHE_TTL_MS = 10000;
+
+function invalidateFabricReadCache() {
+  _fabricReadCache.clear();
+  _fabricReadInFlight.clear();
+}
 
 async function withFabricReadCache(cacheKey, loader) {
   const hit = _fabricReadCache.get(cacheKey);
@@ -739,89 +744,92 @@ const downloadLedgerPdf = async (req, res) => {
 // Get stock grouped by fabricQuality + panna
 const getStockByPanna = async (req, res) => {
   try {
-    const deptFilter = getDepartmentFilter(req.query.department);
-    const pipeline = [
-      { $match: deptFilter },
-      {
-        $group: {
-          _id: { fabricQuality: '$fabricQuality', panna: { $ifNull: ['$panna', 'Unknown'] } },
-          totalInward: { $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] } },
-          totalOutward: { $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] } },
-          totalShortage: {
-            $sum: {
-              $cond: [
-                { $eq: ['$type', 'OUTWARD'] },
-                {
-                  $cond: [
-                    { $and: [{ $ne: ['$shortageMtr', null] }, { $gt: ['$shortageMtr', 0] }] },
-                    '$shortageMtr',
-                    {
-                      $cond: [
-                        { $and: [{ $ne: ['$shortagePct', null] }, { $gt: ['$shortagePct', 0] }] },
-                        { $subtract: ['$qty', { $divide: ['$qty', { $add: [1, { $divide: ['$shortagePct', 100] }] }] }] },
-                        0
-                      ]
-                    }
-                  ]
-                },
-                0
-              ]
-            }
-          },
-          lotCount: { $addToSet: '$lotNo' }
-        }
-      },
-      {
-        $project: {
-          fabricQuality: '$_id.fabricQuality',
-          panna: '$_id.panna',
-          totalInward: 1,
-          totalOutward: 1,
-          totalShortage: 1,
-          freshOutward: { $subtract: ['$totalOutward', '$totalShortage'] },
-          currentStock: { $subtract: ['$totalInward', '$totalOutward'] },
-          lotCount: { $size: { $filter: { input: '$lotCount', cond: { $ne: ['$$this', null] } } } },
-          _id: 0
-        }
-      },
-      { $sort: { fabricQuality: 1, panna: 1 } }
-    ];
+    const deptKey = req.query.department || 'digital_print';
+    const finalPanna = await withFabricReadCache(`stockPanna:${deptKey}`, async () => {
+      const deptFilter = getDepartmentFilter(req.query.department);
+      const pipeline = [
+        { $match: deptFilter },
+        {
+          $group: {
+            _id: { fabricQuality: '$fabricQuality', panna: { $ifNull: ['$panna', 'Unknown'] } },
+            totalInward: { $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] } },
+            totalOutward: { $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] } },
+            totalShortage: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$type', 'OUTWARD'] },
+                  {
+                    $cond: [
+                      { $and: [{ $ne: ['$shortageMtr', null] }, { $gt: ['$shortageMtr', 0] }] },
+                      '$shortageMtr',
+                      {
+                        $cond: [
+                          { $and: [{ $ne: ['$shortagePct', null] }, { $gt: ['$shortagePct', 0] }] },
+                          { $subtract: ['$qty', { $divide: ['$qty', { $add: [1, { $divide: ['$shortagePct', 100] }] }] }] },
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  0
+                ]
+              }
+            },
+            lotCount: { $addToSet: '$lotNo' }
+          }
+        },
+        {
+          $project: {
+            fabricQuality: '$_id.fabricQuality',
+            panna: '$_id.panna',
+            totalInward: 1,
+            totalOutward: 1,
+            totalShortage: 1,
+            freshOutward: { $subtract: ['$totalOutward', '$totalShortage'] },
+            currentStock: { $subtract: ['$totalInward', '$totalOutward'] },
+            lotCount: { $size: { $filter: { input: '$lotCount', cond: { $ne: ['$$this', null] } } } },
+            _id: 0
+          }
+        },
+        { $sort: { fabricQuality: 1, panna: 1 } }
+      ];
 
-    const result = await FabricTransaction.aggregate(pipeline);
-    const normalizedPannaMap = new Map();
-    for (const item of result) {
-      const normName = normalizeFabric(item.fabricQuality);
-      const key = `${normName}|||${item.panna}`;
-      if (!normalizedPannaMap.has(key)) {
-        normalizedPannaMap.set(key, {
-          fabricQuality: normName,
-          panna: item.panna,
-          totalInward: 0,
-          freshOutward: 0,
-          totalShortage: 0,
-          totalOutward: 0,
-          currentStock: 0,
-          lotCount: 0
-        });
+      const result = await FabricTransaction.aggregate(pipeline);
+      const normalizedPannaMap = new Map();
+      for (const item of result) {
+        const normName = normalizeFabric(item.fabricQuality);
+        const key = `${normName}|||${item.panna}`;
+        if (!normalizedPannaMap.has(key)) {
+          normalizedPannaMap.set(key, {
+            fabricQuality: normName,
+            panna: item.panna,
+            totalInward: 0,
+            freshOutward: 0,
+            totalShortage: 0,
+            totalOutward: 0,
+            currentStock: 0,
+            lotCount: 0
+          });
+        }
+        const existing = normalizedPannaMap.get(key);
+        existing.totalInward += item.totalInward || 0;
+        existing.freshOutward += item.freshOutward || 0;
+        existing.totalShortage += item.totalShortage || 0;
+        existing.totalOutward += item.totalOutward || 0;
+        existing.currentStock += item.currentStock || 0;
+        existing.lotCount += item.lotCount || 0;
       }
-      const existing = normalizedPannaMap.get(key);
-      existing.totalInward += item.totalInward || 0;
-      existing.freshOutward += item.freshOutward || 0;
-      existing.totalShortage += item.totalShortage || 0;
-      existing.totalOutward += item.totalOutward || 0;
-      existing.currentStock += item.currentStock || 0;
-      existing.lotCount += item.lotCount || 0;
-    }
-    const finalPanna = Array.from(normalizedPannaMap.values())
-      .map(item => ({
-        ...item,
-        currentStock: Math.max(0, parseFloat((item.currentStock || 0).toFixed(2))),
-        totalInward: parseFloat((item.totalInward || 0).toFixed(2)),
-        totalOutward: parseFloat((item.totalOutward || 0).toFixed(2)),
-        freshOutward: parseFloat((item.freshOutward || 0).toFixed(2)),
-        totalShortage: parseFloat((item.totalShortage || 0).toFixed(2)),
-      }))
-      .sort((a, b) => a.fabricQuality.localeCompare(b.fabricQuality));
+      return Array.from(normalizedPannaMap.values())
+        .map(item => ({
+          ...item,
+          currentStock: Math.max(0, parseFloat((item.currentStock || 0).toFixed(2))),
+          totalInward: parseFloat((item.totalInward || 0).toFixed(2)),
+          totalOutward: parseFloat((item.totalOutward || 0).toFixed(2)),
+          freshOutward: parseFloat((item.freshOutward || 0).toFixed(2)),
+          totalShortage: parseFloat((item.totalShortage || 0).toFixed(2)),
+        }))
+        .sort((a, b) => a.fabricQuality.localeCompare(b.fabricQuality));
+    });
     res.status(200).json({ success: true, data: finalPanna });
   } catch (error) {
     console.error('Error fetching panna-wise stock:', error);
@@ -4597,7 +4605,9 @@ const updateStockAdjustment = async (req, res) => {
 
 const getStockAdjustments = async (req, res) => {
   try {
-    const adjustments = await FabricStockAdjustment.find().sort({ saSeq: -1 }).lean();
+    const adjustments = await withFabricReadCache('stockAdjustments:all', () =>
+      FabricStockAdjustment.find().sort({ saSeq: -1 }).lean()
+    );
     res.status(200).json({ success: true, data: adjustments });
   } catch (err) {
     console.error('Error fetching stock adjustments:', err);
@@ -5403,4 +5413,5 @@ module.exports = {
   getWhiteFabricLogs,
   createWhiteFabricLog,
   deleteWhiteFabricLog,
+  invalidateFabricReadCache,
 };

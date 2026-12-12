@@ -25,8 +25,8 @@ const TtlCache = require('../utils/ttlCache');
 
 const _billingStatsCache = new Map();
 const _billingStatsInFlight = new Map();
-const _billingListCache = new TtlCache({ maxEntries: 80, defaultTtlMs: 8000 });
-const BILLING_STATS_CACHE_TTL_MS = 3000;
+const _billingListCache = new TtlCache({ maxEntries: 80, defaultTtlMs: 10000 });
+const BILLING_STATS_CACHE_TTL_MS = 10000;
 
 function clearBillingCaches() {
   _billingStatsCache.clear();
@@ -741,7 +741,7 @@ const getInvoices = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const listCacheKey = `invoices:${req.user?.role || ''}:${req.user?.companyEntity || ''}:${req.originalUrl}`;
-    const responsePayload = await _billingListCache.withCache(listCacheKey, 8000, async () => {
+    const responseJson = await _billingListCache.withCache(listCacheKey, 10000, async () => {
       const [invoices, total] = await Promise.all([
         BillingInvoice.find(filter)
           .sort({ invoiceSeq: -1, created_at: -1 })
@@ -755,16 +755,16 @@ const getInvoices = async (req, res) => {
         await enrichInvoiceItemsWithImages(invoices);
       }
 
-      return {
+      return Buffer.from(JSON.stringify({
         success: true,
         data: invoices,
         total,
         page: parseInt(page),
         pages: Math.ceil(total / parseInt(limit))
-      };
+      }));
     });
 
-    res.json(responsePayload);
+    res.type('application/json').send(responseJson);
   } catch (error) {
     logger.error('Error creating billing purchase: %s', error.stack || error.message);
     res.status(500).json({ success: false, error: error.message });

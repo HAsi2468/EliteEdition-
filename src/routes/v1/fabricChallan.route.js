@@ -7,6 +7,17 @@ const { requireAdmin } = require('../../middlewares/auth.middleware');
 // Apply client tenancy guard across all fabric challan endpoints
 router.use(clientTenancyGuard);
 
+router.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.on('finish', () => {
+      if (res.statusCode < 400) {
+        c.invalidateChallanListCache();
+      }
+    });
+  }
+  next();
+});
+
 // Static and collection routes MUST be registered before parameterized /:id routes
 // Get next auto challan number
 router.get('/next-no', c.getNextChallanNo);
