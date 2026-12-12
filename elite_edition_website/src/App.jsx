@@ -4,7 +4,26 @@ import { api, getBaseUrl, setBaseUrl } from './services/api';
 import { loadModuleCache, saveModuleCache, getActiveCacheUserId } from './services/erpDB';
 import { soundEffects } from './services/soundEffects';
 import { dispatchErpDeepLink, resolveModuleRouteTarget, getEntityRoutes } from './utils/erpDeepLink';
-import Login from './components/Login';
+import {
+  ROUTE_ALIASES,
+  ALL_KNOWN_ERP_TABS,
+  getDepartmentForTab,
+  parseHashRoute,
+  resolveActiveRoute,
+  getCanonicalHashForTab,
+} from './utils/appRouting';
+import { useInventoryMutations } from './hooks/useInventoryMutations';
+import AuthGateShell from './components/layout/AuthGateShell';
+import { appInlineStyles as styles } from './styles/appInlineStyles';
+
+export {
+  ROUTE_ALIASES,
+  ALL_KNOWN_ERP_TABS,
+  getDepartmentForTab,
+  parseHashRoute,
+  resolveActiveRoute,
+  getCanonicalHashForTab,
+};
 
 // Dynamic code-splitting with auto-retry and chunk recovery
 const lazyWithRetry = (componentImport) =>
@@ -95,7 +114,6 @@ import ToggleSwitch from './components/common/ToggleSwitch';
 import SpotlightCommandPalette from './components/common/SpotlightCommandPalette';
 const SmartJobQrScannerModal = lazyWithRetry(() => import('./components/SmartJobQrScannerModal'));
 import { webPushClient } from './services/webPushClient';
-import { matchSkuOrBrandCode } from './utils/skuHelper';
 import { COMPANIES, getCompanyById } from './config/companiesConfig';
 import {
   LogOut,
@@ -157,7 +175,6 @@ import {
 import NotificationToastContainer, { triggerPushNotification, triggerGlobalDataRefresh, requestNotificationPermission, NotificationHistoryDrawer, getNotificationHistory } from './components/NotificationToast';
 import WebDevicePermissionsModal from './components/WebDevicePermissionsModal';
 import PermissionHelpModal from './components/PermissionHelpModal';
-import SystemMaintenanceLockScreen from './components/SystemMaintenanceLockScreen';
 import { useSocket } from './contexts/SocketContext';
 import { socketManager } from './services/socketManager';
 import GlobalSearchModal from './components/common/GlobalSearchModal';
@@ -194,282 +211,6 @@ import {
 } from './keyboard-engine';
 
 
-
-export const ROUTE_ALIASES = {
-  'dashboard': { tab: 'dashboard', dept: null },
-  'tasks': { tab: 'task_management', dept: null },
-  'task': { tab: 'task_management', dept: null },
-  'task-manager': { tab: 'task_management', dept: null },
-  'task_management': { tab: 'task_management', dept: null },
-  'printing': { tab: 'jobcards_printing_log', dept: 'digital_print' },
-  'printing_log': { tab: 'jobcards_printing_log', dept: 'digital_print' },
-  'printing-log': { tab: 'jobcards_printing_log', dept: 'digital_print' },
-  'printlog': { tab: 'jobcards_printing_log', dept: 'digital_print' },
-  'print_log': { tab: 'jobcards_printing_log', dept: 'digital_print' },
-  'jobcards_printing_log': { tab: 'jobcards_printing_log', dept: 'digital_print' },
-  'fusing': { tab: 'jobcards_fusing_log', dept: 'digital_print' },
-  'fusing_log': { tab: 'jobcards_fusing_log', dept: 'digital_print' },
-  'fusing-log': { tab: 'jobcards_fusing_log', dept: 'digital_print' },
-  'jobcards_fusing_log': { tab: 'jobcards_fusing_log', dept: 'digital_print' },
-  'costing': { tab: 'jobcards_costing', dept: 'digital_print' },
-  'jobcards_costing': { tab: 'jobcards_costing', dept: 'digital_print' },
-  'jobcards-costing': { tab: 'jobcards_costing', dept: 'digital_print' },
-  'fabric': { tab: 'jobcards_fabric', dept: 'digital_print' },
-  'challans': { tab: 'jobcards_challan', dept: 'digital_print' },
-  'challan': { tab: 'jobcards_challan', dept: 'digital_print' },
-  'jobcards_challan': { tab: 'jobcards_challan', dept: 'digital_print' },
-  'jobcards_fabric': { tab: 'jobcards_fabric', dept: 'digital_print' },
-  'finance': { tab: 'ee_invoices', dept: 'elite_edition' },
-  'gst': { tab: 'ee_invoices', dept: 'elite_edition' },
-  'gstr1': { tab: 'ee_invoices', dept: 'elite_edition' },
-  'gstr3b': { tab: 'ee_invoices', dept: 'elite_edition' },
-  'billing': { tab: 'ee_invoices', dept: 'elite_edition' },
-  'invoices': { tab: 'ee_invoices', dept: 'elite_edition' },
-  'invoice': { tab: 'ee_invoices', dept: 'elite_edition' },
-  'ee_invoices': { tab: 'ee_invoices', dept: 'elite_edition' },
-  'ee_stitching': { tab: 'ee_stitching', dept: 'elite_edition' },
-  'ee-stitching': { tab: 'ee_stitching', dept: 'elite_edition' },
-  'stitching': { tab: 'ee_stitching', dept: 'elite_edition' },
-  'ew_invoices': { tab: 'ew_invoices', dept: 'ethno_wear' },
-  'ew_design': { tab: 'ew_design', dept: 'ethno_wear' },
-  'ew-design': { tab: 'ew_design', dept: 'ethno_wear' },
-  'ew_catalogue': { tab: 'ew_design', dept: 'ethno_wear' },
-  'ew-catalogue': { tab: 'ew_design', dept: 'ethno_wear' },
-  'ew_design_room': { tab: 'ew_design', dept: 'ethno_wear' },
-  'ew-design-room': { tab: 'ew_design', dept: 'ethno_wear' },
-  'ethno_wear': { tab: 'ew_invoices', dept: 'ethno_wear' },
-  'yj_invoices': { tab: 'yj_invoices', dept: 'yamunaji' },
-  'yamunaji': { tab: 'yj_invoices', dept: 'yamunaji' },
-  'yj': { tab: 'yj_invoices', dept: 'yamunaji' },
-  'yj_rfd': { tab: 'yj_rfd', dept: 'yamunaji' },
-  'yj-fabric-process': { tab: 'yj_rfd', dept: 'yamunaji' },
-  'yj_fabric_process': { tab: 'yj_rfd', dept: 'yamunaji' },
-  'rfd': { tab: 'yj_rfd', dept: 'yamunaji' },
-  'fabric_process': { tab: 'yj_rfd', dept: 'yamunaji' },
-  'fabric-process': { tab: 'yj_rfd', dept: 'yamunaji' },
-  'yamunaji_rfd': { tab: 'yj_rfd', dept: 'yamunaji' },
-  'yj_dashboard': { tab: 'yj_dashboard', dept: 'yamunaji' },
-  'yj_settings': { tab: 'yj_settings', dept: 'yamunaji' },
-  'yj_complaints': { tab: 'yj_complaints', dept: 'yamunaji' },
-  'yj_expenses': { tab: 'yj_expenses', dept: 'yamunaji' },
-  'jobcards': { tab: 'jobcards_list', dept: 'digital_print' },
-  'jobcard': { tab: 'jobcards_list', dept: 'digital_print' },
-  'jobcards_list': { tab: 'jobcards_list', dept: 'digital_print' },
-  'jobcards_crm': { tab: 'jobcards_crm', dept: 'digital_print' },
-  'crm': { tab: 'jobcards_crm', dept: 'digital_print' },
-  'jobcards_billing': { tab: 'jobcards_billing', dept: 'digital_print' },
-  'jobcards-billing': { tab: 'jobcards_billing', dept: 'digital_print' },
-  'design': { tab: 'jobcards_catalogue', dept: 'digital_print' },
-  'designs': { tab: 'jobcards_catalogue', dept: 'digital_print' },
-  'catalogue': { tab: 'jobcards_catalogue', dept: 'digital_print' },
-  'dispatch': { tab: 'jobcards_dispatch', dept: 'digital_print' },
-  'jobcards_dispatch': { tab: 'jobcards_dispatch', dept: 'digital_print' },
-  'inventory': { tab: 'inventory', dept: 'elite_online' },
-  'store': { tab: 'inventory', dept: 'elite_online' },
-  'sales': { tab: 'sales', dept: 'elite_online' },
-  'catalog': { tab: 'catalog', dept: 'elite_online' },
-  'returns': { tab: 'returns', dept: 'elite_online' },
-  'complaints': { tab: 'eo_complaints', dept: 'elite_online' },
-  'complaint': { tab: 'eo_complaints', dept: 'elite_online' },
-  'users': { tab: 'admin', dept: null },
-  'user-accounts': { tab: 'admin', dept: null },
-  'user_accounts': { tab: 'admin', dept: null },
-  'stock-ledger': { tab: 'inventory', dept: 'elite_online' },
-  'stock_ledger': { tab: 'inventory', dept: 'elite_online' },
-  'ee_complaints': { tab: 'ee_complaints', dept: 'elite_edition' },
-  'reports': { tab: 'reports', dept: 'elite_online' },
-  'communication': { tab: 'communication', dept: null },
-  'chat': { tab: 'communication', dept: null },
-  'workspace': { tab: 'workspace', dept: null },
-  'raw_materials': { tab: 'raw_materials', dept: null },
-  'raw-materials': { tab: 'raw_materials', dept: null },
-  'eo-raw-materials': { tab: 'eo_raw_materials', dept: 'elite_online' },
-  'eo_raw_materials': { tab: 'eo_raw_materials', dept: 'elite_online' },
-  'ee-raw-materials': { tab: 'ee_raw_materials', dept: 'elite_edition' },
-  'ee_raw_materials': { tab: 'ee_raw_materials', dept: 'elite_edition' },
-  'ef-raw-materials': { tab: 'ef_raw_materials', dept: 'elite_fabtex' },
-  'ef_raw_materials': { tab: 'ef_raw_materials', dept: 'elite_fabtex' },
-  'ef_rfd': { tab: 'ef_rfd', dept: 'elite_fabtex' },
-  'ef-rfd': { tab: 'ef_rfd', dept: 'elite_fabtex' },
-  'ef_fabric_process': { tab: 'ef_rfd', dept: 'elite_fabtex' },
-  'ef-fabric-process': { tab: 'ef_rfd', dept: 'elite_fabtex' },
-  'so-raw-materials': { tab: 'so_raw_materials', dept: 'sobise' },
-  'so_raw_materials': { tab: 'so_raw_materials', dept: 'sobise' },
-  'ew-raw-materials': { tab: 'ew_raw_materials', dept: 'ethno_wear' },
-  'ew_raw_materials': { tab: 'ew_raw_materials', dept: 'ethno_wear' },
-  'yj-raw-materials': { tab: 'yj_raw_materials', dept: 'yamunaji' },
-  'yj_raw_materials': { tab: 'yj_raw_materials', dept: 'yamunaji' },
-  'es-raw-materials': { tab: 'es_raw_materials', dept: 'stitching' },
-  'es_raw_materials': { tab: 'es_raw_materials', dept: 'stitching' },
-  'es_invoices': { tab: 'es_invoices', dept: 'stitching' },
-  'es-invoices': { tab: 'es_invoices', dept: 'stitching' },
-  'es_finance': { tab: 'es_invoices', dept: 'stitching' },
-  'es-finance': { tab: 'es_invoices', dept: 'stitching' },
-  'stitching_invoices': { tab: 'es_invoices', dept: 'stitching' },
-  'stitching-invoices': { tab: 'es_invoices', dept: 'stitching' },
-  'stitching_finance': { tab: 'es_invoices', dept: 'stitching' },
-  'stitching-finance': { tab: 'es_invoices', dept: 'stitching' },
-  'eo_invoices': { tab: 'eo_invoices', dept: 'elite_online' },
-  'eo_expenses': { tab: 'eo_expenses', dept: 'elite_online' },
-  'exedp_dashboard': { tab: 'exedp_dashboard', dept: 'exedp' },
-  'exedp_invoices': { tab: 'exedp_invoices', dept: 'exedp' },
-  'exedp_finance': { tab: 'exedp_invoices', dept: 'exedp' },
-  'exedp_expenses': { tab: 'exedp_expenses', dept: 'exedp' },
-  'exedp': { tab: 'exedp_invoices', dept: 'exedp' },
-  'voucher': { tab: 'voucher_entry', dept: null },
-  'voucher_entry': { tab: 'voucher_entry', dept: null },
-  'admin': { tab: 'admin', dept: null }
-};
-
-export const ALL_KNOWN_ERP_TABS = new Set([
-  'dashboard', 'workspace', 'communication', 'chat', 'task_management', 'tasks', 'task', 'task-manager',
-  'elite_online', 'inventory', 'catalog', 'returns', 'sales', 'reports', 'unicommerce', 'myntra', 'admin',
-  'ee_dashboard', 'ee_rfd', 'ee_stitching', 'ee_invoices', 'ee_settings', 'ee_complaints', 'ee_expenses', 'ee_raw_materials',
-  'ef_dashboard', 'ef_rfd', 'ef_invoices', 'ef_settings', 'ef_complaints', 'ef_expenses', 'ef_raw_materials',
-  'so_dashboard', 'so_rfd', 'so_invoices', 'so_settings', 'so_complaints', 'so_expenses', 'so_raw_materials',
-  'ew_dashboard', 'ew_rfd', 'ew_invoices', 'ew_settings', 'ew_complaints', 'ew_expenses', 'ew_raw_materials',
-  'ew_dashboard', 'ew_design', 'ew_rfd', 'ew_invoices', 'ew_settings', 'ew_complaints', 'ew_expenses', 'ew_raw_materials',
-  'yj_dashboard', 'yj_invoices', 'yj_settings', 'yj_complaints', 'yj_expenses', 'yj_raw_materials', 'yj_rfd',
-  'es_dashboard', 'es_invoices', 'es_finance', 'stitching_invoices', 'stitching_finance', 'es_settings', 'es_complaints', 'es_expenses', 'es_raw_materials',
-  'eo_scan_pack', 'eo_complaints', 'eo_expenses', 'eo_settings', 'eo_raw_materials', 'eo_invoices',
-  'exedp_dashboard', 'exedp_invoices', 'exedp_expenses',
-  'raw_materials', 'job_challan', 'jobcards', 'jobcards_list', 'jobcards_catalogue', 'jobcards_tracking', 'jobcards_master',
-  'jobcards_fabric', 'jobcards_raw_materials', 'jobcards_settings', 'jobcards_stitching_challan',
-  'jobcards_stitching_settings', 'jobcards_printing_log', 'jobcards_fusing_log', 'jobcards_print_entry',
-  'jobcards_billing', 'jobcards_costing', 'jobcards_engine', 'jobcards_split_view', 'jobcards_challan',
-  'jobcards_complain', 'jobcards_complaints', 'jobcards_expense', 'jobcards_expenses', 'expense_dashboard',
-  'expense_create', 'expenses', 'jobcards_qa', 'qa', 'qa_dashboard', 'jobcards_crm', 'crm_department', 'crm',
-  'crm_profiles', 'crm_leads', 'jobcards_master_ai', 'master_ai_agent', 'jobcards_business_connection',
-  'business_connection', 'complaint_dashboard', 'complaint_create', 'designer_screen', 'designer_module',
-  'designer', 'reconciliation', 'ledger-reconciliation', 'voucher', 'voucher_entry', 'stitching_jobcards',
-  'stitching_design', 'stitching_fabric', 'stitching_settings', 'stitching'
-]);
-
-export function getDepartmentForTab(tab) {
-  if (!tab) return null;
-  if (tab.startsWith('jobcards') || ['designer_screen', 'designer_module', 'designer', 'expense_dashboard', 'expense_create', 'expenses', 'qa', 'qa_dashboard', 'crm_department', 'crm', 'crm_profiles', 'crm_leads', 'master_ai_agent', 'business_connection', 'complaint_dashboard', 'complaint_create'].includes(tab)) return 'digital_print';
-  if (tab === 'raw_materials') {
-    const saved = typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_dept') || localStorage.getItem('elite_active_department')) : '';
-    return saved || 'digital_print';
-  }
-  if (tab.startsWith('es_') || tab.startsWith('stitching')) return 'stitching';
-  if (tab.startsWith('eo_') || ['dashboard', 'inventory', 'catalog', 'returns', 'sales', 'reports', 'unicommerce', 'myntra', 'elite_online'].includes(tab)) return 'elite_online';
-  if (tab.startsWith('ee_')) return 'elite_edition';
-  if (tab.startsWith('ef_')) return 'elite_fabtex';
-  if (tab.startsWith('so_')) return 'sobise';
-  if (tab.startsWith('ew_')) return 'ethno_wear';
-  if (tab.startsWith('yj_')) return 'yamunaji';
-  if (tab.startsWith('exedp_')) return 'exedp';
-  return null;
-}
-
-export function parseHashRoute(hashStr = '') {
-  let clean = (hashStr || '').replace(/^#\/?/, '').trim();
-  if (!clean && typeof window !== 'undefined' && window.location.pathname && window.location.pathname !== '/' && window.location.pathname !== '/index.html') {
-    clean = window.location.pathname.replace(/^\//, '').trim();
-  }
-  if (!clean) return { path: '', query: {}, queryString: '' };
-  const [pathPart, queryPart] = clean.split('?');
-  const path = (pathPart || '').trim().toLowerCase();
-  const query = {};
-  if (queryPart) {
-    const params = new URLSearchParams(queryPart);
-    for (const [k, v] of params.entries()) {
-      query[k] = v;
-    }
-  }
-  return { path, query, queryString: queryPart ? `?${queryPart}` : '' };
-}
-
-export function resolveActiveRoute(hashStr = '') {
-  const { path, query, queryString } = parseHashRoute(hashStr);
-  if (!path) return { tab: null, dept: null, query, queryString, path };
-
-  // Context-aware generic GST / Finance hash routing
-  if (path === 'gst' || path === 'gst-summary' || path === 'balance-sheet') {
-    const activeDept = query.dept || (typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_dept') || localStorage.getItem('elite_active_department')) : '');
-    if (activeDept === 'digital_print') return { tab: 'jobcards_billing', dept: 'digital_print', query, queryString, path };
-    if (activeDept === 'stitching') return { tab: 'es_invoices', dept: 'stitching', query, queryString, path };
-    if (activeDept === 'elite_edition') return { tab: 'ee_invoices', dept: 'elite_edition', query, queryString, path };
-    if (activeDept === 'elite_fabtex') return { tab: 'ef_invoices', dept: 'elite_fabtex', query, queryString, path };
-    if (activeDept === 'sobise') return { tab: 'so_invoices', dept: 'sobise', query, queryString, path };
-    if (activeDept === 'ethno_wear') return { tab: 'ew_invoices', dept: 'ethno_wear', query, queryString, path };
-    if (activeDept === 'yamunaji') return { tab: 'yj_invoices', dept: 'yamunaji', query, queryString, path };
-    if (activeDept === 'exedp') return { tab: 'exedp_invoices', dept: 'exedp', query, queryString, path };
-    return { tab: 'eo_invoices', dept: 'elite_online', query, queryString, path };
-  }
-
-  // Context-aware generic raw-materials hash routing
-  if (path === 'raw-materials' || path === 'raw_materials') {
-    const activeDept = query.dept || (typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_dept') || localStorage.getItem('elite_active_department')) : '');
-    if (activeDept === 'elite_online') return { tab: 'eo_raw_materials', dept: 'elite_online', query, queryString, path };
-    if (activeDept === 'elite_edition') return { tab: 'ee_raw_materials', dept: 'elite_edition', query, queryString, path };
-    if (activeDept === 'elite_fabtex') return { tab: 'ef_raw_materials', dept: 'elite_fabtex', query, queryString, path };
-    if (activeDept === 'sobise') return { tab: 'so_raw_materials', dept: 'sobise', query, queryString, path };
-    if (activeDept === 'ethno_wear') return { tab: 'ew_raw_materials', dept: 'ethno_wear', query, queryString, path };
-    if (activeDept === 'yamunaji') return { tab: 'yj_raw_materials', dept: 'yamunaji', query, queryString, path };
-    if (activeDept === 'stitching') return { tab: 'es_raw_materials', dept: 'stitching', query, queryString, path };
-    return { tab: 'raw_materials', dept: activeDept || null, query, queryString, path };
-  }
-
-  // Context-aware generic fabric-process hash routing
-  if (path === 'fabric-process' || path === 'fabric_process' || path === 'rfd') {
-    const activeDept = query.dept || (typeof localStorage !== 'undefined' ? (localStorage.getItem('elite_active_dept') || localStorage.getItem('elite_active_department')) : '');
-    if (activeDept === 'elite_fabtex') return { tab: 'ef_rfd', dept: 'elite_fabtex', query, queryString, path };
-    if (activeDept === 'sobise') return { tab: 'so_rfd', dept: 'sobise', query, queryString, path };
-    if (activeDept === 'elite_edition') return { tab: 'ee_rfd', dept: 'elite_edition', query, queryString, path };
-    if (activeDept === 'ethno_wear') return { tab: 'ew_rfd', dept: 'ethno_wear', query, queryString, path };
-    return { tab: 'yj_rfd', dept: 'yamunaji', query, queryString, path };
-  }
-
-  const alias = ROUTE_ALIASES[path] || ROUTE_ALIASES[path.replace(/-/g, '_')] || ROUTE_ALIASES[path.replace(/_/g, '-')];
-  if (alias) {
-    return { tab: alias.tab, dept: alias.dept, query, queryString, path };
-  }
-
-  if (path === 'staff-onboarding' || path === 'staff_onboarding') {
-    return { tab: 'dashboard', dept: null, query, queryString, path, openStaffOnboarding: true };
-  }
-
-  // Check if it is a known system tab directly
-  const normalizedUnder = path.replace(/-/g, '_');
-  if (ALL_KNOWN_ERP_TABS.has(path) || ALL_KNOWN_ERP_TABS.has(normalizedUnder)) {
-    const tabName = ALL_KNOWN_ERP_TABS.has(normalizedUnder) ? normalizedUnder : path;
-    const dept = getDepartmentForTab(tabName);
-    return { tab: tabName, dept, query, queryString, path };
-  }
-
-  // Check if valid screen or return 404 not-found
-  return { tab: 'not-found', dept: null, query, queryString, path, isNotFound: true };
-}
-
-export function getCanonicalHashForTab(tab, queryString = '') {
-  let alias = tab;
-  if (tab === 'task_management') alias = 'tasks';
-  else if (tab === 'jobcards_billing') alias = 'jobcards_billing';
-  else if (tab === 'ee_invoices') alias = 'finance';
-  else if (tab === 'jobcards_printing_log') alias = 'printing';
-  else if (tab === 'jobcards_fusing_log') alias = 'fusing';
-  else if (tab === 'jobcards_fabric') alias = 'fabric';
-  else if (tab === 'jobcards_challan') alias = 'challans';
-  else if (tab === 'jobcards_dispatch') alias = 'dispatch';
-  else if (tab === 'jobcards_list') alias = 'jobcards';
-  else if (tab === 'jobcards_catalogue') alias = 'design';
-  else if (tab === 'stock_ledger') alias = 'stock-ledger';
-  else if (tab === 'eo_raw_materials') alias = 'eo-raw-materials';
-  else if (tab === 'ee_raw_materials') alias = 'ee-raw-materials';
-  else if (tab === 'ee_stitching') alias = 'ee-stitching';
-  else if (tab === 'ef_raw_materials') alias = 'ef-raw-materials';
-  else if (tab === 'ef_rfd') alias = 'ef-fabric-process';
-  else if (tab === 'so_raw_materials') alias = 'so-raw-materials';
-  else if (tab === 'ew_raw_materials') alias = 'ew-raw-materials';
-  else if (tab === 'ew_design') alias = 'ew-design';
-  else if (tab === 'yj_raw_materials') alias = 'yj-raw-materials';
-  else if (tab === 'yj_rfd') alias = 'yj-fabric-process';
-  else if (tab === 'es_raw_materials') alias = 'es-raw-materials';
-  else if (tab === 'raw_materials') alias = 'raw-materials';
-  return `#${alias}${queryString}`;
-}
 
 export default function App() {
   const getSavedNavState = () => {
@@ -2773,256 +2514,6 @@ export default function App() {
     } catch (e) { }
   };
 
-  // Catalog Sync Handler
-  const handleSyncCatalog = async () => {
-    setLoading(true);
-    try {
-      const res = await api.syncMissingProducts();
-      triggerEliteAlert('Catalog Sync', res.message || 'Product catalog sync triggered successfully!', 'success');
-      await fetchData();
-    } catch (err) {
-      triggerEliteAlert('Catalog Sync Error', err.message || 'Failed to sync catalog.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Ensure missing SKU is saved to Master Product Catalog
-  const ensureSkuSavedToCatalog = async (itemOrData) => {
-    try {
-      const skuCode = (itemOrData.skuCode || '').trim();
-      if (!skuCode) return;
-
-      const existsInCatalog = catalogItems.some(c =>
-        (c.skuCode && c.skuCode.trim().toLowerCase() === skuCode.toLowerCase()) ||
-        matchSkuOrBrandCode(c, skuCode)
-      );
-
-      if (!existsInCatalog) {
-        const catPayload = {
-          skuCode: skuCode,
-          description: itemOrData.itemName || itemOrData.description || skuCode,
-          brand: itemOrData.party || itemOrData.brand || 'ELITE EDITION',
-          size: itemOrData.size || '',
-          basePrice: Number(itemOrData.purchasePrice ?? itemOrData.basePrice) || 0.0,
-          price: Number(itemOrData.salePrice ?? itemOrData.price) || 0.0,
-          imageUrl: itemOrData.imageUrl || '',
-          categoryName: itemOrData.categoryName || 'KURTA SET',
-          hsnCode: itemOrData.hsnCode || '',
-          brandCodes: itemOrData.brandCodes || [],
-        };
-        const newCat = await api.createProductCatalog(catPayload).catch(err => null);
-        if (newCat) {
-          setCatalogItems(prev => [newCat, ...prev]);
-        }
-      }
-    } catch (e) {
-      console.warn('ensureSkuSavedToCatalog error:', e);
-    }
-  };
-
-  // CRUD Handler Functions
-  const handleAddSubmit = async (formData) => {
-    setLoading(true);
-    try {
-      const payload = {
-        skuCode: formData.skuCode,
-        description: formData.itemName || formData.description || formData.skuCode,
-        brand: formData.party || formData.brand || 'ELITE EDITION',
-        size: formData.size,
-        basePrice: Number(formData.purchasePrice ?? formData.basePrice) || 0.0,
-        price: Number(formData.salePrice ?? formData.price) || 0.0,
-        imageUrl: formData.imageUrl || '',
-        categoryName: formData.categoryName || 'KURTA SET',
-        hsnCode: formData.hsnCode || '',
-        brandCodes: formData.brandCodes || [],
-      };
-      const newProduct = await api.createProductCatalog(payload);
-      if (newProduct) {
-        setCatalogItems(prev => [newProduct, ...prev.filter(c => c._id !== newProduct._id && c.skuCode !== newProduct.skuCode)]);
-      }
-      setIsFormOpen(false);
-      triggerGlobalDataRefresh();
-      await fetchData();
-    } catch (err) {
-      triggerEliteAlert('Creation Error', err.message || 'Failed to create product in catalog.', 'error');
-    } finally {
-      setLoading(false);
-      restoreSavedScrollPos();
-    }
-  };
-
-  const handleEditSubmit = async (formData) => {
-    if (!editingItem || !editingItem._id) return;
-    setLoading(true);
-    try {
-      const isCatalog = activeTab === 'catalog' || catalogItems.some(c => c._id === editingItem._id) || 'basePrice' in editingItem;
-      if (isCatalog) {
-        const payload = {
-          skuCode: formData.skuCode,
-          description: formData.itemName || formData.description,
-          brand: formData.party || formData.brand,
-          size: formData.size,
-          basePrice: formData.purchasePrice ?? formData.basePrice,
-          price: formData.salePrice ?? formData.price,
-          imageUrl: formData.imageUrl,
-          categoryName: formData.categoryName || '',
-          hsnCode: formData.hsnCode || '',
-          brandCodes: formData.brandCodes || [],
-        };
-        const res = await api.updateProductCatalog(editingItem._id, payload);
-        if (res?.requiresApproval) {
-          setIsFormOpen(false);
-          setEditingItem(null);
-          triggerEliteAlert('Sent for Approval', 'Catalog update sent for Admin approval.', 'info');
-          return;
-        }
-      } else {
-        const res = await api.updateInventory(editingItem._id, formData);
-        if (res?.requiresApproval) {
-          setIsFormOpen(false);
-          setEditingItem(null);
-          triggerEliteAlert('Sent for Approval', 'Inventory update sent for Admin approval.', 'info');
-          return;
-        }
-        const updatedDoc = res?.data || res;
-        if (updatedDoc && updatedDoc._id) {
-          setItems(prev => prev.map(item => item._id === editingItem._id ? { ...item, ...updatedDoc } : item));
-        }
-      }
-      setIsFormOpen(false);
-      setEditingItem(null);
-      triggerGlobalDataRefresh();
-      await fetchData();
-    } catch (err) {
-      triggerEliteAlert('Update Error', err.message || 'Failed to update item.', 'error');
-    } finally {
-      setLoading(false);
-      restoreSavedScrollPos();
-    }
-  };
-
-  const handleDeleteItem = async (id) => {
-    const isCatalog = activeTab === 'catalog' || catalogItems.some(c => c._id === id);
-    if (isCatalog) {
-      const confirmed = await triggerEliteConfirm({
-        title: 'Delete Catalog Product',
-        message: 'Are you sure you want to delete this product from the catalog?',
-        confirmText: 'Delete Product',
-        cancelText: 'Cancel',
-        type: 'danger'
-      });
-      if (!confirmed) return;
-
-      setLoading(true);
-      try {
-        const res = await api.deleteProductCatalog(id);
-        if (res?.requiresApproval) {
-          triggerEliteAlert('Sent for Approval', 'Catalog delete request sent for Admin approval.', 'info');
-          return;
-        }
-        setCatalogItems(prev => prev.filter(item => item._id !== id && item.id !== id));
-        triggerGlobalDataRefresh();
-        await fetchData();
-      } catch (err) {
-        triggerEliteAlert('Delete Error', err.message || 'Failed to delete product from catalog.', 'error');
-      } finally {
-        setLoading(false);
-        restoreSavedScrollPos();
-      }
-    } else {
-      const confirmed = await triggerEliteConfirm({
-        title: 'Delete Inventory Item',
-        message: 'Are you sure you want to delete this inventory item?',
-        confirmText: 'Delete Item',
-        cancelText: 'Cancel',
-        type: 'danger'
-      });
-      if (!confirmed) return;
-
-      setLoading(true);
-      try {
-        const res = await api.deleteInventory(id);
-        if (res?.requiresApproval) {
-          triggerEliteAlert('Sent for Approval', 'Inventory delete request sent for Admin approval.', 'info');
-          return;
-        }
-        setItems(prev => prev.filter(item => item._id !== id));
-        triggerGlobalDataRefresh();
-        await fetchData();
-      } catch (err) {
-        triggerEliteAlert('Delete Error', err.message || 'Failed to delete inventory item.', 'error');
-      } finally {
-        setLoading(false);
-        restoreSavedScrollPos();
-      }
-    }
-  };
-
-  const handleQuickStockUpdate = async (id, newStock) => {
-    try {
-      const res = await api.updateInventory(id, { currentlyAvailableStock: newStock });
-      if (res?.requiresApproval) {
-        triggerEliteAlert('Sent for Approval', 'Stock adjustment sent for Admin approval.', 'info');
-        return;
-      }
-      setItems(prev => prev.map(item => item._id === id ? { ...item, currentlyAvailableStock: newStock } : item));
-      triggerGlobalDataRefresh();
-    } catch (err) {
-      console.error('Failed to update stock:', err);
-      triggerEliteAlert('Stock Update Failed', err.message || 'Failed to update stock level.', 'error');
-    }
-  };
-
-  const handleBulkInwardSubmit = async (parsedItems) => {
-    setLoading(true);
-    try {
-      if (Array.isArray(parsedItems)) {
-        for (const item of parsedItems) {
-          await ensureSkuSavedToCatalog(item);
-        }
-      }
-      const res = await api.bulkInward(parsedItems);
-      if (res?.requiresApproval) {
-        setIsBulkInwardOpen(false);
-        triggerEliteAlert('Sent for Approval', 'Bulk inward submitted for Admin approval.', 'info');
-        return;
-      }
-      setIsBulkInwardOpen(false);
-      triggerGlobalDataRefresh();
-      await fetchData();
-      triggerEliteAlert('Bulk Inward Complete', res.message || 'Bulk inward completed successfully!', 'success');
-    } catch (err) {
-      triggerEliteAlert('Bulk Inward Error', err.message || 'Failed to process bulk inward.', 'error');
-    } finally {
-      setLoading(false);
-      restoreSavedScrollPos();
-    }
-  };
-
-  const handleStockOutSubmit = async (payload) => {
-    setLoading(true);
-    try {
-      const res = await api.createStockOut(payload);
-      if (res?.requiresApproval) {
-        setIsStockOutOpen(false);
-        setStockOutItem(null);
-        triggerEliteAlert('Sent for Approval', 'Outward dispatch sent for Admin approval.', 'info');
-        return;
-      }
-      setIsStockOutOpen(false);
-      setStockOutItem(null);
-      triggerGlobalDataRefresh();
-      await fetchData();
-      triggerEliteAlert('Outward Complete', 'Outward dispatch completed successfully!', 'success');
-    } catch (err) {
-      triggerEliteAlert('Outward Error', err.message || 'Failed to submit outward transaction.', 'error');
-    } finally {
-      setLoading(false);
-      restoreSavedScrollPos();
-    }
-  };
-
   const savedModalScrollRef = useRef(0);
 
   // Disable browser automatic scroll restoration & track scroll Y continuously
@@ -3123,83 +2614,59 @@ export default function App() {
     fetchData();
   };
 
-  // If system is locked and current user is NOT an admin, display ONLY the loading maintenance screen!
-  if (isSystemLocked && !isSuperOrAdmin) {
-    return (
-      <SystemMaintenanceLockScreen
-        lockData={systemLockData}
-        onAdminAuthSuccess={(adminUser) => {
-          setCurrentUser(adminUser);
-          setIsAuthenticated(true);
-        }}
-      />
-    );
-  }
+  const {
+    handleSyncCatalog,
+    handleAddSubmit,
+    handleEditSubmit,
+    handleDeleteItem,
+    handleQuickStockUpdate,
+    handleBulkInwardSubmit,
+    handleStockOutSubmit,
+  } = useInventoryMutations({
+    activeTab,
+    catalogItems,
+    setCatalogItems,
+    setItems,
+    editingItem,
+    setEditingItem,
+    setIsFormOpen,
+    setIsBulkInwardOpen,
+    setIsStockOutOpen,
+    setStockOutItem,
+    setLoading,
+    fetchData,
+    restoreSavedScrollPos,
+  });
 
-  if (!isAuthenticated) {
-    if (isClientPortalMode) {
-      return (
-        <Suspense fallback={
-          <div style={{ minHeight: '100vh', background: '#f0f4f8', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2563eb' }}>
-            <RefreshCw size={32} className="spin-loader" />
-          </div>
-        }>
-          <ClientLogin
-            onLoginSuccess={handleLoginSuccess}
-            onSwitchToStaff={() => {
-              if (window.location.hash.includes('client')) {
-                window.location.hash = '';
-              }
-              setIsClientPortalMode(false);
-            }}
-          />
-        </Suspense>
-      );
-    }
-    return (
-      <Login
-        onLoginSuccess={handleLoginSuccess}
-        onSwitchToClient={() => {
-          window.location.hash = '#client-login';
-          setIsClientPortalMode(true);
-        }}
-      />
-    );
-  }
+  const authGate = (
+    <AuthGateShell
+      isSystemLocked={isSystemLocked}
+      isSuperOrAdmin={isSuperOrAdmin}
+      systemLockData={systemLockData}
+      setCurrentUser={setCurrentUser}
+      setIsAuthenticated={setIsAuthenticated}
+      isAuthenticated={isAuthenticated}
+      isClientPortalMode={isClientPortalMode}
+      setIsClientPortalMode={setIsClientPortalMode}
+      handleLoginSuccess={handleLoginSuccess}
+      handleLogout={handleLogout}
+      currentUser={currentUser}
+      ClientLogin={ClientLogin}
+      ClientPortal={ClientPortal}
+      EmployeePortal={EmployeePortal}
+    />
+  );
 
-  // If authenticated as a Client Partner
-  if (api.isClientUser() || currentUser?.isClient || currentUser?.role === 'Client') {
-    const activeClient = (currentUser && (currentUser._id || currentUser.companyName || currentUser.companyCode))
-      ? currentUser
-      : api.getClientData();
-    return (
-      <Suspense fallback={
-        <div style={{ minHeight: '100vh', background: '#f0f4f8', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2563eb' }}>
-          <RefreshCw size={32} className="spin-loader" />
-        </div>
-      }>
-        <ClientPortal
-          client={activeClient}
-          onLogout={handleLogout}
-        />
-      </Suspense>
-    );
-  }
-
-  // If authenticated as a Staff Member via Mobile + PIN without full ERP User account
-  if (currentUser?.isEmployee || currentUser?.role === 'employee') {
-    return (
-      <Suspense fallback={
-        <div style={{ minHeight: '100vh', background: '#090f1d', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#38bdf8' }}>
-          <RefreshCw size={32} className="spin-loader" />
-        </div>
-      }>
-        <EmployeePortal
-          currentUser={currentUser}
-          onLogout={handleLogout}
-        />
-      </Suspense>
-    );
+  if (
+    (isSystemLocked && !isSuperOrAdmin) ||
+    !isAuthenticated ||
+    api.isClientUser() ||
+    currentUser?.isClient ||
+    currentUser?.role === 'Client' ||
+    currentUser?.isEmployee ||
+    currentUser?.role === 'employee'
+  ) {
+    return authGate;
   }
 
   return (
@@ -6531,279 +5998,4 @@ export default function App() {
   );
 }
 
-const styles = {
-  noAccessContainer: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '4rem 2rem',
-    background: 'rgba(255, 255, 255, 0.02)',
-    border: '1px solid var(--border-light)',
-    borderRadius: 'var(--radius-lg)',
-    minHeight: '400px'
-  },
-  appContainer: {
-    maxWidth: '1280px',
-    margin: '0 auto',
-    padding: 'var(--app-padding, 12px)',
-    paddingBottom: '44px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '12px',
-    minHeight: '100dvh',
-    width: '100%',
-    overflowX: 'hidden',
-    boxSizing: 'border-box',
-  },
-  header: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 1000,
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '4px 12px',
-    borderBottom: '1px solid var(--border-color)',
-    backgroundColor: 'var(--bg-card, #ffffff)',
-    minHeight: '44px',
-    boxShadow: 'none',
-    width: '100%',
-    boxSizing: 'border-box',
-  },
-  headerLeft: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.6rem',
-  },
-  logoBadge: {
-    width: '32px',
-    height: '32px',
-    borderRadius: '8px',
-    background: 'linear-gradient(135deg, var(--primary), #0891b2)',
-    color: '#fff',
-    fontWeight: '700',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '0.95rem',
-  },
-  brandTitle: {
-    fontSize: '1.05rem',
-    fontWeight: '700',
-    lineHeight: '1.2',
-  },
-  brandSubtitle: {
-    fontSize: '0.75rem',
-    color: 'var(--text-muted)',
-    marginTop: '2px',
-  },
-  headerRight: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.8rem',
-  },
-  divider: {
-    width: '1px',
-    height: '24px',
-    background: 'var(--border-light)',
-  },
-  logoutBtn: {
-    padding: '0.5rem 1rem',
-    fontSize: '0.8rem',
-  },
-  mainLayout: {
-    display: 'flex',
-    width: '100%',
-    /* gap is overridden by CSS class gap: 12px !important */
-  },
-  sidebar: {
-    width: '260px',
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '1.5rem',
-  },
-  navPanel: {
-    padding: '0.5rem',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.25rem',
-  },
-  navItem: {
-    background: 'none',
-    border: 'none',
-    width: '100%',
-    padding: '0.75rem 1rem',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    gap: '0.75rem',
-    borderRadius: 'var(--radius-sm)',
-    color: 'var(--text-muted)',
-    fontSize: '0.9rem',
-    fontWeight: '500',
-    cursor: 'pointer',
-    textAlign: 'left',
-    transition: 'all var(--transition-fast)',
-  },
-  navItemActive: {
-    background: 'var(--nav-active-bg)',
-    color: 'var(--text-primary)',
-    fontWeight: '600',
-    borderLeft: '3px solid var(--nav-active-border)',
-    borderRadius: '0 var(--radius-sm) var(--radius-sm) 0',
-    paddingLeft: 'calc(1rem - 3px)',
-  },
-  navSubItem: {
-    background: 'none',
-    border: 'none',
-    width: '100%',
-    padding: '0.55rem 1rem',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    gap: '0.5rem',
-    borderRadius: 'var(--radius-sm)',
-    color: 'var(--text-muted)',
-    fontSize: '0.85rem',
-    fontWeight: '500',
-    cursor: 'pointer',
-    textAlign: 'left',
-    transition: 'all var(--transition-fast)',
-  },
-  navSubItemActive: {
-    background: 'rgba(255,255,255,0.05)',
-    color: 'var(--text-primary)',
-    fontWeight: '600',
-  },
-  sidebarSectionHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.45rem',
-    fontSize: '0.72rem',
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: '0.05em',
-    color: 'var(--text-muted)',
-    padding: '0.4rem 0.75rem',
-    borderBottom: '1px solid var(--border-light)',
-    marginBottom: '0.35rem',
-  },
-  contentArea: {
-    flex: 1,
-    minWidth: 0, // prevents grid blowout
-    minHeight: 0,
-  },
-  globalError: {
-    background: 'rgba(239, 68, 68, 0.1)',
-    border: '1px solid rgba(239, 68, 68, 0.2)',
-    borderRadius: 'var(--radius-sm)',
-    padding: '0.75rem 1rem',
-    color: '#fca5a5',
-    fontSize: '0.85rem',
-    marginBottom: '1.2rem',
-  },
-  loadingOverlay: {
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    background: 'rgba(3, 7, 18, 0.85)',
-    zIndex: 9999,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loaderBox: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    color: '#fff',
-  },
-  serverConfigContainer: {
-    position: 'relative',
-  },
-  serverBtn: {
-    background: 'rgba(255, 255, 255, 0.02)',
-    border: '1px solid var(--border-light)',
-    padding: '0.5rem 0.75rem',
-    fontSize: '0.8rem',
-    color: '#d1d5db',
-    borderRadius: 'var(--radius-sm)',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.4rem',
-    transition: 'all var(--transition-fast)',
-  },
-  serverText: {
-    fontSize: '0.8rem',
-    fontWeight: '500',
-  },
-  serverDropdown: {
-    position: 'absolute',
-    top: '110%',
-    right: 0,
-    width: '280px',
-    padding: '1rem',
-    zIndex: 100,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.75rem',
-    animation: 'slideUp 0.15s ease-out',
-  },
-  dropdownTitle: {
-    fontSize: '0.8rem',
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    color: 'var(--text-primary)',
-    letterSpacing: '0.02em',
-  },
-  dropdownInput: {
-    width: '100%',
-    fontSize: '0.8rem',
-    padding: '0.5rem',
-  },
-  dropdownActions: {
-    display: 'flex',
-    justifyContent: 'flex-end',
-    gap: '0.5rem',
-  },
-  dropActionBtn: {
-    padding: '0.35rem 0.75rem',
-    fontSize: '0.75rem',
-  },
-  adminSystemLockBanner: {
-    backgroundColor: '#dc2626',
-    background: 'linear-gradient(90deg, #b91c1c 0%, #dc2626 50%, #b91c1c 100%)',
-    color: '#ffffff',
-    padding: '0.65rem 1.25rem',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '1rem',
-    fontSize: '0.875rem',
-    fontWeight: '500',
-    zIndex: 9999,
-    boxShadow: '0 4px 12px rgba(220, 38, 38, 0.35)',
-    borderBottom: '1px solid rgba(255, 255, 255, 0.2)',
-    flexWrap: 'wrap',
-  },
-  adminQuickUnlockBtn: {
-    backgroundColor: '#ffffff',
-    color: '#b91c1c',
-    border: 'none',
-    borderRadius: '6px',
-    padding: '0.4rem 0.85rem',
-    fontSize: '0.8rem',
-    fontWeight: '700',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '0.4rem',
-    cursor: 'pointer',
-    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2)',
-    transition: 'all 0.15s ease',
-  },
-};
+// Layout style tokens moved to src/styles/appInlineStyles.js
