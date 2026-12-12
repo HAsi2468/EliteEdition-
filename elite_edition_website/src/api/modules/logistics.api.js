@@ -1,4 +1,4 @@
-import { request, requestWithOfflineQueue, authFetch, getBaseUrl } from '../client';
+import { request, requestWithOfflineQueue, authFetch, getBaseUrl, flushFloorQueue } from '../client';
 
 export const logisticsApi = {
   // MYNTRA PPMP 6-STAGE LIFECYCLE API HELPERS

@@ -1,4 +1,4 @@
-import { request } from '../client';
+import { request, resetClientSessionState, setInMemoryToken, getInMemoryToken } from '../client';
 
 export const authApi = {
   // Auth
@@ -15,7 +15,7 @@ export const authApi = {
     });
     if (data.tokens) {
       if (data.tokens.access && data.tokens.access.token) {
-        inMemoryAccessToken = data.tokens.access.token;
+        setInMemoryToken(data.tokens.access.token);
       }
       // Purge sensitive JWT tokens from localStorage to prevent XSS credential exfiltration.
       // Authentication is now backed by HttpOnly cookies (withCredentials: true).
@@ -36,7 +36,7 @@ export const authApi = {
     });
     if (data.tokens) {
       if (data.tokens.access && data.tokens.access.token) {
-        inMemoryAccessToken = data.tokens.access.token;
+        setInMemoryToken(data.tokens.access.token);
       }
       localStorage.removeItem('elite_auth_token');
       localStorage.removeItem('token');
@@ -57,11 +57,9 @@ export const authApi = {
 
   logout(opts = {}) {
     const { skipRemote = false, skipBroadcast = false } = opts || {};
-    const hadSessionToken = Boolean(inMemoryAccessToken);
-    inMemoryAccessToken = null;
-    inMemoryCsrfToken = null;
-    shortGetCache.clear();
-    inFlightGetRequests.clear();
+    const hadSessionToken = Boolean(getInMemoryToken());
+    setInMemoryToken(null);
+    resetClientSessionState();
 
     // Purge all user-scoped data, cache keys, and custom storage (SEC-007)
     try {
@@ -173,7 +171,7 @@ export const authApi = {
   },
 
   isAuthenticated() {
-    return Boolean(inMemoryAccessToken || (typeof localStorage !== 'undefined' && localStorage.getItem('elite_user')));
+    return Boolean(getInMemoryToken() || (typeof localStorage !== 'undefined' && localStorage.getItem('elite_user')));
   },
 
   // Users Management

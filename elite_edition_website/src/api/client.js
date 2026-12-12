@@ -150,6 +150,12 @@ export const invalidateShortGetCache = () => {
   shortGetCache.clear();
 };
 
+export const resetClientSessionState = () => {
+  inMemoryCsrfToken = null;
+  shortGetCache.clear();
+  inFlightGetRequests.clear();
+};
+
 const _executeRequest = async (path, options = {}, methodOverride, isMutatingOverride) => {
   const method = methodOverride || (options.method || 'GET').toUpperCase();
   const isMutating = isMutatingOverride !== undefined ? isMutatingOverride : ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);

@@ -1,4 +1,4 @@
-import { request, authFetch, getBaseUrl } from '../client';
+import { request, authFetch, getBaseUrl, getInMemoryToken, setInMemoryToken } from '../client';
 import { downloadOrPreviewPdf } from '../../utils/pdfDownloadService';
 
 export const workspaceAdminApi = {
@@ -492,7 +492,7 @@ export const workspaceAdminApi = {
   },
 
   async downloadAuthenticatedFile(endpoint, fallbackFilename) {
-    const token = inMemoryAccessToken || localStorage.getItem('elite_auth_token') || localStorage.getItem('token') || '';
+    const token = getInMemoryToken() || localStorage.getItem('elite_auth_token') || localStorage.getItem('token') || '';
     const base = getBaseUrl() || '/v1';
     const url = `${base}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
     const res = await fetch(url, {
@@ -972,7 +972,7 @@ export const workspaceAdminApi = {
     if (res && res.success) {
       const token = res.tokens?.access?.token || res.token;
       if (token) {
-        inMemoryAccessToken = token;
+        setInMemoryToken(token);
       }
       localStorage.removeItem('elite_auth_token');
       localStorage.removeItem('token');
