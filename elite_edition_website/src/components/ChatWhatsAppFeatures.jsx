@@ -1121,13 +1121,17 @@ export const ViewOnceViewerModal = ({ message, onClose }) => {
 };
 
 /* 9. Inline Message Bubble Renderers for View-Once, Location, Contact & Video Note */
-export const LocationBubbleCard = ({ locationMeta }) => {
+export const LocationBubbleCard = ({ locationMeta, isSender = false, onStopLive }) => {
   if (!locationMeta) return null;
   const lat = Number(locationMeta.lat || 0);
   const lng = Number(locationMeta.lng || 0);
   const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0);
   const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
-  const isLiveActive = locationMeta.isLive && (!locationMeta.liveExpiresAt || new Date(locationMeta.liveExpiresAt) > new Date());
+  const isLiveActive = Boolean(locationMeta.isLive) && !locationMeta.liveStoppedAt && (!locationMeta.liveExpiresAt || new Date(locationMeta.liveExpiresAt) > new Date());
+  const wasLive = Boolean(locationMeta.liveExpiresAt || locationMeta.liveStoppedAt);
+  const updatedTimeText = locationMeta.lastUpdatedAt
+    ? new Date(locationMeta.lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : '';
 
   const tileGrid = buildMercatorTileGrid(lat, lng, 15);
 
@@ -1276,10 +1280,38 @@ export const LocationBubbleCard = ({ locationMeta }) => {
             gap: '0.35rem',
           }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#64748b', fontWeight: 600 }}>
-            <Clock size={12} /> {isLiveActive ? 'Live Location' : `${lat.toFixed(4)}, ${lng.toFixed(4)}`}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: isLiveActive ? '#16a34a' : '#64748b', fontWeight: 600 }}>
+            <Clock size={12} />
+            {isLiveActive
+              ? `Live${updatedTimeText ? ` · ${updatedTimeText}` : ''}`
+              : wasLive
+                ? 'Live location ended'
+                : `${lat.toFixed(4)}, ${lng.toFixed(4)}`}
           </span>
-          <span>Open Map →</span>
+          {isSender && isLiveActive && onStopLive ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onStopLive();
+              }}
+              style={{
+                border: 'none',
+                background: 'rgba(239,68,68,0.12)',
+                color: '#dc2626',
+                fontWeight: 700,
+                fontSize: '0.72rem',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              Stop Sharing
+            </button>
+          ) : (
+            <span>Open Map →</span>
+          )}
         </div>
       </div>
     </a>

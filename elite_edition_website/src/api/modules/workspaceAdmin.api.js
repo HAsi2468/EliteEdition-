@@ -398,6 +398,42 @@ export const workspaceAdminApi = {
     });
   },
 
+  async toggleKeepMessage(messageId, keep) {
+    return request(`/communication/messages/${messageId}/keep`, {
+      method: 'POST',
+      body: JSON.stringify(typeof keep === 'boolean' ? { keep } : {}),
+    });
+  },
+
+  async getRoomMediaGallery(groupId, limit = 200) {
+    return request(`/communication/groups/${groupId}/media-gallery?limit=${limit}`);
+  },
+
+  async updateLiveLocation(messageId, payload) {
+    return request(`/communication/messages/${messageId}/location`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  async publishChatPublicKey(publicKey, fingerprint) {
+    return request('/communication/e2ee/public-key', {
+      method: 'PUT',
+      body: JSON.stringify({ publicKey, fingerprint }),
+    });
+  },
+
+  async getRoomE2EEBundle(groupId) {
+    return request(`/communication/groups/${groupId}/e2ee-keys`);
+  },
+
+  async wrapRoomE2EEKeys(groupId, wrappedKeys) {
+    return request(`/communication/groups/${groupId}/e2ee-keys`, {
+      method: 'POST',
+      body: JSON.stringify({ wrappedKeys }),
+    });
+  },
+
   async getAdminControlOverview() {
     return request('/admin-control/overview');
   },

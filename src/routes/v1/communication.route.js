@@ -92,6 +92,12 @@ router.post('/saved-messages', communicationWhatsAppController.getOrCreateSavedM
 router.post('/messages/:messageId/remind', communicationWhatsAppController.createMessageReminder);
 router.get('/reminders', communicationWhatsAppController.getMyReminders);
 router.delete('/reminders/:reminderId', communicationWhatsAppController.deleteReminder);
+router.post('/messages/:messageId/keep', communicationWhatsAppController.toggleKeepMessage);
+router.get('/groups/:groupId/media-gallery', requireGroupAccess, communicationWhatsAppController.getRoomMediaGallery);
+router.patch('/messages/:messageId/location', communicationWhatsAppController.updateLiveLocation);
+router.put('/e2ee/public-key', communicationWhatsAppController.publishPublicKey);
+router.get('/groups/:groupId/e2ee-keys', requireGroupAccess, communicationWhatsAppController.getRoomE2EEBundle);
+router.post('/groups/:groupId/e2ee-keys', requireGroupAccess, communicationWhatsAppController.wrapRoomKeys);
 
 // 5. Destructive Administrative Endpoints (Admin Only)
 router.post('/force-reload-all', requireAdmin, communicationController.forceReloadAllUsers);

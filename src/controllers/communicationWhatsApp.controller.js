@@ -706,6 +706,13 @@ const getUserChatPreferences = async (req, res) => {
         roomWallpapers: {},
         privacy: { lastSeen: 'everyone', readReceipts: true, onlineVisible: true },
         mediaAutoDownload: { photos: true, videos: false, documents: true, audio: true },
+        favoriteRoomIds: [],
+        customLists: [],
+        customStickers: [],
+        favoriteStickers: [],
+        recentStickers: [],
+        e2eePublicKey: null,
+        e2eeFingerprint: '',
       };
     }
     return res.json({ success: true, data: prefs });
@@ -719,9 +726,26 @@ const updateUserChatPreferences = async (req, res) => {
     const userId = getUid(req);
     if (!userId) return res.status(401).json({ success: false, message: 'User required' });
     const userObjId = new mongoose.Types.ObjectId(userId);
-    const { globalWallpaper, roomId, roomWallpaper, roomTone, hdMediaDefault, privacy, mediaAutoDownload } = req.body || {};
+    const {
+      globalWallpaper,
+      roomId,
+      roomWallpaper,
+      roomTone,
+      hdMediaDefault,
+      privacy,
+      mediaAutoDownload,
+      favoriteRoomIds,
+      toggleFavoriteRoomId,
+      customLists,
+      customStickers,
+      addCustomSticker,
+      deleteCustomStickerId,
+      favoriteStickers,
+      recentStickers,
+    } = req.body || {};
 
     const updateSet = { lastSeenAt: new Date() };
+    const updateOps = {};
     if (globalWallpaper !== undefined) updateSet.globalWallpaper = String(globalWallpaper);
     if (roomId && roomWallpaper !== undefined) {
       updateSet[`roomWallpapers.${String(roomId)}`] = String(roomWallpaper);
@@ -744,10 +768,66 @@ const updateUserChatPreferences = async (req, res) => {
         }
       });
     }
+    if (Array.isArray(favoriteRoomIds)) {
+      updateSet.favoriteRoomIds = favoriteRoomIds
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+    }
+    if (toggleFavoriteRoomId && mongoose.Types.ObjectId.isValid(toggleFavoriteRoomId)) {
+      const existingPref = await ChatUserPreference.findOne({ userId: userObjId }).select('favoriteRoomIds').lean();
+      const currentFavs = (existingPref?.favoriteRoomIds || []).map((id) => String(id));
+      const targetStr = String(toggleFavoriteRoomId);
+      const nextFavs = currentFavs.includes(targetStr)
+        ? currentFavs.filter((id) => id !== targetStr)
+        : [...currentFavs, targetStr];
+      updateSet.favoriteRoomIds = nextFavs.map((id) => new mongoose.Types.ObjectId(id));
+    }
+    if (Array.isArray(customLists)) {
+      updateSet.customLists = customLists
+        .filter((l) => l && l.name && String(l.name).trim())
+        .slice(0, 20)
+        .map((l) => ({
+          id: String(l.id || `list_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+          name: sanitizeChatMessage(String(l.name), 40),
+          color: String(l.color || '#38bdf8').slice(0, 32),
+          roomIds: Array.isArray(l.roomIds)
+            ? l.roomIds.filter((id) => mongoose.Types.ObjectId.isValid(id)).map((id) => new mongoose.Types.ObjectId(id))
+            : [],
+        }));
+    }
+    if (Array.isArray(customStickers)) {
+      updateSet.customStickers = customStickers.slice(0, 60);
+    }
+    if (addCustomSticker && typeof addCustomSticker === 'object' && addCustomSticker.url) {
+      updateOps.$push = {
+        ...(updateOps.$push || {}),
+        customStickers: {
+          $each: [{
+            id: String(addCustomSticker.id || `stk_${Date.now()}`),
+            url: String(addCustomSticker.url),
+            label: sanitizeChatMessage(String(addCustomSticker.label || 'Custom Sticker'), 40),
+            createdAt: new Date(),
+          }],
+          $slice: -60,
+        },
+      };
+    }
+    if (deleteCustomStickerId) {
+      updateOps.$pull = {
+        ...(updateOps.$pull || {}),
+        customStickers: { id: String(deleteCustomStickerId) },
+      };
+    }
+    if (Array.isArray(favoriteStickers)) {
+      updateSet.favoriteStickers = favoriteStickers.map((s) => String(s)).slice(0, 80);
+    }
+    if (Array.isArray(recentStickers)) {
+      updateSet.recentStickers = recentStickers.map((s) => String(s)).slice(0, 40);
+    }
 
     const updated = await ChatUserPreference.findOneAndUpdate(
       { userId: userObjId },
-      { $set: updateSet },
+      { $set: updateSet, ...updateOps },
       { upsert: true, new: true }
     ).lean();
 
@@ -1076,6 +1156,324 @@ const getChatStaffDirectory = async (req, res) => {
   }
 };
 
+// 16. Keep in Chat (exempt important messages from disappearing timer)
+const toggleKeepMessage = async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const userId = getUid(req);
+    if (!userId || !mongoose.Types.ObjectId.isValid(messageId)) {
+      return res.status(400).json({ success: false, message: 'Invalid message or user ID' });
+    }
+    const userObjId = new mongoose.Types.ObjectId(userId);
+    const msg = await ChatMessage.findById(messageId);
+    if (!msg || msg.isDeleted) {
+      return res.status(404).json({ success: false, message: 'Message not found' });
+    }
+
+    const room = await ChatRoom.findById(msg.roomId).select('members disappearAfterSec isPrivate').lean();
+    if (!room) return res.status(404).json({ success: false, message: 'Room not found' });
+
+    const nextKept = typeof req.body?.keep === 'boolean' ? req.body.keep : !msg.isKept;
+    msg.isKept = nextKept;
+    if (nextKept) {
+      msg.expiresAt = null;
+      const keptSet = new Set((msg.keptBy || []).map(String));
+      keptSet.add(String(userId));
+      msg.keptBy = Array.from(keptSet).map((id) => new mongoose.Types.ObjectId(id));
+    } else {
+      msg.keptBy = (msg.keptBy || []).filter((id) => String(id) !== String(userId));
+      if (msg.keptBy.length === 0 && room.disappearAfterSec > 0) {
+        msg.expiresAt = new Date(Date.now() + room.disappearAfterSec * 1000);
+      } else if (msg.keptBy.length > 0) {
+        msg.isKept = true;
+      }
+    }
+    await msg.save();
+
+    try { require('./communication.controller').invalidateGroupMessagesCache(msg.roomId); } catch (_) {}
+
+    const io = req.app?.get('io') || req.app?.get('socketio') || global.io;
+    if (io) {
+      io.to(String(msg.roomId)).emit('message-updated', {
+        messageId: String(msg._id),
+        roomId: String(msg.roomId),
+        isKept: msg.isKept,
+        keptBy: msg.keptBy,
+        expiresAt: msg.expiresAt,
+      });
+    }
+
+    return res.json({ success: true, isKept: msg.isKept, keptBy: msg.keptBy, expiresAt: msg.expiresAt });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to toggle keep message', error: err.message });
+  }
+};
+
+// 17. Media, Links & Docs Tabbed Gallery per room
+const getRoomMediaGallery = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 500);
+    if (!mongoose.Types.ObjectId.isValid(groupId)) {
+      return res.status(400).json({ success: false, message: 'Invalid room ID' });
+    }
+
+    const msgs = await ChatMessage.find({
+      roomId: new mongoose.Types.ObjectId(groupId),
+      isDeleted: { $ne: true },
+      $or: [
+        { 'attachment.fileUrl': { $exists: true, $ne: '' } },
+        { content: { $regex: /https?:\/\/[^\s]+/i } },
+      ],
+    })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .populate('senderId', 'name username')
+      .select('senderId senderName content type attachment linkPreview createdAt isKept')
+      .lean();
+
+    const media = [];
+    const docs = [];
+    const links = [];
+    let mediaBytes = 0;
+    let docsBytes = 0;
+
+    const urlRegex = /(https?:\/\/[^\s<>'"]+)/gi;
+    msgs.forEach((m) => {
+      const senderLabel = m.senderId?.name || m.senderName || 'Staff';
+      const att = m.attachment;
+      if (att && att.fileUrl) {
+        const mime = String(att.mimeType || '').toLowerCase();
+        const fType = String(att.fileType || '').toLowerCase();
+        const fName = String(att.fileName || 'File');
+        const size = Number(att.fileSize) || 0;
+        const entry = {
+          messageId: String(m._id),
+          senderId: String(m.senderId?._id || m.senderId || ''),
+          senderName: senderLabel,
+          fileUrl: att.fileUrl,
+          fileName: fName,
+          fileType: att.fileType || '',
+          mimeType: att.mimeType || '',
+          fileSize: size,
+          createdAt: m.createdAt,
+          isKept: Boolean(m.isKept),
+        };
+        const isVisualMedia =
+          mime.startsWith('image/') ||
+          mime.startsWith('video/') ||
+          fType === 'image' ||
+          fType === 'video' ||
+          m.type === 'video-note' ||
+          m.type === 'image' ||
+          /\.(png|jpe?g|gif|webp|avif|mp4|webm|mov)$/i.test(fName);
+
+        if (isVisualMedia && !m.viewOnce) {
+          media.push(entry);
+          mediaBytes += size;
+        } else if (!m.viewOnce) {
+          docs.push(entry);
+          docsBytes += size;
+        }
+      }
+
+      if (m.content) {
+        const matches = m.content.match(urlRegex) || [];
+        matches.forEach((url) => {
+          links.push({
+            messageId: String(m._id),
+            senderName: senderLabel,
+            url,
+            title: m.linkPreview?.title || url,
+            domain: m.linkPreview?.domain || (() => { try { return new URL(url).hostname; } catch { return ''; } })(),
+            snippet: m.content.slice(0, 140),
+            createdAt: m.createdAt,
+          });
+        });
+      }
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        media,
+        docs,
+        links,
+        stats: {
+          mediaCount: media.length,
+          docsCount: docs.length,
+          linksCount: links.length,
+          mediaBytes,
+          docsBytes,
+          totalBytes: mediaBytes + docsBytes,
+        },
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to load room media gallery', error: err.message });
+  }
+};
+
+// 18. Real-Time Live Location Updates / Stop Sharing
+const updateLiveLocation = async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const userId = getUid(req);
+    const { lat, lng, address, stop } = req.body || {};
+    if (!userId || !mongoose.Types.ObjectId.isValid(messageId)) {
+      return res.status(400).json({ success: false, message: 'Invalid message or user ID' });
+    }
+
+    const msg = await ChatMessage.findById(messageId);
+    if (!msg || msg.type !== 'location') {
+      return res.status(404).json({ success: false, message: 'Live location message not found' });
+    }
+    if (String(msg.senderId) !== String(userId)) {
+      return res.status(403).json({ success: false, message: 'Only sender can update live location' });
+    }
+
+    msg.locationMeta = msg.locationMeta || {};
+    if (stop) {
+      msg.locationMeta.isLive = false;
+      msg.locationMeta.liveStoppedAt = new Date();
+    } else {
+      if (typeof lat === 'number' && !Number.isNaN(lat)) msg.locationMeta.lat = lat;
+      if (typeof lng === 'number' && !Number.isNaN(lng)) msg.locationMeta.lng = lng;
+      if (address !== undefined) msg.locationMeta.address = sanitizeChatMessage(String(address), 250);
+      msg.locationMeta.lastUpdatedAt = new Date();
+    }
+    await msg.save();
+
+    try { require('./communication.controller').invalidateGroupMessagesCache(msg.roomId); } catch (_) {}
+
+    const io = req.app?.get('io') || req.app?.get('socketio') || global.io;
+    if (io) {
+      io.to(String(msg.roomId)).emit('live-location-update', {
+        messageId: String(msg._id),
+        roomId: String(msg.roomId),
+        locationMeta: msg.locationMeta,
+      });
+    }
+
+    return res.json({ success: true, data: msg.locationMeta });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to update live location', error: err.message });
+  }
+};
+
+// 19. True End-to-End Encryption (ECDH P-256 Public Key Exchange & Wrapped Room Keys)
+const publishPublicKey = async (req, res) => {
+  try {
+    const userId = getUid(req);
+    const { publicKey, fingerprint } = req.body || {};
+    if (!userId || !publicKey || typeof publicKey !== 'object') {
+      return res.status(400).json({ success: false, message: 'Valid ECDH publicKey JWK required' });
+    }
+    const userObjId = new mongoose.Types.ObjectId(userId);
+    const updated = await ChatUserPreference.findOneAndUpdate(
+      { userId: userObjId },
+      {
+        $set: {
+          e2eePublicKey: publicKey,
+          e2eeFingerprint: String(fingerprint || '').slice(0, 128),
+          lastSeenAt: new Date(),
+        },
+      },
+      { upsert: true, new: true }
+    ).lean();
+
+    return res.json({ success: true, data: { userId: String(userId), fingerprint: updated.e2eeFingerprint } });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to publish public key', error: err.message });
+  }
+};
+
+const getRoomE2EEBundle = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(groupId)) {
+      return res.status(400).json({ success: false, message: 'Invalid group ID' });
+    }
+    const room = await ChatRoom.findById(groupId)
+      .select('e2eeEnabled members e2eeWrappedKeys')
+      .populate('members', 'name username')
+      .lean();
+    if (!room) return res.status(404).json({ success: false, message: 'Room not found' });
+
+    const memberIds = (room.members || []).map((m) => m?._id || m).filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const prefs = await ChatUserPreference.find({ userId: { $in: memberIds } })
+      .select('userId e2eePublicKey e2eeFingerprint')
+      .lean();
+    const prefMap = new Map(prefs.map((p) => [String(p.userId), p]));
+
+    const membersBundle = (room.members || []).map((m) => {
+      const mId = String(m?._id || m);
+      const pref = prefMap.get(mId);
+      return {
+        userId: mId,
+        name: m?.name || m?.username || 'Staff',
+        publicKey: pref?.e2eePublicKey || null,
+        fingerprint: pref?.e2eeFingerprint || '',
+      };
+    });
+
+    const digestInput = membersBundle
+      .map((m) => `${m.userId}:${m.fingerprint || 'none'}`)
+      .sort()
+      .join('|');
+    const digest = crypto.createHash('sha256').update(`${String(groupId)}:${digestInput}`).digest('hex');
+    const safetyNumbers = digest.slice(0, 60).replace(/[^0-9]/g, (c) => String(c.charCodeAt(0) % 10)).match(/.{1,5}/g)?.join(' ') || digest.slice(0, 30);
+
+    return res.json({
+      success: true,
+      data: {
+        e2eeEnabled: Boolean(room.e2eeEnabled),
+        members: membersBundle,
+        wrappedKeys: room.e2eeWrappedKeys || [],
+        safetyNumbers,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to load room E2EE key bundle', error: err.message });
+  }
+};
+
+const wrapRoomKeys = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const { wrappedKeys = [] } = req.body || {};
+    if (!mongoose.Types.ObjectId.isValid(groupId) || !Array.isArray(wrappedKeys)) {
+      return res.status(400).json({ success: false, message: 'Invalid room ID or wrappedKeys' });
+    }
+    const room = await ChatRoom.findById(groupId).select('e2eeWrappedKeys');
+    if (!room) return res.status(404).json({ success: false, message: 'Room not found' });
+
+    const existingMap = new Map((room.e2eeWrappedKeys || []).map((k) => [String(k.userId), k]));
+    wrappedKeys.forEach((entry) => {
+      if (entry && mongoose.Types.ObjectId.isValid(entry.userId) && entry.wrappedKey) {
+        existingMap.set(String(entry.userId), {
+          userId: new mongoose.Types.ObjectId(entry.userId),
+          wrappedKey: String(entry.wrappedKey),
+          senderPublicKey: entry.senderPublicKey || null,
+          updatedAt: new Date(),
+        });
+      }
+    });
+
+    room.e2eeWrappedKeys = Array.from(existingMap.values());
+    await room.save();
+
+    const io = req.app?.get('io') || req.app?.get('socketio') || global.io;
+    if (io) {
+      io.to(String(groupId)).emit('e2ee-keys-updated', { groupId: String(groupId) });
+    }
+
+    return res.json({ success: true, count: room.e2eeWrappedKeys.length });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to save wrapped room keys', error: err.message });
+  }
+};
+
 module.exports = {
   getChatStaffDirectory,
   togglePinRoom,
@@ -1104,4 +1502,10 @@ module.exports = {
   createMessageReminder,
   getMyReminders,
   deleteReminder,
+  toggleKeepMessage,
+  getRoomMediaGallery,
+  updateLiveLocation,
+  publishPublicKey,
+  getRoomE2EEBundle,
+  wrapRoomKeys,
 };

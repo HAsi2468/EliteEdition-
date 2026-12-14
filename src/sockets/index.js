@@ -628,6 +628,42 @@ const setupSockets = (io) => {
           }
         }
 
+        // Fresh check for group restriction rules (Only Admins Can Send & Slow Mode)
+        const roomPolicy = await ChatRoom.findById(roomId)
+          .select('onlyAdminsCanSend slowModeSec groupAdmins createdBy type')
+          .lean()
+          .catch(() => targetRoom);
+        const isGroupAdminForSend = Boolean(
+          isSuperOrAdmin ||
+          socket.user?.isAdmin === true ||
+          (roomPolicy?.createdBy && String(roomPolicy.createdBy) === strSender) ||
+          (Array.isArray(roomPolicy?.groupAdmins) && roomPolicy.groupAdmins.some((id) => String(id?._id || id) === strSender))
+        );
+        if (roomPolicy?.onlyAdminsCanSend && !isGroupAdminForSend) {
+          const msgErr = 'Only group admins can send messages in this group.';
+          socket.emit('error-notice', { message: msgErr });
+          if (typeof callback === 'function') callback({ success: false, code: 'ONLY_ADMINS_CAN_SEND', error: msgErr });
+          return;
+        }
+        if (roomPolicy?.slowModeSec > 0 && !isGroupAdminForSend && roomPolicy?.type !== 'direct') {
+          const latestMsg = await ChatMessage.findOne({
+            roomId,
+            senderId: actualSenderId,
+            isDeleted: { $ne: true },
+            msgType: 'human',
+          }).sort({ createdAt: -1 }).select('createdAt').lean().catch(() => null);
+          if (latestMsg?.createdAt) {
+            const elapsedSec = Math.floor((Date.now() - new Date(latestMsg.createdAt).getTime()) / 1000);
+            if (elapsedSec < roomPolicy.slowModeSec) {
+              const waitSec = roomPolicy.slowModeSec - elapsedSec;
+              const msgErr = `Slow mode active. Wait ${waitSec}s before sending another message.`;
+              socket.emit('error-notice', { message: msgErr });
+              if (typeof callback === 'function') callback({ success: false, code: 'SLOW_MODE_ACTIVE', retryAfterSec: waitSec, error: msgErr });
+              return;
+            }
+          }
+        }
+
         // Sanitize content against stored XSS (trimmed)
         const sanitizedContent = sanitizeChatMessage(trimmedContent || '').trim();
 
@@ -1710,7 +1746,11 @@ const setupSockets = (io) => {
 
     socket.on('webrtc-offer', (data) => {
       if (data && data.roomId) {
-        socket.to(String(data.roomId)).emit('webrtc-offer', data);
+        if (data.targetUserId) {
+          io.to(`user_${data.targetUserId}`).emit('webrtc-offer', data);
+        } else {
+          socket.to(String(data.roomId)).emit('webrtc-offer', data);
+        }
         if (data.recipientId) {
           io.to(`user_${data.recipientId}`).emit('webrtc-offer', data);
         }
@@ -1722,7 +1762,11 @@ const setupSockets = (io) => {
 
     socket.on('webrtc-answer', (data) => {
       if (data && data.roomId) {
-        socket.to(String(data.roomId)).emit('webrtc-answer', data);
+        if (data.targetUserId) {
+          io.to(`user_${data.targetUserId}`).emit('webrtc-answer', data);
+        } else {
+          socket.to(String(data.roomId)).emit('webrtc-answer', data);
+        }
         if (data.caller) {
           io.to(`user_${data.caller}`).emit('webrtc-answer', data);
         }
@@ -1734,9 +1778,10 @@ const setupSockets = (io) => {
 
     socket.on('webrtc-ice-candidate', (data) => {
       if (data && data.roomId) {
-        socket.to(String(data.roomId)).emit('webrtc-ice-candidate', data);
         if (data.targetUserId) {
           io.to(`user_${data.targetUserId}`).emit('webrtc-ice-candidate', data);
+        } else {
+          socket.to(String(data.roomId)).emit('webrtc-ice-candidate', data);
         }
         if (data.recipientId) {
           io.to(`user_${data.recipientId}`).emit('webrtc-ice-candidate', data);
@@ -1744,6 +1789,88 @@ const setupSockets = (io) => {
         if (data.caller) {
           io.to(`user_${data.caller}`).emit('webrtc-ice-candidate', data);
         }
+      }
+    });
+
+    // Multi-participant group call mesh signaling
+    socket.on('group-call-join', (data) => {
+      try {
+        if (!data || !data.roomId) return;
+        const roomId = String(data.roomId);
+        socket.join(roomId);
+        socket.join(`call_${roomId}`);
+        const participant = {
+          userId: String(data.userId || socket.userId || ''),
+          name: data.name || 'Team Member',
+          avatar: data.avatar || null,
+          callType: data.callType || 'video',
+          socketId: socket.id,
+        };
+        socket.to(`call_${roomId}`).emit('group-call-participant-joined', {
+          roomId,
+          participant,
+        });
+      } catch (err) {
+        console.error('Error in socket group-call-join:', err);
+      }
+    });
+
+    socket.on('group-call-invite', async (data) => {
+      try {
+        if (!data || !data.roomId) return;
+        const roomId = String(data.roomId);
+        const payload = {
+          roomId,
+          callType: data.callType || 'video',
+          caller: data.caller,
+          callerName: data.callerName || 'Team Member',
+          callerAvatar: data.callerAvatar || null,
+          isGroupCall: true,
+          roomName: data.roomName || 'Group Call',
+          recipientId: data.targetUserId || null,
+          socketId: socket.id,
+          timestamp: Date.now(),
+        };
+        if (data.targetUserId) {
+          io.to(`user_${data.targetUserId}`).emit('incoming-call', payload);
+        } else {
+          const targetRoom = await ChatRoom.findById(roomId).select('members').lean();
+          (targetRoom?.members || []).forEach((m) => {
+            const mId = getMemberIdString(m);
+            if (mId && mId !== String(data.caller)) {
+              io.to(`user_${mId}`).emit('incoming-call', payload);
+            }
+          });
+        }
+      } catch (err) {
+        console.error('Error in socket group-call-invite:', err);
+      }
+    });
+
+    socket.on('group-call-leave', (data) => {
+      if (!data || !data.roomId) return;
+      const roomId = String(data.roomId);
+      socket.leave(`call_${roomId}`);
+      socket.to(`call_${roomId}`).emit('group-call-participant-left', {
+        roomId,
+        userId: String(data.userId || socket.userId || ''),
+      });
+    });
+
+    socket.on('call-busy', (data) => {
+      if (data && data.caller) {
+        io.to(`user_${data.caller}`).emit('call-busy', {
+          roomId: data.roomId,
+          recipientId: data.recipientId || socket.userId,
+          message: 'User is currently on another call (Call Waiting)',
+        });
+      }
+    });
+
+    // Real-time live location stream relay
+    socket.on('live-location-update', (data) => {
+      if (data && data.roomId && data.messageId) {
+        socket.to(String(data.roomId)).emit('live-location-update', data);
       }
     });
 

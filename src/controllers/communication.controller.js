@@ -16,6 +16,21 @@ const getMemberIdString = (m) => {
   return String(m);
 };
 
+const isRoomGroupAdmin = (req, room, userId) => {
+  const isSuperOrAdmin = Boolean(
+    req?.user &&
+    (req.user.role === 'admin' ||
+      req.user.role === 'super_admin' ||
+      req.user.isAdmin === true ||
+      req.user.isMainAdmin === true)
+  );
+  if (isSuperOrAdmin) return true;
+  if (!room || !userId) return false;
+  const uid = String(userId);
+  if (room.createdBy && String(room.createdBy) === uid) return true;
+  return Array.isArray(room.groupAdmins) && room.groupAdmins.some((id) => String(id?._id || id) === uid);
+};
+
 // High-performance in-memory cache for getGroups with 15s TTL
 const groupsCache = new Map();
 const invalidateGroupsCache = () => { groupsCache.clear(); };
@@ -522,7 +537,7 @@ const forwardMessage = async (req, res) => {
     }
 
     const origMessage = await ChatMessage.findById(messageId)
-      .select('content type attachment pollMeta activityMeta recordMentions senderId roomId')
+      .select('content type attachment pollMeta activityMeta recordMentions forwardCount senderId roomId')
       .populate('senderId', 'name username')
       .lean();
 
@@ -569,6 +584,7 @@ const forwardMessage = async (req, res) => {
           senderName,
           originalRoomName: origRoomName
         },
+        forwardCount: (origMessage.forwardCount || 0) + 1,
         readBy: [rawSenderId],
         createdAt: new Date()
       });
@@ -734,6 +750,40 @@ const postGroupMessage = async (req, res) => {
       targetRoom.members = targetRoom.members || [];
       targetRoom.members.push(senderObjId);
       await targetRoom.save();
+    }
+
+    const canBypassGroupLocks = isRoomGroupAdmin(req, targetRoom, senderObjId);
+    if (targetRoom.onlyAdminsCanSend && !canBypassGroupLocks) {
+      return res.status(403).json({
+        success: false,
+        code: 'ONLY_ADMINS_CAN_SEND',
+        message: 'Only group admins can send messages in this group.'
+      });
+    }
+
+    if (targetRoom.slowModeSec > 0 && !canBypassGroupLocks && targetRoom.type !== 'direct') {
+      const lastMsg = await ChatMessage.findOne({
+        roomId: groupId,
+        senderId: senderObjId,
+        isDeleted: { $ne: true },
+        msgType: 'human',
+      })
+        .sort({ createdAt: -1 })
+        .select('createdAt')
+        .lean();
+
+      if (lastMsg && lastMsg.createdAt) {
+        const elapsedSec = Math.floor((Date.now() - new Date(lastMsg.createdAt).getTime()) / 1000);
+        if (elapsedSec < targetRoom.slowModeSec) {
+          const retryAfterSec = targetRoom.slowModeSec - elapsedSec;
+          return res.status(429).json({
+            success: false,
+            code: 'SLOW_MODE_ACTIVE',
+            retryAfterSec,
+            message: `Slow mode active. Wait ${retryAfterSec}s before sending another message.`
+          });
+        }
+      }
     }
 
     // Sanitize content against Stored XSS and malicious script injection (trimmed)
@@ -1831,20 +1881,40 @@ const updateGroup = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Group not found' });
     }
 
-    const isSuperOrAdmin = req.user && (
-      req.user.role === 'admin' ||
-      req.user.role === 'super_admin' ||
-      req.user.isAdmin === true ||
-      req.user.isMainAdmin === true
-    );
-    const isCreator = req.user && room.createdBy && String(room.createdBy) === String(req.user._id);
+    const isGroupAdmin = isRoomGroupAdmin(req, room, req.user?._id);
     const isMember = room.members && room.members.some((m) => getMemberIdString(m) === String(req.user?._id));
 
-    if (!isSuperOrAdmin && !isCreator && !isMember) {
+    if (!isGroupAdmin && !isMember) {
       return res.status(403).json({ success: false, message: 'Access denied: Only group members or admins can edit group details' });
     }
 
-    const { name, description, department, avatarUrl } = req.body;
+    const {
+      name,
+      description,
+      department,
+      avatarUrl,
+      onlyAdminsCanSend,
+      onlyAdminsEditSettings,
+      slowModeSec,
+      groupAdmins,
+      toggleAdminUserId,
+    } = req.body;
+
+    if (room.onlyAdminsEditSettings && !isGroupAdmin) {
+      return res.status(403).json({ success: false, message: 'Only group admins can edit group settings.' });
+    }
+
+    const isChangingRestrictions =
+      onlyAdminsCanSend !== undefined ||
+      onlyAdminsEditSettings !== undefined ||
+      slowModeSec !== undefined ||
+      groupAdmins !== undefined ||
+      toggleAdminUserId !== undefined;
+
+    if (isChangingRestrictions && !isGroupAdmin) {
+      return res.status(403).json({ success: false, message: 'Only group admins can change group permissions.' });
+    }
+
     if (name !== undefined && typeof name === 'string' && name.trim()) {
       room.name = sanitizeChatMessage(name, 100);
     }
@@ -1856,6 +1926,28 @@ const updateGroup = async (req, res) => {
     }
     if (avatarUrl !== undefined && typeof avatarUrl === 'string') {
       room.avatarUrl = avatarUrl.trim();
+    }
+    if (typeof onlyAdminsCanSend === 'boolean') {
+      room.onlyAdminsCanSend = onlyAdminsCanSend;
+    }
+    if (typeof onlyAdminsEditSettings === 'boolean') {
+      room.onlyAdminsEditSettings = onlyAdminsEditSettings;
+    }
+    if (slowModeSec !== undefined && !Number.isNaN(Number(slowModeSec))) {
+      room.slowModeSec = Math.max(0, Math.min(3600, Math.floor(Number(slowModeSec))));
+    }
+    if (Array.isArray(groupAdmins)) {
+      room.groupAdmins = groupAdmins
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+    } else if (toggleAdminUserId && mongoose.Types.ObjectId.isValid(toggleAdminUserId)) {
+      const targetAdminStr = String(toggleAdminUserId);
+      const currentAdmins = (room.groupAdmins || []).map((id) => String(id?._id || id));
+      if (currentAdmins.includes(targetAdminStr)) {
+        room.groupAdmins = (room.groupAdmins || []).filter((id) => String(id?._id || id) !== targetAdminStr);
+      } else {
+        room.groupAdmins = [...(room.groupAdmins || []), new mongoose.Types.ObjectId(targetAdminStr)];
+      }
     }
 
     await room.save();

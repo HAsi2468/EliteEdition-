@@ -121,8 +121,33 @@ import {
   Archive,
   MapPin,
   Radio,
-  UserPlus
+  UserPlus,
+  HardDrive,
+  ListFilter
 } from 'lucide-react';
+import {
+  ChatCameraModal
+} from './chat/ChatCameraModal';
+import {
+  ChatMediaGalleryModal
+} from './chat/ChatMediaGalleryModal';
+import {
+  CustomStickerMakerModal
+} from './chat/CustomStickerMakerModal';
+import {
+  GroupPermissionsModal
+} from './chat/GroupPermissionsModal';
+import {
+  CustomListsModal
+} from './chat/CustomListsModal';
+import {
+  GroupCallGrid,
+  CallWaitingBanner
+} from './chat/GroupCallGrid';
+import {
+  ensureIdentityKeypair,
+  resolveRoomSessionKey
+} from '../utils/chatE2eeCrypto';
 import {
   getWallpaperStyle,
   ChatLockModal,
@@ -969,6 +994,58 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
   const [forwardGroupConfirmed, setForwardGroupConfirmed] = useState(false);
   const isSendingRef = useRef(false);
   const [isCallMinimized, setIsCallMinimized] = useState(false);
+  // 9 WhatsApp Parity Modals & Runtime State
+  const [showCameraModal, setShowCameraModal] = useState(false);
+  const [showMediaGalleryModal, setShowMediaGalleryModal] = useState(false);
+  const [showGroupPermissionsModal, setShowGroupPermissionsModal] = useState(false);
+  const [showCustomListsModal, setShowCustomListsModal] = useState(false);
+  const [showStickerMakerModal, setShowStickerMakerModal] = useState(false);
+  const [liveLocationSessions, setLiveLocationSessions] = useState([]); // [{ messageId, roomId, label, expiresAt }]
+  const liveWatchMapRef = useRef(new Map());
+  const [callWaiting, setCallWaiting] = useState(null);
+  const [groupCallParticipants, setGroupCallParticipants] = useState([]); // [{ userId, name, avatar, stream, muted }]
+  const peerConnectionsMapRef = useRef(new Map());
+  const iceCandidatesMapRef = useRef(new Map());
+
+  // Initialize device ECDH P-256 identity keypair & publish public JWK silently
+  useEffect(() => {
+    const uid = currentUser?._id || currentUser?.id;
+    if (!uid) return;
+    ensureIdentityKeypair(uid).then((identity) => {
+      if (identity?.publicJwk) {
+        api.publishChatPublicKey(identity.publicJwk, identity.fingerprint).catch(() => {});
+      }
+    }).catch(() => {});
+  }, [currentUser?._id, currentUser?.id]);
+
+  // Exchange / unwrap real ECDH AES-256-GCM room session key when switching to an E2EE room
+  useEffect(() => {
+    const uid = currentUser?._id || currentUser?.id;
+    const roomId = activeGroup?._id;
+    if (!uid || !roomId || activeGroup?.e2eeEnabled === false) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api.getRoomE2EEBundle(roomId);
+        if (!cancelled && res?.success && res.data?.e2eeEnabled) {
+          await resolveRoomSessionKey(roomId, uid, res.data, async (wrappedKeys) => {
+            await api.wrapRoomE2EEKeys(roomId, wrappedKeys).catch(() => {});
+          });
+        }
+      } catch {}
+    })();
+    return () => { cancelled = true; };
+  }, [activeGroup?._id, activeGroup?.e2eeEnabled, currentUser?._id, currentUser?.id]);
+
+  // Clear any active GPS live-location watchers on unmount
+  useEffect(() => {
+    return () => {
+      liveWatchMapRef.current.forEach((watchId) => {
+        try { navigator.geolocation?.clearWatch(watchId); } catch {}
+      });
+      liveWatchMapRef.current.clear();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1983,9 +2060,87 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         callType: type,
         caller: myId,
         callerName: currentUser?.name || currentUser?.username || 'Team Member',
-        callerAvatar: currentUser?.avatar || null
+        callerAvatar: currentUser?.avatar || null,
+        isGroupCall: activeGroup.type !== 'direct',
+      });
+      if (activeGroup.type !== 'direct') {
+        socket.emit('group-call-join', {
+          roomId,
+          userId: myId,
+          name: currentUser?.name || currentUser?.username || 'Team Member',
+          avatar: currentUser?.avatarUrl || null,
+          callType: type,
+        });
+      }
+    }
+  };
+
+  const closeAllMeshPeers = () => {
+    peerConnectionsMapRef.current.forEach((pc) => {
+      try { pc.close(); } catch {}
+    });
+    peerConnectionsMapRef.current.clear();
+    iceCandidatesMapRef.current.clear();
+    setGroupCallParticipants([]);
+  };
+
+  const createMeshPeerConnection = (roomId, peerUserId, peerName = 'Participant', peerAvatar = null) => {
+    const pKey = String(peerUserId);
+    const existing = peerConnectionsMapRef.current.get(pKey);
+    if (existing) {
+      try { existing.close(); } catch {}
+    }
+
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 10 });
+    peerConnectionsMapRef.current.set(pKey, pc);
+    if (!iceCandidatesMapRef.current.has(pKey)) iceCandidatesMapRef.current.set(pKey, []);
+
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((track) => {
+        try { pc.addTrack(track, localStreamRef.current); } catch {}
       });
     }
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socket && roomId) {
+        socket.emit('webrtc-ice-candidate', {
+          roomId,
+          candidate: event.candidate,
+          targetUserId: pKey,
+          caller: currentUser?._id || currentUser?.id,
+        });
+      }
+    };
+
+    pc.ontrack = (event) => {
+      const remoteStream = event.streams && event.streams[0] ? event.streams[0] : new MediaStream([event.track]);
+      setGroupCallParticipants((prev) => {
+        const exists = prev.some((p) => String(p.userId) === pKey);
+        if (exists) {
+          return prev.map((p) => (String(p.userId) === pKey ? { ...p, stream: remoteStream, name: peerName || p.name } : p));
+        }
+        return [...prev, { userId: pKey, name: peerName, avatar: peerAvatar, stream: remoteStream, muted: false }];
+      });
+    };
+
+    return pc;
+  };
+
+  const handleInviteUserToActiveCall = (userObj) => {
+    const roomId = activeCallRef.current?.roomId || activeGroup?._id;
+    const myId = currentUser?._id || currentUser?.id;
+    const targetId = userObj?._id || userObj?.id;
+    if (!socket || !roomId || !targetId) return;
+    socket.emit('group-call-invite', {
+      roomId,
+      targetUserId: targetId,
+      callType: activeCallRef.current?.type || 'video',
+      caller: myId,
+      callerName: currentUser?.name || currentUser?.username || 'Team Member',
+      callerAvatar: currentUser?.avatarUrl || null,
+      roomName: activeGroup?.name || 'Group Call',
+    });
+    showToast('Ringing Colleague', `Inviting ${userObj.name || userObj.username} to the call...`, 'info');
   };
 
   const endCall = (shouldEmit = true) => {
@@ -1995,9 +2150,14 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       callTimeoutRef.current = null;
     }
     iceCandidatesQueue.current = [];
+    closeAllMeshPeers();
 
     const currentRoomId = activeCallRef.current?.roomId || activeGroup?._id;
     if (shouldEmit && socket && currentRoomId) {
+      socket.emit('group-call-leave', {
+        roomId: currentRoomId,
+        userId: currentUser?._id || currentUser?.id,
+      });
       socket.emit('end-call', {
         roomId: currentRoomId,
         from: currentUser?._id || currentUser?.id,
@@ -2174,7 +2334,38 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
         caller: callerId,
         accepter: myId
       });
+      if (incomingCall?.isGroupCall) {
+        socket.emit('group-call-join', {
+          roomId,
+          userId: myId,
+          name: currentUser?.name || currentUser?.username || 'Team Member',
+          avatar: currentUser?.avatarUrl || null,
+          callType: type,
+        });
+      }
     }
+  };
+
+  const handleHoldAndAcceptCallWaiting = async () => {
+    if (!callWaiting) return;
+    const waiting = callWaiting;
+    setCallWaiting(null);
+    endCall(true);
+    setTimeout(() => {
+      setIncomingCall(waiting);
+    }, 250);
+  };
+
+  const handleDeclineCallWaiting = () => {
+    if (!callWaiting) return;
+    if (socket) {
+      socket.emit('call-busy', {
+        roomId: callWaiting.roomId,
+        caller: callWaiting.caller,
+        recipientId: currentUser?._id || currentUser?.id,
+      });
+    }
+    setCallWaiting(null);
   };
 
   const declineIncomingCall = () => {
@@ -2759,6 +2950,10 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       if (data && data.roomId) {
         const myId = String(currentUser?._id || currentUser?.id || '');
         if (data.caller && String(data.caller) === myId) return; // Don't ring self
+        if (activeCallRef.current) {
+          setCallWaiting(data);
+          return;
+        }
         setIncomingCall(data);
         startIncomingRingtone();
         triggerCallPushNotification(data);
@@ -2797,8 +2992,32 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
     const handleWebRtcOffer = async (data) => {
       if (!data || !data.offer) return;
-      const pc = peerConnectionRef.current;
       const myId = currentUser?._id || currentUser?.id;
+      if (data.isMesh && data.fromUserId) {
+        try {
+          const pcMesh = createMeshPeerConnection(data.roomId, data.fromUserId, data.fromName || 'Participant');
+          await pcMesh.setRemoteDescription(new RTCSessionDescription(data.offer));
+          const buffered = iceCandidatesMapRef.current.get(String(data.fromUserId)) || [];
+          while (buffered.length > 0) {
+            const c = buffered.shift();
+            try { await pcMesh.addIceCandidate(c); } catch {}
+          }
+          const answer = await pcMesh.createAnswer();
+          await pcMesh.setLocalDescription(answer);
+          socket?.emit('webrtc-answer', {
+            roomId: data.roomId,
+            answer,
+            isMesh: true,
+            fromUserId: myId,
+            fromName: currentUser?.name || currentUser?.username || 'Participant',
+            targetUserId: String(data.fromUserId),
+          });
+        } catch (err) {
+          console.error('Mesh WebRTC offer failed:', err);
+        }
+        return;
+      }
+      const pc = peerConnectionRef.current;
       if (pc) {
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
@@ -2825,6 +3044,20 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
     const handleWebRtcAnswer = async (data) => {
       if (!data || !data.answer) return;
+      if (data.isMesh && data.fromUserId) {
+        const pcMesh = peerConnectionsMapRef.current.get(String(data.fromUserId));
+        if (pcMesh) {
+          try {
+            await pcMesh.setRemoteDescription(new RTCSessionDescription(data.answer));
+            const buffered = iceCandidatesMapRef.current.get(String(data.fromUserId)) || [];
+            while (buffered.length > 0) {
+              const c = buffered.shift();
+              try { await pcMesh.addIceCandidate(c); } catch {}
+            }
+          } catch {}
+        }
+        return;
+      }
       const pc = peerConnectionRef.current;
       if (pc) {
         try {
@@ -2842,9 +3075,20 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
     const handleWebRtcIceCandidate = async (data) => {
       if (!data || !data.candidate) return;
+      const candidate = new RTCIceCandidate(data.candidate);
+      if (data.caller && peerConnectionsMapRef.current.has(String(data.caller))) {
+        const pcMesh = peerConnectionsMapRef.current.get(String(data.caller));
+        if (pcMesh.remoteDescription && pcMesh.remoteDescription.type) {
+          try { await pcMesh.addIceCandidate(candidate); } catch {}
+        } else {
+          const list = iceCandidatesMapRef.current.get(String(data.caller)) || [];
+          list.push(candidate);
+          iceCandidatesMapRef.current.set(String(data.caller), list);
+        }
+        return;
+      }
       const pc = peerConnectionRef.current;
       if (pc) {
-        const candidate = new RTCIceCandidate(data.candidate);
         if (pc.remoteDescription && pc.remoteDescription.type) {
           try {
             await pc.addIceCandidate(candidate);
@@ -2978,6 +3222,42 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       showToast('⏰ Message Reminder', rem.snippet || 'You have a scheduled message reminder.', 'info');
       setMyReminders((prev) => prev.filter((item) => String(item._id) !== String(rem._id)));
     };
+    const handleGroupCallParticipantJoined = async (data) => {
+      const p = data?.participant;
+      const myId = String(currentUser?._id || currentUser?.id || '');
+      if (!p?.userId || String(p.userId) === myId || !activeCallRef.current) return;
+      try {
+        const pcMesh = createMeshPeerConnection(data.roomId, p.userId, p.name, p.avatar);
+        const offer = await pcMesh.createOffer();
+        await pcMesh.setLocalDescription(offer);
+        socket?.emit('webrtc-offer', {
+          roomId: data.roomId,
+          offer,
+          isMesh: true,
+          fromUserId: myId,
+          fromName: currentUser?.name || currentUser?.username || 'Participant',
+          targetUserId: String(p.userId),
+        });
+      } catch {}
+    };
+    const handleGroupCallParticipantLeft = (data) => {
+      const uid = String(data?.userId || '');
+      if (!uid) return;
+      const pc = peerConnectionsMapRef.current.get(uid);
+      if (pc) {
+        try { pc.close(); } catch {}
+        peerConnectionsMapRef.current.delete(uid);
+      }
+      setGroupCallParticipants((prev) => prev.filter((p) => String(p.userId) !== uid));
+    };
+    const handleCallBusy = (data) => {
+      showToast('On Another Call', data?.message || 'Colleague is busy on another call.', 'info');
+    };
+    const handleLiveLocationUpdate = (data) => {
+      if (!data?.messageId || !data?.locationMeta) return;
+      setMessages((prev) => prev.map((m) => (String(m._id) === String(data.messageId) ? { ...m, locationMeta: data.locationMeta } : m)));
+    };
+
     socket.on('communication-data-cleared', handleDataCleared);
     socket.on('chat-cleared', handleChatCleared);
     socket.on('group-updated', handleGroupUpdated);
@@ -2994,6 +3274,10 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     socket.on('webrtc-offer', handleWebRtcOffer);
     socket.on('webrtc-answer', handleWebRtcAnswer);
     socket.on('webrtc-ice-candidate', handleWebRtcIceCandidate);
+    socket.on('group-call-participant-joined', handleGroupCallParticipantJoined);
+    socket.on('group-call-participant-left', handleGroupCallParticipantLeft);
+    socket.on('call-busy', handleCallBusy);
+    socket.on('live-location-update', handleLiveLocationUpdate);
 
     return () => {
       socket.off('connect', handleConnect);
@@ -3026,6 +3310,10 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       socket.off('webrtc-offer', handleWebRtcOffer);
       socket.off('webrtc-answer', handleWebRtcAnswer);
       socket.off('webrtc-ice-candidate', handleWebRtcIceCandidate);
+      socket.off('group-call-participant-joined', handleGroupCallParticipantJoined);
+      socket.off('group-call-participant-left', handleGroupCallParticipantLeft);
+      socket.off('call-busy', handleCallBusy);
+      socket.off('live-location-update', handleLiveLocationUpdate);
     };
   }, [socket, currentUser]);
 
@@ -5299,16 +5587,98 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     }
   };
 
+  const handleStopLiveLocation = async (messageId) => {
+    const key = String(messageId);
+    const watchId = liveWatchMapRef.current.get(key);
+    if (watchId !== undefined) {
+      try { navigator.geolocation?.clearWatch(watchId); } catch {}
+      liveWatchMapRef.current.delete(key);
+    }
+    setLiveLocationSessions((prev) => prev.filter((s) => String(s.messageId) !== key));
+    try {
+      const res = await api.updateLiveLocation(key, { stop: true });
+      if (res?.success && res.data) {
+        setMessages((prev) => prev.map((m) => (String(m._id) === key ? { ...m, locationMeta: res.data } : m)));
+        socket?.emit('live-location-update', {
+          roomId: activeGroup?._id,
+          messageId: key,
+          locationMeta: res.data,
+        });
+      }
+    } catch {}
+  };
+
   const handleSendLocationMsg = async (locationMeta) => {
     if (!activeGroup?._id) return;
     setShowLocationModal(false);
-    const res = await api.sendCommunicationMessage(activeGroup._id, {
+    const roomId = activeGroup._id;
+    const res = await api.sendCommunicationMessage(roomId, {
       content: `Location: ${locationMeta.label || 'Shared Location'}`,
       type: 'location',
-      locationMeta,
+      locationMeta: {
+        ...locationMeta,
+        lastUpdatedAt: new Date().toISOString(),
+      },
     });
     if (res?.success && res.data) {
-      setMessages((prev) => mergeMessages(prev, [res.data]));
+      const sentMsg = res.data;
+      setMessages((prev) => mergeMessages(prev, [sentMsg]));
+      if (locationMeta.isLive && navigator?.geolocation?.watchPosition) {
+        const msgId = String(sentMsg._id);
+        let lastSentAt = 0;
+        const expiresMs = locationMeta.liveExpiresAt ? new Date(locationMeta.liveExpiresAt).getTime() : Date.now() + 3600000;
+        const watchId = navigator.geolocation.watchPosition(
+          async (pos) => {
+            if (Date.now() > expiresMs) {
+              handleStopLiveLocation(msgId);
+              return;
+            }
+            if (Date.now() - lastSentAt < 10000) return;
+            lastSentAt = Date.now();
+            const lat = Number(pos.coords.latitude.toFixed(6));
+            const lng = Number(pos.coords.longitude.toFixed(6));
+            try {
+              const upd = await api.updateLiveLocation(msgId, { lat, lng });
+              if (upd?.success && upd.data) {
+                setMessages((prev) => prev.map((m) => (String(m._id) === msgId ? { ...m, locationMeta: upd.data } : m)));
+                socket?.emit('live-location-update', { roomId, messageId: msgId, locationMeta: upd.data });
+              }
+            } catch {}
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        );
+        liveWatchMapRef.current.set(msgId, watchId);
+        setLiveLocationSessions((prev) => [...prev, { messageId: msgId, roomId, label: locationMeta.label || 'Live Location', expiresAt: locationMeta.liveExpiresAt }]);
+      }
+    }
+  };
+
+  const handleCameraCaptureSend = async ({ file, caption = '', viewOnce = false }) => {
+    if (!activeGroup?._id || !file) return;
+    setShowCameraModal(false);
+    setUploadingFile(true);
+    try {
+      const uploaded = await api.uploadChatAttachment(file, activeGroup.name || 'General');
+      if (uploaded?.fileUrl) {
+        const isImg = (file.type || '').startsWith('image/');
+        const res = await api.sendCommunicationMessage(activeGroup._id, {
+          content: caption || (isImg ? '📷 Photo' : '🎥 Video'),
+          type: isImg ? 'image' : 'attachment',
+          attachment: {
+            ...uploaded,
+            fileType: isImg ? 'image' : 'video',
+          },
+          viewOnce: Boolean(viewOnce),
+        });
+        if (res?.success && res.data) {
+          setMessages((prev) => mergeMessages(prev, [res.data]));
+        }
+      }
+    } catch (err) {
+      showToast('Camera Upload Failed', err?.message || 'Could not send captured media.', 'error');
+    } finally {
+      setUploadingFile(false);
     }
   };
 
@@ -5600,6 +5970,15 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
           const ackMsg = ack?.message || ack?.data;
           if (ack?.success && ackMsg) {
             applyConfirmedMsg(ackMsg);
+          } else if (ack && !ack.success && (ack.code === 'ONLY_ADMINS_CAN_SEND' || ack.code === 'SLOW_MODE_ACTIVE')) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m._id === tempId || m.clientMsgId === clientMsgId
+                  ? { ...m, isOptimistic: false, sendFailed: true, sendError: ack.error || 'Message restricted' }
+                  : m
+              )
+            );
+            showToast('Group Restriction', ack.error || 'Message could not be sent.', 'warning');
           } else {
             sendViaHttpFallback();
           }
@@ -5981,6 +6360,13 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
       baseItems = baseItems.filter((g) => (Number(g.unreadCount) || 0) > 0 || (g.unreadBy || []).some((id) => String(id?._id || id?.id || id) === myId));
     } else if (phoenixFilter === 'broadcast') {
       baseItems = baseItems.filter((g) => g.type === 'broadcast');
+    } else if (phoenixFilter === 'favorites') {
+      const favSet = new Set((chatPrefs?.favoriteRoomIds || []).map(String));
+      baseItems = baseItems.filter((g) => favSet.has(String(g._id)));
+    } else if (String(phoenixFilter).startsWith('list_')) {
+      const targetList = (chatPrefs?.customLists || []).find((l) => String(l.id) === String(phoenixFilter));
+      const roomSet = new Set((targetList?.roomIds || []).map(String));
+      baseItems = baseItems.filter((g) => roomSet.has(String(g._id)));
     }
 
     // WhatsApp Recency Sorting Helper:
@@ -6039,7 +6425,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     }));
 
     return [...matchedExisting, ...matchedStaff];
-  }, [groups, allUsers, rosterTab, phoenixFilter, searchQuery, currentUser]);
+  }, [groups, allUsers, rosterTab, phoenixFilter, searchQuery, currentUser, chatPrefs]);
 
   const getDeptColor = (dept) => {
     switch ((dept || '').toLowerCase()) {
@@ -6620,6 +7006,32 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                   onClick={() => setPhoenixFilter('broadcast')}
                 >
                   <span>Broadcast</span>
+                </button>
+                <button
+                  type="button"
+                  className={`phoenix-tab-pill ${phoenixFilter === 'favorites' ? 'active' : ''}`}
+                  onClick={() => setPhoenixFilter('favorites')}
+                >
+                  <span>Favorites</span>
+                </button>
+                {(chatPrefs?.customLists || []).map((cl) => (
+                  <button
+                    key={cl.id}
+                    type="button"
+                    className={`phoenix-tab-pill ${phoenixFilter === cl.id ? 'active' : ''}`}
+                    onClick={() => setPhoenixFilter(cl.id)}
+                  >
+                    <span>{cl.name}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="phoenix-tab-pill"
+                  onClick={() => setShowCustomListsModal(true)}
+                  title="Manage Custom Filter Lists"
+                >
+                  <ListFilter size={11} style={{ marginRight: 3 }} />
+                  <span>Lists</span>
                 </button>
                 <button
                   type="button"
@@ -7435,6 +7847,69 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                   >
                                     <ImageIcon size={14} color="#38bdf8" />
                                     <span>Chat Wallpaper</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setShowDesktopHeaderMenu(false);
+                                      if (!activeGroup?._id) return;
+                                      const res = await api.updateChatPreferences({ toggleFavoriteRoomId: activeGroup._id }).catch(() => null);
+                                      if (res?.success && res.data) {
+                                        setChatPrefs(res.data);
+                                        const isFavNow = (res.data.favoriteRoomIds || []).map(String).includes(String(activeGroup._id));
+                                        showToast(isFavNow ? 'Added to Favorites' : 'Removed from Favorites', activeGroup.name, 'info');
+                                      }
+                                    }}
+                                    style={{
+                                      display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 12px',
+                                      background: 'transparent', border: 'none', borderRadius: '8px', textAlign: 'left',
+                                      fontSize: '0.82rem', color: '#f8fafc', cursor: 'pointer', fontWeight: 600
+                                    }}
+                                  >
+                                    <Star size={14} color="#fbbf24" />
+                                    <span>{(chatPrefs?.favoriteRoomIds || []).map(String).includes(String(activeGroup?._id)) ? 'Unfavorite Chat' : 'Add to Favorites'}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => { setShowDesktopHeaderMenu(false); setShowMediaGalleryModal(true); }}
+                                    style={{
+                                      display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 12px',
+                                      background: 'transparent', border: 'none', borderRadius: '8px', textAlign: 'left',
+                                      fontSize: '0.82rem', color: '#f8fafc', cursor: 'pointer', fontWeight: 600
+                                    }}
+                                  >
+                                    <HardDrive size={14} color="#38bdf8" />
+                                    <span>Media, Docs & Links</span>
+                                  </button>
+
+                                  {!isDirect && (
+                                    <button
+                                      type="button"
+                                      onClick={() => { setShowDesktopHeaderMenu(false); setShowGroupPermissionsModal(true); }}
+                                      style={{
+                                        display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 12px',
+                                        background: 'transparent', border: 'none', borderRadius: '8px', textAlign: 'left',
+                                        fontSize: '0.82rem', color: '#f8fafc', cursor: 'pointer', fontWeight: 600
+                                      }}
+                                    >
+                                      <Shield size={14} color="#22c55e" />
+                                      <span>Group Permissions</span>
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => { setShowDesktopHeaderMenu(false); setShowCustomListsModal(true); }}
+                                    style={{
+                                      display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 12px',
+                                      background: 'transparent', border: 'none', borderRadius: '8px', textAlign: 'left',
+                                      fontSize: '0.82rem', color: '#f8fafc', cursor: 'pointer', fontWeight: 600
+                                    }}
+                                  >
+                                    <ListFilter size={14} color="#a78bfa" />
+                                    <span>Manage Filter Lists</span>
                                   </button>
 
                                   {(isDirect || currentUser?.role === 'admin') && (
@@ -8255,6 +8730,31 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
 
                                                         <button
                                                           type="button"
+                                                          onClick={async () => {
+                                                            setActiveMsgMenuId(null);
+                                                            const nextKeep = !msg.isKept;
+                                                            setMessages((prev) =>
+                                                              prev.map((m) => (String(m._id) === String(msg._id) ? { ...m, isKept: nextKeep, expiresAt: nextKeep ? null : m.expiresAt } : m))
+                                                            );
+                                                            try {
+                                                              await api.toggleKeepMessage(msg._id, nextKeep);
+                                                              showToast(
+                                                                nextKeep ? 'Kept in Chat' : 'Unkept Message',
+                                                                nextKeep ? 'Protected from disappearing message cleanup.' : 'Normal disappearing rules restored.',
+                                                                'info'
+                                                              );
+                                                            } catch {
+                                                              showToast('Keep Failed', 'Could not update Keep status.', 'error');
+                                                            }
+                                                          }}
+                                                          style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 12px', background: 'none', border: 'none', fontSize: '0.8rem', color: '#f8fafc', cursor: 'pointer', textAlign: 'left' }}
+                                                        >
+                                                          <Bookmark size={14} color="#38bdf8" fill={msg.isKept ? '#38bdf8' : 'none'} />
+                                                          <span>{msg.isKept ? 'Unkeep Message' : 'Keep in Chat'}</span>
+                                                        </button>
+
+                                                        <button
+                                                          type="button"
                                                           onClick={() => {
                                                             handleOpenForwardModal(msg);
                                                             setActiveMsgMenuId(null);
@@ -8512,7 +9012,12 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                                 {msg.forwardedFrom && Boolean(msg.forwardedFrom.senderName && msg.forwardedFrom.senderName.trim()) && (
                                                   <div style={{ fontSize: '0.7rem', fontStyle: 'italic', color: isMe ? 'rgba(255,255,255,0.85)' : '#64748b', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '3px' }}>
                                                     <CornerUpRight size={12} style={{ transform: 'scaleX(-1)' }} />
-                                                    <span>Forwarded</span>
+                                                    <span>{(Number(msg.forwardCount) || 0) >= 5 ? 'Forwarded many times' : 'Forwarded'}</span>
+                                                  </div>
+                                                )}
+                                                {msg.isKept && (
+                                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.66rem', fontWeight: 700, color: '#38bdf8', background: 'rgba(56,189,248,0.14)', padding: '1px 6px', borderRadius: '4px', marginBottom: '3px' }}>
+                                                    <Bookmark size={10} fill="#38bdf8" /> Kept
                                                   </div>
                                                 )}
 
@@ -8873,7 +9378,11 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                                                 )}
                                                 {msg.type === 'location' && msg.locationMeta && (
                                                   <div style={{ marginBottom: '0.35rem' }}>
-                                                    <LocationBubbleCard locationMeta={msg.locationMeta} />
+                                                    <LocationBubbleCard
+                                                      locationMeta={msg.locationMeta}
+                                                      isSender={isMe}
+                                                      onStopLive={() => handleStopLiveLocation(msg._id)}
+                                                    />
                                                   </div>
                                                 )}
                                                 {msg.type === 'contact' && msg.contactMeta && (
@@ -10112,11 +10621,70 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                   </div>
                 )}
 
-                {/* Chat Input Form (Compact Modern Single-Row SaaS Bar) */}
+                {/* Active Live Location Sharing Strip */}
+                {liveLocationSessions.filter((s) => String(s.roomId) === String(activeGroup?._id)).map((sess) => (
+                  <div
+                    key={sess.messageId}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.45rem 0.9rem',
+                      background: 'rgba(22, 163, 74, 0.14)',
+                      borderTop: '1px solid rgba(34, 197, 94, 0.35)',
+                      fontSize: '0.78rem',
+                      color: '#22c55e',
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <MapPin size={14} /> Sharing Live Location ({sess.label})...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleStopLiveLocation(sess.messageId)}
+                      style={{ border: 'none', background: '#dc2626', color: '#fff', borderRadius: '6px', padding: '2px 8px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      Stop
+                    </button>
+                  </div>
+                ))}
+
+                {/* Chat Input Form or Only-Admins Restriction Banner */}
+                {(() => {
+                  const myUid = String(currentUser?._id || currentUser?.id || '');
+                  const isGlobalAdmin = Boolean(currentUser?.role === 'admin' || currentUser?.role === 'super_admin' || currentUser?.isAdmin || currentUser?.isMainAdmin);
+                  const isCreator = activeGroup?.createdBy && String(activeGroup.createdBy?._id || activeGroup.createdBy) === myUid;
+                  const isGrpAdmin = Array.isArray(activeGroup?.groupAdmins) && activeGroup.groupAdmins.some((id) => String(id?._id || id) === myUid);
+                  const canBypassLocks = isGlobalAdmin || isCreator || isGrpAdmin;
+                  if (activeGroup?.onlyAdminsCanSend && !canBypassLocks && activeGroup?.type !== 'direct') {
+                    return (
+                      <div style={{ padding: '0.85rem 1rem', textAlign: 'center', background: 'rgba(15, 23, 42, 0.72)', borderTop: '1px solid var(--border-light)', color: '#94a3b8', fontSize: '0.84rem', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                        <Lock size={14} color="#f59e0b" /> Only Group Admins can send messages in this group.
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
+
                 <form
                   onSubmit={handleSendMessage}
                   className={`phoenix-chat-input-bar ${isKeyboardOpen ? 'is-keyboard-open' : ''}`}
-                  style={{ position: 'relative' }}
+                  style={{
+                    position: 'relative',
+                    ...(activeGroup?.onlyAdminsCanSend &&
+                      activeGroup?.type !== 'direct' &&
+                      !(
+                        currentUser?.role === 'admin' ||
+                        currentUser?.role === 'super_admin' ||
+                        currentUser?.isAdmin ||
+                        currentUser?.isMainAdmin ||
+                        (activeGroup?.createdBy && String(activeGroup.createdBy?._id || activeGroup.createdBy) === String(currentUser?._id || currentUser?.id || '')) ||
+                        (Array.isArray(activeGroup?.groupAdmins) && activeGroup.groupAdmins.some((id) => String(id?._id || id) === String(currentUser?._id || currentUser?.id || '')))
+                      )
+                      ? { display: 'none' }
+                      : {}),
+                  }}
                   onDragEnter={handleChatDragEnter}
                   onDragOver={handleChatDragOver}
                   onDragLeave={handleChatDragLeave}
@@ -10268,6 +10836,8 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                           isOpen={showEmojiPicker}
                           initialTab={mediaPickerTab}
                           onClose={() => setShowEmojiPicker(false)}
+                          extraCustomStickers={chatPrefs?.customStickers || []}
+                          onOpenStickerMaker={() => setShowStickerMakerModal(true)}
                           onSelectEmoji={(emo) => {
                             setInputMessage((prev) => prev + emo);
                             if (chatTextareaRef.current) chatTextareaRef.current.focus();
@@ -10635,6 +11205,16 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                             </>
                           )}
                         </div>
+
+                        {/* 3b. Direct Live Camera Button (Photo / Video + HD / View-Once / Markup) */}
+                        <button
+                          type="button"
+                          className="phoenix-pill-btn"
+                          title="Open In-Chat Camera (Photo / Video)"
+                          onClick={() => setShowCameraModal(true)}
+                        >
+                          <Camera size={19} />
+                        </button>
 
                         {/* 4. GIF Shortcut Button inside pill (desktop/tablet; mobile accesses GIF inside Emoji picker to keep Type a message wide) */}
                         {!isMobileScreen && (
@@ -12470,6 +13050,7 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
   showE2EEModal && activeGroup?._id && (
     <E2EEVerifyModal
       group={activeGroup}
+      currentUserId={currentUser?._id || currentUser?.id}
       onClose={() => setShowE2EEModal(false)}
       onUpdated={(enabled) => {
         setActiveGroup((prev) => prev ? { ...prev, e2eeEnabled: enabled } : prev);
@@ -12478,6 +13059,88 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
     />
   )
 }
+
+{
+  showCameraModal && activeGroup?._id && (
+    <ChatCameraModal
+      onClose={() => setShowCameraModal(false)}
+      onSendCapture={handleCameraCaptureSend}
+      onOpenMarkup={(file, isHd) => {
+        setShowCameraModal(false);
+        setHdImageUpload(Boolean(isHd));
+        setMarkupImageFile(file);
+      }}
+    />
+  )
+}
+
+{
+  showMediaGalleryModal && activeGroup?._id && (
+    <ChatMediaGalleryModal
+      roomId={activeGroup._id}
+      roomName={activeGroup.displayName || activeGroup.name}
+      onClose={() => setShowMediaGalleryModal(false)}
+      onDeletedMessages={(deletedIds) => {
+        const delSet = new Set(deletedIds.map(String));
+        setMessages((prev) => prev.filter((m) => !delSet.has(String(m._id))));
+      }}
+    />
+  )
+}
+
+{
+  showGroupPermissionsModal && activeGroup?._id && (
+    <GroupPermissionsModal
+      group={activeGroup}
+      onClose={() => setShowGroupPermissionsModal(false)}
+      onUpdated={(updatedGroup) => {
+        setActiveGroup((prev) => (prev ? { ...prev, ...updatedGroup } : prev));
+        setGroups((prev) => prev.map((g) => (String(g._id) === String(activeGroup._id) ? { ...g, ...updatedGroup } : g)));
+      }}
+    />
+  )
+}
+
+{
+  showCustomListsModal && (
+    <CustomListsModal
+      customLists={chatPrefs?.customLists || []}
+      groups={groups}
+      onClose={() => setShowCustomListsModal(false)}
+      onSaveLists={async (nextLists) => {
+        const res = await api.updateChatPreferences({ customLists: nextLists });
+        if (res?.success && res.data) {
+          setChatPrefs(res.data);
+          showToast('Lists Saved', 'Custom chat filter tabs updated.', 'success');
+        }
+      }}
+    />
+  )
+}
+
+{
+  showStickerMakerModal && (
+    <CustomStickerMakerModal
+      onClose={() => setShowStickerMakerModal(false)}
+      onSaveSticker={async (file, label) => {
+        const uploaded = await api.uploadChatAttachment(file, activeGroup?.name || 'Stickers');
+        if (uploaded?.fileUrl) {
+          const res = await api.updateChatPreferences({
+            addCustomSticker: { id: `stk_${Date.now()}`, url: uploaded.fileUrl, label },
+          });
+          if (res?.success && res.data) setChatPrefs(res.data);
+          showToast('Sticker Created', `"${label}" added to your Custom Stickers!`, 'success');
+        }
+      }}
+    />
+  )
+}
+
+<CallWaitingBanner
+  callWaiting={callWaiting}
+  onHoldAndAccept={handleHoldAndAcceptCallWaiting}
+  onDeclineBusy={handleDeclineCallWaiting}
+/>
 
 {
   showCommunityModal && (
@@ -13262,6 +13925,18 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                 </div>
               )}
 
+              {/* Multi-Participant Voice Call Tiles & Add Person Invite */}
+              {(groupCallParticipants.length > 0 || activeCall.isGroupCall || (activeGroup && activeGroup.type !== 'direct')) && (
+                <div style={{ width: '100%', marginBottom: '14px' }}>
+                  <GroupCallGrid
+                    participants={groupCallParticipants}
+                    isVideoCall={false}
+                    staffDirectory={allUsers}
+                    onInviteUser={handleInviteUserToActiveCall}
+                  />
+                </div>
+              )}
+
               {/* Dialpad Overlay */}
               {showDialpad && (
                 <div style={{
@@ -13418,6 +14093,26 @@ export default function CommunicationPanel({ currentUser, onNavigateTab, initial
                   zIndex: 3
                 }}>
                   <Monitor size={14} /> Screen Sharing Active
+                </div>
+              )}
+
+              {/* Multi-Participant Group Call Tile Grid & Invite Control */}
+              {(groupCallParticipants.length > 0 || activeCall.isGroupCall || (activeGroup && activeGroup.type !== 'direct')) && (
+                <div style={{
+                  position: 'absolute',
+                  bottom: 14,
+                  left: 14,
+                  right: 160,
+                  zIndex: 4,
+                  maxHeight: '190px',
+                  overflowY: 'auto',
+                }}>
+                  <GroupCallGrid
+                    participants={groupCallParticipants}
+                    isVideoCall={activeCall.type === 'video'}
+                    staffDirectory={allUsers}
+                    onInviteUser={handleInviteUserToActiveCall}
+                  />
                 </div>
               )}
             </div>

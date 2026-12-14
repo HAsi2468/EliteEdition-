@@ -31,6 +31,32 @@ const chatRoomSchema = new mongoose.Schema(
         ref: 'User',
       },
     ],
+    groupAdmins: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+    onlyAdminsCanSend: {
+      type: Boolean,
+      default: false,
+    },
+    onlyAdminsEditSettings: {
+      type: Boolean,
+      default: false,
+    },
+    slowModeSec: {
+      type: Number,
+      default: 0,
+    },
+    e2eeWrappedKeys: [
+      {
+        userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        wrappedKey: { type: String, default: '' },
+        senderPublicKey: { type: mongoose.Schema.Types.Mixed, default: null },
+        updatedAt: { type: Date, default: Date.now },
+      },
+    ],
     isArchived: {
       type: Boolean,
       default: false
@@ -299,6 +325,21 @@ const chatMessageSchema = new mongoose.Schema(
       default: null,
       _id: false
     },
+    forwardCount: {
+      type: Number,
+      default: 0
+    },
+    isKept: {
+      type: Boolean,
+      default: false
+    },
+    keptBy: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        default: []
+      }
+    ],
     isScheduled: {
       type: Boolean,
       default: false
@@ -388,6 +429,8 @@ const chatMessageSchema = new mongoose.Schema(
         address: { type: String, default: '' },
         isLive: { type: Boolean, default: false },
         liveExpiresAt: { type: Date, default: null },
+        lastUpdatedAt: { type: Date, default: null },
+        liveStoppedAt: { type: Date, default: null },
       },
       default: null,
       _id: false,
@@ -510,6 +553,38 @@ const chatUserPreferenceSchema = new mongoose.Schema(
       videos: { type: Boolean, default: false },
       documents: { type: Boolean, default: true },
       audio: { type: Boolean, default: true },
+    },
+    favoriteRoomIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'ChatRoom',
+      }
+    ],
+    customLists: [
+      {
+        id: { type: String, required: true },
+        name: { type: String, required: true, trim: true },
+        color: { type: String, default: '#38bdf8' },
+        roomIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'ChatRoom' }],
+      }
+    ],
+    customStickers: [
+      {
+        id: { type: String, required: true },
+        url: { type: String, required: true },
+        label: { type: String, default: 'Custom Sticker' },
+        createdAt: { type: Date, default: Date.now },
+      }
+    ],
+    favoriteStickers: [{ type: String }],
+    recentStickers: [{ type: String }],
+    e2eePublicKey: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    e2eeFingerprint: {
+      type: String,
+      default: '',
     },
     lastSeenAt: {
       type: Date,

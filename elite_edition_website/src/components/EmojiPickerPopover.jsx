@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   Search, X, Clock, Smile, ThumbsUp, Heart, Briefcase, AlertCircle, Coffee, Compass,
   Sparkles, Film, Layers, CheckCircle2, Send, ExternalLink, Link2, Image as ImageIcon,
-  Plus, Trash2, Loader2, Upload
+  Plus, Trash2, Loader2, Upload, Star, Wand2
 } from 'lucide-react';
 import { STICKER_PACKS, STICKERS, loadCustomStickers, saveCustomSticker, deleteCustomSticker } from './chat/stickersData';
 import { GIF_CATEGORIES, CURATED_GIFS } from './chat/gifsData';
@@ -405,6 +405,8 @@ export default function EmojiPickerPopover({
   onSelectEmoji,
   onSelectSticker,
   onSelectGif,
+  onOpenStickerMaker,
+  extraCustomStickers = [],
   initialTab = 'emoji',
   containerStyle = {}
 }) {
@@ -418,8 +420,20 @@ export default function EmojiPickerPopover({
   const [customUrlError, setCustomUrlError] = useState(false);
   const [hoveredItem, setHoveredItem] = useState(null);
 
-  // Custom user-uploaded stickers
+  // Custom, recent & favorite stickers
   const [customStickers, setCustomStickers] = useState(() => loadCustomStickers());
+  const [favoriteStickerIds, setFavoriteStickerIds] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('phoenix_fav_stickers') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  });
+  const [recentStickerIds, setRecentStickerIds] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('phoenix_recent_stickers') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  });
   const fileInputRef = useRef(null);
 
   // Live Giphy Search & Infinite Scroll State
@@ -576,10 +590,29 @@ export default function EmojiPickerPopover({
 
   // Handle Sticker selection
   const handlePickSticker = (sticker) => {
+    const sId = String(sticker.id || sticker.url || '');
+    if (sId) {
+      setRecentStickerIds((prev) => {
+        const next = [sId, ...prev.filter((id) => id !== sId)].slice(0, 24);
+        try { localStorage.setItem('phoenix_recent_stickers', JSON.stringify(next)); } catch {}
+        return next;
+      });
+    }
     if (onSelectSticker) {
       onSelectSticker(sticker);
     }
     if (onClose) onClose();
+  };
+
+  const toggleFavoriteSticker = (e, stickerId) => {
+    e.stopPropagation();
+    const sId = String(stickerId || '');
+    if (!sId) return;
+    setFavoriteStickerIds((prev) => {
+      const next = prev.includes(sId) ? prev.filter((id) => id !== sId) : [sId, ...prev].slice(0, 48);
+      try { localStorage.setItem('phoenix_fav_stickers', JSON.stringify(next)); } catch {}
+      return next;
+    });
   };
 
   // Handle GIF selection
@@ -637,10 +670,22 @@ export default function EmojiPickerPopover({
     }).filter((cat) => cat.emojis.length > 0);
   }, [searchQuery, recentEmojis]);
 
-  // All stickers including custom
+  // All stickers including custom (local + synced backend)
+  const mergedCustomStickers = useMemo(() => {
+    const serverCustom = (extraCustomStickers || []).map((s) => ({
+      id: s.id || s.url,
+      url: s.url,
+      title: s.label || 'Custom Sticker',
+      pack: 'custom',
+      tags: ['custom'],
+    }));
+    const seen = new Set(customStickers.map((s) => String(s.id)));
+    return [...customStickers, ...serverCustom.filter((s) => !seen.has(String(s.id)))];
+  }, [customStickers, extraCustomStickers]);
+
   const allStickers = useMemo(() => {
-    return [...customStickers, ...STICKERS];
-  }, [customStickers]);
+    return [...mergedCustomStickers, ...STICKERS];
+  }, [mergedCustomStickers]);
 
   // Build filtered stickers
   const filteredStickers = useMemo(() => {
@@ -648,16 +693,24 @@ export default function EmojiPickerPopover({
     if (q) {
       return allStickers.filter((s) => {
         return (
-          s.title.toLowerCase().includes(q) ||
+          (s.title || '').toLowerCase().includes(q) ||
           (s.tags && s.tags.some((t) => t.toLowerCase().includes(q)))
         );
       });
     }
+    if (activeStickerPack === 'favorites') {
+      return allStickers.filter((s) => favoriteStickerIds.includes(String(s.id || s.url)));
+    }
+    if (activeStickerPack === 'recent') {
+      return recentStickerIds
+        .map((id) => allStickers.find((s) => String(s.id || s.url) === String(id)))
+        .filter(Boolean);
+    }
     if (activeStickerPack === 'custom') {
-      return customStickers;
+      return mergedCustomStickers;
     }
     return STICKERS.filter((s) => s.pack === activeStickerPack);
-  }, [searchQuery, activeStickerPack, allStickers, customStickers]);
+  }, [searchQuery, activeStickerPack, allStickers, mergedCustomStickers, favoriteStickerIds, recentStickerIds]);
 
   // Build filtered GIFs (curated fallback)
   const filteredGifs = useMemo(() => {
@@ -1188,10 +1241,21 @@ export default function EmojiPickerPopover({
                   boxSizing: 'border-box'
                 }}
               >
-                {STICKER_PACKS.map((pack) => {
+                {[
+                  { id: 'recent', name: 'Recent' },
+                  { id: 'favorites', name: 'Favorites' },
+                  ...STICKER_PACKS,
+                ].map((pack) => {
                   const isActive = activeStickerPack === pack.id;
                   const isCustom = pack.id === 'custom';
-                  const count = isCustom ? customStickers.length : STICKERS.filter((s) => s.pack === pack.id).length;
+                  const count =
+                    pack.id === 'recent'
+                      ? recentStickerIds.length
+                      : pack.id === 'favorites'
+                        ? favoriteStickerIds.length
+                        : isCustom
+                          ? mergedCustomStickers.length
+                          : STICKERS.filter((s) => s.pack === pack.id).length;
                   return (
                     <button
                       key={pack.id}
@@ -1244,44 +1308,86 @@ export default function EmojiPickerPopover({
                     gap: '10px'
                   }}
                 >
-                  {/* + Upload Custom Sticker Button when in 'custom' pack or searching */}
+                  {/* + Upload Custom Sticker & Sticker Maker Studio buttons when in 'custom' pack */}
                   {activeStickerPack === 'custom' && (
-                    <div
-                      className="phoenix-sticker-card"
-                      style={{
-                        border: '1.5px dashed #8b5cf6',
-                        background: '#f5f3ff',
-                        minHeight: '94px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px'
-                      }}
-                      title="Upload your own transparent PNG / WebP sticker"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
+                    <>
                       <div
+                        className="phoenix-sticker-card"
                         style={{
-                          width: '36px',
-                          height: '36px',
-                          borderRadius: '50%',
-                          background: '#ede9fe',
+                          border: '1.5px dashed #8b5cf6',
+                          background: '#f5f3ff',
+                          minHeight: '94px',
                           display: 'flex',
+                          flexDirection: 'column',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          color: '#7c3aed'
+                          gap: '6px'
                         }}
+                        title="Upload your own transparent PNG / WebP sticker"
+                        onClick={() => fileInputRef.current?.click()}
                       >
-                        <Plus size={20} />
+                        <div
+                          style={{
+                            width: '36px',
+                            height: '36px',
+                            borderRadius: '50%',
+                            background: '#ede9fe',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#7c3aed'
+                          }}
+                        >
+                          <Plus size={20} />
+                        </div>
+                        <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#6d28d9', textAlign: 'center' }}>
+                          + Quick Upload
+                        </span>
                       </div>
-                      <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#6d28d9', textAlign: 'center' }}>
-                        + Add Sticker
-                      </span>
-                    </div>
+                      {onOpenStickerMaker && (
+                        <div
+                          className="phoenix-sticker-card"
+                          style={{
+                            border: '1.5px dashed #0284c7',
+                            background: '#eff6ff',
+                            minHeight: '94px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px'
+                          }}
+                          title="Open Sticker Studio (Cutout shape, outline & caption)"
+                          onClick={() => {
+                            if (onClose) onClose();
+                            onOpenStickerMaker();
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '36px',
+                              height: '36px',
+                              borderRadius: '50%',
+                              background: '#dbeafe',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: '#2563eb'
+                            }}
+                          >
+                            <Wand2 size={18} />
+                          </div>
+                          <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#1d4ed8', textAlign: 'center' }}>
+                            Sticker Maker
+                          </span>
+                        </div>
+                      )}
+                    </>
                   )}
 
-                  {filteredStickers.map((sticker) => (
+                  {filteredStickers.map((sticker) => {
+                    const isFav = favoriteStickerIds.includes(String(sticker.id || sticker.url));
+                    return (
                     <div
                       key={sticker.id}
                       className="phoenix-sticker-card"
@@ -1291,6 +1397,30 @@ export default function EmojiPickerPopover({
                       onMouseLeave={() => setHoveredItem(null)}
                       onClick={() => handlePickSticker(sticker)}
                     >
+                      <button
+                        type="button"
+                        title={isFav ? 'Remove from Favorite Stickers' : 'Favorite Sticker'}
+                        onClick={(e) => toggleFavoriteSticker(e, sticker.id || sticker.url)}
+                        style={{
+                          position: 'absolute',
+                          top: '4px',
+                          left: '4px',
+                          background: isFav ? 'rgba(245,158,11,0.9)' : 'rgba(15,23,42,0.55)',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '50%',
+                          width: '18px',
+                          height: '18px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                          padding: 0,
+                          zIndex: 10,
+                        }}
+                      >
+                        <Star size={10} fill={isFav ? '#ffffff' : 'none'} />
+                      </button>
                       {/* Delete button for custom stickers */}
                       {sticker.pack === 'custom' && (
                         <button
@@ -1348,7 +1478,8 @@ export default function EmojiPickerPopover({
                         {sticker.title}
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

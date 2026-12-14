@@ -300,6 +300,7 @@ const bulkMessageAction = async (req, res) => {
             senderName: orig.senderName || 'Staff',
             originalRoomName: orig.roomId?.name || 'Chat'
           },
+          forwardCount: (orig.forwardCount || 0) + 1,
           readBy: [new mongoose.Types.ObjectId(userId)],
         });
         created.push(doc);
@@ -589,9 +590,10 @@ const startChatBackgroundWorkers = (io) => {
         }
       }
 
-      // 3. Soft-delete expired disappearing messages
+      // 3. Soft-delete expired disappearing messages (skip kept messages)
       const expired = await ChatMessage.find({
         expiresAt: { $ne: null, $lte: now },
+        isKept: { $ne: true },
         isDeleted: { $ne: true },
       }).select('_id roomId').limit(50).lean();
 

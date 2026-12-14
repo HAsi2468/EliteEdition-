@@ -5,8 +5,15 @@ import {
   Bell, Clock, Trash2, Maximize2, Mic, MicOff, PhoneOff
 } from 'lucide-react';
 import api from '../services/api';
+import {
+  getCachedRoomSessionKey,
+  encryptWithAesGcmKey,
+  decryptWithAesGcmKey,
+  ensureIdentityKeypair,
+  resolveRoomSessionKey,
+} from '../utils/chatE2eeCrypto';
 
-/* ── WebCrypto AES-GCM Room E2EE Helpers ── */
+/* ── Legacy fallback key for messages sent prior to ECDH key exchange ── */
 async function deriveRoomAesKey(roomId) {
   const enc = new TextEncoder();
   const keyMaterial = await window.crypto.subtle.importKey(
@@ -27,6 +34,10 @@ async function deriveRoomAesKey(roomId) {
 
 export async function encryptRoomMessage(plainText, roomId) {
   if (!window.crypto?.subtle) return null;
+  const ecdhRoomKey = await getCachedRoomSessionKey(roomId);
+  if (ecdhRoomKey) {
+    return encryptWithAesGcmKey(plainText, ecdhRoomKey);
+  }
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveRoomAesKey(roomId);
   const cipherBuf = await window.crypto.subtle.encrypt(
@@ -40,6 +51,14 @@ export async function encryptRoomMessage(plainText, roomId) {
 
 export async function decryptRoomMessage(encryptedPayload, roomId) {
   if (!encryptedPayload?.iv || !encryptedPayload?.ciphertext || !window.crypto?.subtle) return null;
+  const ecdhRoomKey = await getCachedRoomSessionKey(roomId);
+  if (ecdhRoomKey) {
+    try {
+      return await decryptWithAesGcmKey(encryptedPayload, ecdhRoomKey);
+    } catch {
+      // Fallback to legacy PBKDF2 decryption for older messages
+    }
+  }
   try {
     const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const key = await deriveRoomAesKey(roomId);
@@ -191,11 +210,35 @@ const btn = {
   gap: '0.4rem',
 };
 
-/* 1. E2EE Security Code & Toggle Modal */
-export const E2EEVerifyModal = ({ group, onUpdated, onClose }) => {
+/* 1. E2EE Security Code & ECDH P-256 Key Exchange Modal */
+export const E2EEVerifyModal = ({ group, currentUserId, onUpdated, onClose }) => {
   const [enabled, setEnabled] = useState(group?.e2eeEnabled !== false);
   const [safetyNumbers, setSafetyNumbers] = useState('');
+  const [membersKeys, setMembersKeys] = useState([]);
+  const [myFingerprint, setMyFingerprint] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const loadAndExchangeKeys = async () => {
+    try {
+      if (currentUserId) {
+        const identity = await ensureIdentityKeypair(currentUserId);
+        if (identity?.publicJwk) {
+          setMyFingerprint(identity.fingerprint || '');
+          await api.publishChatPublicKey(identity.publicJwk, identity.fingerprint).catch(() => {});
+        }
+      }
+      const bundleRes = await api.getRoomE2EEBundle(group._id);
+      if (bundleRes?.success && bundleRes.data) {
+        setMembersKeys(bundleRes.data.members || []);
+        if (bundleRes.data.safetyNumbers) setSafetyNumbers(bundleRes.data.safetyNumbers);
+        if (currentUserId && bundleRes.data.e2eeEnabled) {
+          await resolveRoomSessionKey(group._id, currentUserId, bundleRes.data, async (wrappedKeys) => {
+            await api.wrapRoomE2EEKeys(group._id, wrappedKeys).catch(() => {});
+          });
+        }
+      }
+    } catch { }
+  };
 
   const syncE2EE = async (nextState) => {
     setBusy(true);
@@ -203,8 +246,9 @@ export const E2EEVerifyModal = ({ group, onUpdated, onClose }) => {
       const res = await api.toggleRoomE2EE(group._id, nextState);
       if (res?.success) {
         setEnabled(res.e2eeEnabled);
-        setSafetyNumbers(res.safetyNumbers || '');
+        if (res.safetyNumbers) setSafetyNumbers(res.safetyNumbers);
         if (onUpdated) onUpdated(res.e2eeEnabled);
+        await loadAndExchangeKeys();
       }
     } finally {
       setBusy(false);
@@ -212,30 +256,52 @@ export const E2EEVerifyModal = ({ group, onUpdated, onClose }) => {
   };
 
   useEffect(() => {
-    syncE2EE(group?.e2eeEnabled !== false);
-  }, [group?._id]);
+    loadAndExchangeKeys();
+  }, [group?._id, currentUserId]);
+
+  const verifiedMemberCount = membersKeys.filter((m) => Boolean(m.publicKey)).length;
 
   return (
     <div style={backdrop} onClick={onClose}>
       <div style={card} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
-            <ShieldCheck size={18} color="#22c55e" /> End-to-End Encryption (E2EE)
+            <ShieldCheck size={18} color="#22c55e" /> End-to-End Encryption (ECDH P-256)
           </div>
           <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={18} /></button>
         </div>
         <p style={{ fontSize: '0.82rem', color: '#94a3b8', marginBottom: '0.85rem' }}>
-          When enabled, messages in <strong>{group?.name}</strong> are encrypted client-side with WebCrypto AES-GCM before leaving your device.
+          Messages in <strong>{group?.name}</strong> use browser-generated <strong>ECDH P-256</strong> key exchange and 256-bit <strong>AES-GCM</strong> encryption. Private keys stay solely in your device IndexedDB.
         </p>
-        <div style={{ padding: '0.85rem', borderRadius: '12px', background: 'rgba(30,41,59,0.65)', marginBottom: '0.9rem' }}>
-          <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginBottom: '0.35rem', fontWeight: 700 }}>SECURITY VERIFICATION CODE</div>
-          <div style={{ fontFamily: 'monospace', fontSize: '0.95rem', letterSpacing: '0.1rem', color: '#4ade80', wordBreak: 'break-word' }}>
-            {safetyNumbers || 'Calculating safety fingerprint...'}
+        <div style={{ padding: '0.85rem', borderRadius: '12px', background: 'rgba(30,41,59,0.65)', marginBottom: '0.75rem' }}>
+          <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginBottom: '0.35rem', fontWeight: 700 }}>60-DIGIT ROOM SAFETY CODE</div>
+          <div style={{ fontFamily: 'monospace', fontSize: '0.92rem', letterSpacing: '0.09rem', color: '#4ade80', wordBreak: 'break-word' }}>
+            {safetyNumbers || 'Generating cryptographic safety fingerprint...'}
           </div>
+          {myFingerprint && (
+            <div style={{ marginTop: '0.55rem', fontSize: '0.72rem', color: '#94a3b8' }}>
+              Your Device Key Fingerprint: <span style={{ color: '#e2e8f0', fontFamily: 'monospace' }}>{myFingerprint.slice(0, 29)}...</span>
+            </div>
+          )}
         </div>
+        {membersKeys.length > 0 && (
+          <div style={{ padding: '0.65rem 0.85rem', borderRadius: '10px', background: 'rgba(15,23,42,0.55)', border: '1px solid rgba(148,163,184,0.16)', marginBottom: '0.85rem', maxHeight: '140px', overflowY: 'auto' }}>
+            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', marginBottom: '0.4rem' }}>
+              EXCHANGED MEMBER KEYS ({verifiedMemberCount}/{membersKeys.length})
+            </div>
+            {membersKeys.map((m) => (
+              <div key={m.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', padding: '0.2rem 0' }}>
+                <span style={{ color: '#e2e8f0' }}>{m.name}</span>
+                <span style={{ color: m.publicKey ? '#4ade80' : '#f59e0b', fontSize: '0.72rem', fontWeight: 600 }}>
+                  {m.publicKey ? '✓ ECDH Key Ready' : 'Awaiting Online Key Sync'}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>
-            Status: <strong style={{ color: enabled ? '#4ade80' : '#94a3b8' }}>{enabled ? 'Encrypted (AES-GCM)' : 'Standard'}</strong>
+            Status: <strong style={{ color: enabled ? '#4ade80' : '#94a3b8' }}>{enabled ? 'Encrypted (ECDH + AES-256)' : 'Standard'}</strong>
           </span>
           <button type="button" disabled={busy} onClick={() => syncE2EE(!enabled)} style={{ ...btn, background: enabled ? '#dc2626' : '#16a34a' }}>
             <Lock size={14} /> {enabled ? 'Disable E2EE' : 'Enable E2EE'}
