@@ -69,6 +69,17 @@ function formatDateISO(d) {
   return `${year}-${month}-${day}`;
 }
 
+function getInvoiceCustomerName(inv) {
+  return (inv?.customer?.name || inv?.customer?.businessName || '').trim();
+}
+
+function getInvoiceDueAmount(inv) {
+  if (!inv) return 0;
+  return inv.balanceDue != null
+    ? Number(inv.balanceDue)
+    : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
+}
+
 export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onModalOpened = null, companyEntity = 'Elite Digital Print', embedded = false }) {
   const [expenses, setExpenses] = useState([]);
   const [expenseSortState, setExpenseSortState] = useState({ columnKey: 'date', order: 'desc' });
@@ -595,17 +606,32 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
     try {
       const [cRes, iRes, vRes, fvRes] = await Promise.allSettled([
         api.getBillingCustomers(companyEntity),
-        api.getBillingInvoices({ companyEntity, limit: 250 }),
+        api.getBillingInvoices({ companyEntity, limit: 5000 }),
         api.getVendors(),
         api.getFabricVendors()
       ]);
 
       const customers = cRes.status === 'fulfilled' && cRes.value ? (cRes.value.data || cRes.value || []) : [];
-      const invoices = iRes.status === 'fulfilled' && iRes.value ? (iRes.value.data || iRes.value || []) : [];
+      const invPayload = iRes.status === 'fulfilled' && iRes.value ? iRes.value : null;
+      let invList = invPayload
+        ? (Array.isArray(invPayload) ? invPayload : (Array.isArray(invPayload.data) ? [...invPayload.data] : []))
+        : [];
+      const totalPages = Number(invPayload?.pages || 1);
+      if (totalPages > 1) {
+        const extraPages = await Promise.allSettled(
+          Array.from({ length: totalPages - 1 }, (_, i) =>
+            api.getBillingInvoices({ companyEntity, page: i + 2, limit: 5000 })
+          )
+        );
+        extraPages.forEach((pRes) => {
+          if (pRes.status === 'fulfilled' && Array.isArray(pRes.value?.data)) {
+            invList = invList.concat(pRes.value.data);
+          }
+        });
+      }
       const vendors = vRes.status === 'fulfilled' && vRes.value ? (Array.isArray(vRes.value) ? vRes.value : (vRes.value.data || [])) : [];
       const fabricVendors = fvRes.status === 'fulfilled' && fvRes.value ? (Array.isArray(fvRes.value) ? fvRes.value : (fvRes.value.data || [])) : [];
 
-      const invList = Array.isArray(invoices) ? invoices : [];
       setAllInvoices(invList);
 
       // Build consolidated party list
@@ -615,7 +641,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
         if (name && !partyMap.has(name.toLowerCase())) {
           partyMap.set(name.toLowerCase(), {
             name,
-            businessName: c.businessName || '',
+            businessName: (c.businessName || '').trim(),
             phone: c.phone || '',
             pendingCount: 0,
             pendingAmount: 0
@@ -624,19 +650,19 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
       });
 
       invList.forEach(inv => {
-        const cName = (inv.customer?.name || '').trim();
+        const cName = getInvoiceCustomerName(inv);
         if (cName) {
           const key = cName.toLowerCase();
           if (!partyMap.has(key)) {
             partyMap.set(key, {
               name: cName,
-              businessName: inv.customer?.businessName || '',
+              businessName: (inv.customer?.businessName || '').trim(),
               phone: inv.customer?.phone || '',
               pendingCount: 0,
               pendingAmount: 0
             });
           }
-          const due = inv.balanceDue != null ? Number(inv.balanceDue) : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
+          const due = getInvoiceDueAmount(inv);
           if (inv.paymentStatus !== 'PAID' && due > 0) {
             const entry = partyMap.get(key);
             entry.pendingCount = (entry.pendingCount || 0) + 1;
@@ -745,16 +771,15 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
   const currentPartyInvoices = React.useMemo(() => {
     if (!selectedParty) return [];
     const partyNameLower = selectedParty.trim().toLowerCase();
-    const invs = (allInvoices || []).filter(inv => {
-      const cName = (inv.customer?.name || '').trim().toLowerCase();
-      return cName === partyNameLower;
-    });
+    const invs = (allInvoices || []).filter(inv => (
+      getInvoiceCustomerName(inv).toLowerCase() === partyNameLower
+    ));
 
     const filtered = showAllPartyInvoices 
       ? invs 
       : invs.filter(inv => {
           const isSelected = !!selectedInvoicesMap[inv._id]?.selected;
-          const due = inv.balanceDue != null ? Number(inv.balanceDue) : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
+          const due = getInvoiceDueAmount(inv);
           return isSelected || (inv.paymentStatus !== 'PAID' && due > 0);
         });
 
@@ -804,8 +829,8 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
     // Get all unpaid invoices for this party sorted oldest first
     const pendingInvs = (allInvoices || [])
       .filter(inv => {
-        const cName = (inv.customer?.name || '').trim().toLowerCase();
-        const due = inv.balanceDue != null ? Number(inv.balanceDue) : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
+        const cName = getInvoiceCustomerName(inv).toLowerCase();
+        const due = getInvoiceDueAmount(inv);
         return cName === partyNameLower && inv.paymentStatus !== 'PAID' && due > 0;
       })
       .sort((a, b) => {
@@ -824,13 +849,13 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
     while (remaining > 0.001 && unallocatedInvs.length > 0) {
       // 1. Check if any single remaining invoice has due exactly equal to remaining
       const exactMatchIdx = unallocatedInvs.findIndex(inv => {
-        const due = Math.round((inv.balanceDue != null ? Number(inv.balanceDue) : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0))) * 100) / 100;
+        const due = Math.round(getInvoiceDueAmount(inv) * 100) / 100;
         return Math.abs(due - remaining) < 0.01;
       });
 
       if (exactMatchIdx !== -1) {
         const matchedInv = unallocatedInvs.splice(exactMatchIdx, 1)[0];
-        const due = Math.round((matchedInv.balanceDue != null ? Number(matchedInv.balanceDue) : Math.max(0, Number(matchedInv.grandTotal || 0) - Number(matchedInv.paidAmount || 0))) * 100) / 100;
+        const due = Math.round(getInvoiceDueAmount(matchedInv) * 100) / 100;
         newMap[matchedInv._id] = {
           selected: true,
           payingAmount: due,
@@ -842,7 +867,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
 
       // 2. Otherwise take the oldest unallocated invoice
       const oldestInv = unallocatedInvs.shift();
-      const due = Math.round((oldestInv.balanceDue != null ? Number(oldestInv.balanceDue) : Math.max(0, Number(oldestInv.grandTotal || 0) - Number(oldestInv.paidAmount || 0))) * 100) / 100;
+      const due = Math.round(getInvoiceDueAmount(oldestInv) * 100) / 100;
       if (due <= 0) continue;
 
       if (remaining >= due) {
@@ -902,7 +927,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
     const invId = inv._id;
     const isCurrentlySelected = !!selectedInvoicesMap[invId]?.selected;
     const newSelected = !isCurrentlySelected;
-    const due = inv.balanceDue != null ? Number(inv.balanceDue) : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
+    const due = getInvoiceDueAmount(inv);
 
     const updatedMap = {
       ...selectedInvoicesMap,
@@ -939,8 +964,8 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
     const partyNameLower = selectedParty.trim().toLowerCase();
     const pendingInvs = (allInvoices || [])
       .filter(inv => {
-        const cName = (inv.customer?.name || '').trim().toLowerCase();
-        const due = inv.balanceDue != null ? Number(inv.balanceDue) : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
+        const cName = getInvoiceCustomerName(inv).toLowerCase();
+        const due = getInvoiceDueAmount(inv);
         return cName === partyNameLower && inv.paymentStatus !== 'PAID' && due > 0;
       })
       .sort((a, b) => {
@@ -952,7 +977,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
 
     const newMap = {};
     pendingInvs.forEach(inv => {
-      const due = inv.balanceDue != null ? Number(inv.balanceDue) : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
+      const due = getInvoiceDueAmount(inv);
       newMap[inv._id] = {
         selected: true,
         payingAmount: due,
@@ -3184,7 +3209,7 @@ export default function DigitalPrintExpenseModule({ autoOpenCreate = false, onMo
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '220px', overflowY: 'auto', paddingRight: '4px' }}>
                           {currentPartyInvoices.map((inv, idx) => {
                             const isSelected = !!selectedInvoicesMap[inv._id]?.selected;
-                            const due = inv.balanceDue != null ? Number(inv.balanceDue) : Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0));
+                            const due = getInvoiceDueAmount(inv);
                             const isPaid = inv.paymentStatus === 'PAID' || due <= 0;
                             const payingAmt = selectedInvoicesMap[inv._id]?.payingAmount ?? (isSelected ? due : '');
                             const invDate = inv.invoiceDate || inv.createdAt;

@@ -4242,6 +4242,10 @@ const createCustomer = async (req, res) => {
     if (!name || !String(name).trim()) {
       return res.status(400).json({ success: false, error: 'Customer Name is required.' });
     }
+    req.body.name = String(name).trim();
+    if (req.body.businessName !== undefined) {
+      req.body.businessName = String(req.body.businessName || '').trim();
+    }
     if (phone && String(phone).trim()) {
       const cleanPhone = String(phone).trim().replace(/[\s\-+]/g, '');
       if (!/^\d{10,12}$/.test(cleanPhone)) {
@@ -4268,6 +4272,12 @@ const updateCustomer = async (req, res) => {
     const { name, phone, gstin } = req.body;
     if (name !== undefined && !String(name).trim()) {
       return res.status(400).json({ success: false, error: 'Customer Name cannot be empty.' });
+    }
+    if (name !== undefined) {
+      req.body.name = String(name).trim();
+    }
+    if (req.body.businessName !== undefined) {
+      req.body.businessName = String(req.body.businessName || '').trim();
     }
     if (phone && String(phone).trim()) {
       const cleanPhone = String(phone).trim().replace(/[\s\-+]/g, '');
