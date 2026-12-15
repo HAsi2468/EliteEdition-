@@ -1403,5 +1403,6 @@ module.exports = {
   postScheduledMorningShiftReport,
   postScheduledNightShiftReportIfActive,
   postExecutiveSummaryReportToGroup,
+  postToEdpPrintingGroup,
   processEdpPrintingMessage,
 };

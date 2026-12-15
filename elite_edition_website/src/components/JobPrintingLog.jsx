@@ -6,8 +6,10 @@ import {
   X, Download, Eye, Layers3, Activity, Tag, Sparkles, FileText, ArrowUpFromLine, ArrowDownToLine,
   Zap, Droplets, TrendingUp, BarChart3, ListFilter, PlayCircle,
   ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ArrowUpDown, History, Filter, FileSpreadsheet,
-  QrCode, Flame, ArrowRight
+  QrCode, Flame, ArrowRight, ClipboardList
 } from 'lucide-react';
+import { LiveMachineQueueBoard } from './edp/LiveMachineQueueBoard';
+import { PrintShiftChecklistPanel } from './edp/PrintShiftChecklistPanel';
 import { triggerPushNotification, triggerGlobalDataRefresh } from './NotificationToast';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY, toLocalYMD, formatForInputDate } from '../utils/dateUtils';
 import { matchSearchQuery } from '../utils/searchUtils';
@@ -1958,6 +1960,14 @@ export default function JobPrintingLog() {
 
         <button
           type="button"
+          onClick={() => setActiveView('checklist')}
+          className={`glass-subtab-btn ${activeView === 'checklist' ? 'active' : ''}`}
+        >
+          <ClipboardList size={15} /> <span>Shift Checklist &amp; Meters</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => {
             setActiveView('reports');
             fetchArchiveLogs(archiveDateStart, archiveDateEnd);
@@ -2141,9 +2151,25 @@ export default function JobPrintingLog() {
         </div>
       )}
 
+      {/* ── SHIFT CHECKLIST & METERS VIEW (When activeView === 'checklist') ── */}
+      {activeView === 'checklist' && (
+        <PrintShiftChecklistPanel
+          operatorsList={operatorsList}
+        />
+      )}
+
       {/* ── BATCH QUEUE VIEW (When activeView === 'queue') ── */}
       {activeView === 'queue' && (
-        <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem', borderLeft: '4px solid #f59e0b' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+          <LiveMachineQueueBoard
+            onAssignAndStart={(job, machineName) => {
+              handleSelectJobForForm(job);
+              if (machineName) {
+                setForm((prev) => ({ ...prev, machineName }));
+              }
+            }}
+          />
+          <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem', borderLeft: '4px solid #f59e0b' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.8rem' }}>
             <div>
               <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -2323,6 +2349,7 @@ export default function JobPrintingLog() {
                 )}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}

@@ -314,6 +314,39 @@ export const reportsApi = {
     return request(`/digital-print/dashboard${qs}`);
   },
 
+  // ─── EDP Live Machine Queue & Shift Checklist ──────────────────────────────
+  async getPrintMachineBoard() {
+    return request('/digital-print/machine-board');
+  },
+
+  async updatePrintMachineStatus(machineName, payload) {
+    return request(`/digital-print/machines/${encodeURIComponent(machineName)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async reorderPrintMachineQueue(updates) {
+    return request('/digital-print/queue/reorder', {
+      method: 'PATCH',
+      body: JSON.stringify({ updates }),
+    });
+  },
+
+  async getPrintShiftChecklists(params = {}) {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') query.append(k, v); });
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return request(`/digital-print/shift-checklists${qs}`);
+  },
+
+  async savePrintShiftChecklist(payload) {
+    return request('/digital-print/shift-checklists', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   // ─── Analytics ──────────────────────────────────────────────────────────────
   async getVariantAnalytics(params = {}) {
     const query = new URLSearchParams();
