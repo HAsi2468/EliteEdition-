@@ -44,6 +44,20 @@ test('parseEdpPrintingCommand handles shift, range, stock, scorecard, and langua
   const yesterday = addDaysToYmd(today, -1);
 
   assert.deepEqual(parseEdpPrintingCommand('status'), { type: 'status', lang: null });
+  assert.deepEqual(parseEdpPrintingCommand('queue'), { type: 'queue', lang: null });
+  assert.deepEqual(parseEdpPrintingCommand('checklist'), { type: 'checklist', shift: null, date: null, lang: null });
+  assert.deepEqual(parseEdpPrintingCommand('checklist morning yesterday'), {
+    type: 'checklist',
+    shift: 'Morning',
+    date: yesterday,
+    lang: null,
+  });
+  assert.deepEqual(parseEdpPrintingCommand('meter 14-12-2026'), {
+    type: 'checklist',
+    shift: null,
+    date: '2026-12-14',
+    lang: null,
+  });
   assert.deepEqual(parseEdpPrintingCommand('summary'), {
     type: 'report',
     dateStart: today,

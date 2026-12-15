@@ -125,6 +125,8 @@ const BOT_GROUP_MANUALS = [
       '• `report` / `today` · `morning` · `night` · `yesterday` · `week` · `month`',
       '• `10-12-2026` or `01-12-2026 to 10-12-2026` → Any custom date or range',
       '• `summary` / `kpi` → Fast text-only Printing KPIs *(no PDF)*',
+      '• `checklist` · `checklist morning` · `checklist night` · `checklist yesterday` · `checklist 14-12-2026` · `meter` · `ink lock` → Full Shift Checklist, Electricity Meters & Stock Snapshot',
+      '• `queue` → Live GRANDO / PRINTDOT Machine Status & Job Queue',
       '',
       '3️⃣ **Consumables & Operator Scorecards:**',
       '• `paper` · `ink` · `stock` → Live Paper Rolls & Ink Stock + Reorder Alerts',

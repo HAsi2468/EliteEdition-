@@ -3,7 +3,11 @@ const path = require('path');
 const mongoose = require('mongoose');
 const { ChatRoom, ChatMessage, user: User } = require('../db/models');
 const JobPrintLog = require('../db/models/jobPrintLog.model');
+const JobCard = require('../db/models/jobCard.model');
+const PrintMachineState = require('../db/models/printMachineState.model');
+const PrintShiftChecklist = require('../db/models/printShiftChecklist.model');
 const RawMaterialTransaction = require('../db/models/rawMaterialTransaction.model');
+const { buildShiftChecklistChatSummary } = require('../utils/printShiftChecklistSummary');
 const { dispatchChatMessage } = require('../controllers/chatController');
 const { generateCombinedExecutiveReport } = require('../controllers/fabric.controller');
 const { getRedisClient } = require('../db/redisClient');
@@ -1156,6 +1160,28 @@ function parseEdpPrintingCommand(rawText) {
   if (/^(?:status|schedule|info)$/i.test(lower)) {
     return { type: 'status', lang: inlineLang };
   }
+  if (/^(?:queue|machine\s+queue|machine\s+status|machines\s+status)$/i.test(lower)) {
+    return { type: 'queue', lang: inlineLang };
+  }
+  if (/^(?:checklist|shift\s+checklist|meter|meters|electricity|ink\s*lock)(?:\s+(morning|night))?(?:\s+(today|yesterday|\d{1,4}[-/]\d{1,2}[-/]\d{1,4}))?$/i.test(lower)
+    || /^(?:morning|night)\s+(?:checklist|shift\s+checklist|meter|meters|electricity)(?:\s+(today|yesterday|\d{1,4}[-/]\d{1,2}[-/]\d{1,4}))?$/i.test(lower)) {
+    const shiftMatch = lower.match(/\b(morning|night)\b/i);
+    const dateTokenMatch = lower.match(/(\d{1,4}[-/]\d{1,2}[-/]\d{1,4})/);
+    let targetDate = null;
+    if (dateTokenMatch) {
+      targetDate = normalizeDateToken(dateTokenMatch[1]);
+    } else if (/\byesterday\b/i.test(lower)) {
+      targetDate = yesterdayYmd;
+    } else if (/\btoday\b/i.test(lower)) {
+      targetDate = todayYmd;
+    }
+    return {
+      type: 'checklist',
+      shift: shiftMatch ? (shiftMatch[1].toLowerCase() === 'night' ? 'Night' : 'Morning') : null,
+      date: targetDate,
+      lang: inlineLang,
+    };
+  }
   if (/^(?:paper(?:\s+stock)?|rolls|पेपर|કાગળ)$/i.test(lower)) {
     return { type: 'stock', focus: 'paper', lang: inlineLang };
   }
@@ -1290,12 +1316,91 @@ async function processEdpPrintingMessage({ room, message, user, io = null }) {
             `💬 **Commands:**`,
             `• \`report\` / \`today\` · \`morning\` · \`night\` · \`yesterday\` · \`week\` · \`month\``,
             `• \`summary\` *(fast text KPIs)* · \`paper\` · \`ink\` · \`stock\``,
+            `• \`checklist\` · \`checklist morning\` · \`checklist night\` · \`checklist yesterday\` · \`checklist 14-12-2026\` · \`meter\` · \`ink lock\``,
+            `• \`queue\` *(live GRANDO / PRINTDOT machine status & queue)*`,
             `• \`operators\` · \`scorecard week\` · \`scorecard current week\` · \`scorecard month\` · \`scorecard current month\``,
             `• 🌐 **Language:** \`hindi\` · \`gujarati\` · \`english\` *(or add e.g. \`report hindi\`)*`,
           ].join('\n'),
           replyTo: message._id,
           io,
         });
+        return;
+      }
+
+      if (cmd.type === 'queue') {
+        const states = await PrintMachineState.find({}).sort({ machineName: 1 }).lean();
+        const pendingCards = await JobCard.find({
+          department: { $in: ['digital_print', 'Elite Digital Print', ''] },
+          printStatus: { $ne: 'Printing Done' },
+        })
+          .select('jobNo machineName party pendingPrintMtr totalMtr printMtr queuePriority queueOrder pass')
+          .lean();
+
+        const grouped = {};
+        let unassignedCount = 0;
+        let unassignedMtr = 0;
+        pendingCards.forEach((j) => {
+          const mtr = j.pendingPrintMtr != null && Number(j.pendingPrintMtr) > 0
+            ? Number(j.pendingPrintMtr)
+            : Math.max(0, (Number(j.totalMtr) || 0) - (Number(j.printMtr) || 0));
+          const mach = String(j.machineName || '').trim().toUpperCase();
+          if (!mach) {
+            unassignedCount += 1;
+            unassignedMtr += mtr;
+          } else {
+            if (!grouped[mach]) grouped[mach] = [];
+            grouped[mach].push({ ...j, pendingMtr: mtr });
+          }
+        });
+
+        const lines = ['🖨️ **LIVE MACHINE STATUS & QUEUE:**'];
+        const machineNames = Array.from(new Set(['GRANDO', 'PRINTDOT', ...states.map((s) => s.machineName.toUpperCase())]));
+        machineNames.forEach((m) => {
+          const st = states.find((s) => String(s.machineName).toUpperCase() === m);
+          const q = grouped[m] || [];
+          const qMtr = q.reduce((s, x) => s + x.pendingMtr, 0);
+          const statusStr = st?.status || 'Idle';
+          const activeStr = st?.status === 'Running' && st?.activeJobNo ? ` (#${st.activeJobNo})` : '';
+          lines.push(`• **${m}:** ${statusStr}${activeStr} · Queue: **${q.length} jobs** (${qMtr.toFixed(0)} m)`);
+          q.slice(0, 3).forEach((j, idx) => {
+            lines.push(`   ${idx + 1}. #${j.jobNo} [${j.queuePriority || 'Normal'}] · ${j.party || 'Party'} · ${j.pendingMtr.toFixed(0)}m (${j.pass || '1P'})`);
+          });
+        });
+        lines.push(`• **Unassigned Pending:** ${unassignedCount} jobs (${unassignedMtr.toFixed(0)} m)`);
+        await postToEdpPrintingGroup({ content: lines.join('\n'), replyTo: message._id, io });
+        return;
+      }
+
+      if (cmd.type === 'checklist') {
+        const query = {};
+        if (cmd.date) query.date = cmd.date;
+        if (cmd.shift) query.shift = cmd.shift;
+
+        let checklistDoc = null;
+        if (Object.keys(query).length > 0) {
+          checklistDoc = await PrintShiftChecklist.findOne(query).sort({ updated_at: -1, created_at: -1 }).lean();
+        } else {
+          const todayIst = getIstComponents().ymd;
+          checklistDoc = await PrintShiftChecklist.findOne({ date: todayIst }).sort({ updated_at: -1, created_at: -1 }).lean()
+            || await PrintShiftChecklist.findOne({}).sort({ date: -1, updated_at: -1, created_at: -1 }).lean();
+        }
+
+        if (!checklistDoc) {
+          await postToEdpPrintingGroup({
+            content: `ℹ️ No Digital Printing Shift Checklist found${cmd.date ? ` for **${cmd.date}**` : ''}${cmd.shift ? ` (${cmd.shift} Shift)` : ''}. Submit it in **Printing Department → Shift Checklist & Meters**.`,
+            replyTo: message._id,
+            io,
+          });
+          return;
+        }
+
+        const stageTitle = checklistDoc.stage === 'completed'
+          ? 'END SHIFT / COMPLETED'
+          : checklistDoc.stage === 'start_submitted'
+            ? 'START SHIFT'
+            : 'DRAFT';
+        const summary = buildShiftChecklistChatSummary(checklistDoc, stageTitle);
+        await postToEdpPrintingGroup({ content: summary, replyTo: message._id, io });
         return;
       }
 
