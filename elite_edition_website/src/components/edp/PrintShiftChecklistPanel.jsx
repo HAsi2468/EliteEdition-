@@ -329,6 +329,18 @@ export function PrintShiftChecklistPanel({ currentUser, operatorsList = [] }) {
   };
 
   const handleSubmit = async (action) => {
+    if (action === 'submit_start') {
+      if (form.electricity.grando.startKwh === '' || form.electricity.printdot.startKwh === '') {
+        triggerEliteAlert('Please enter Start Meter Reading (kWh) for both GRANDO and PRINTDOT before submitting Start Shift.', 'error');
+        return;
+      }
+    }
+    if (action === 'submit_end') {
+      if (form.electricity.grando.endKwh === '' || form.electricity.printdot.endKwh === '') {
+        triggerEliteAlert('Please enter End Meter Reading (kWh) for both GRANDO and PRINTDOT before closing Shift.', 'error');
+        return;
+      }
+    }
     setSaving(true);
     try {
       const payload = {
@@ -549,7 +561,7 @@ export function PrintShiftChecklistPanel({ currentUser, operatorsList = [] }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.75rem', borderRadius: '10px', background: 'rgba(15,23,42,0.5)' }}>
             <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#38bdf8' }}>MACHINE 1 (GRANDO) ELECTRICITY METER</div>
             <label style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
-              Start Meter Reading (kWh)
+              Start Meter Reading (kWh) <span style={{ color: '#ef4444' }}>*</span>
               <input
                 type="number"
                 step="0.01"
@@ -568,7 +580,7 @@ export function PrintShiftChecklistPanel({ currentUser, operatorsList = [] }) {
               onSelectFile={(f) => handlePhotoUpload('g_start', f, (url) => setForm((p) => ({ ...p, electricity: { ...p.electricity, grando: { ...p.electricity.grando, startPhotoUrl: url } } })))}
             />
             <label style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: 4 }}>
-              End Meter Reading (kWh)
+              End Meter Reading (kWh) <span style={{ color: '#ef4444' }}>*</span>
               <input
                 type="number"
                 step="0.01"
@@ -592,7 +604,7 @@ export function PrintShiftChecklistPanel({ currentUser, operatorsList = [] }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.75rem', borderRadius: '10px', background: 'rgba(15,23,42,0.5)' }}>
             <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#c084fc' }}>MACHINE 2 (PRINTDOT) ELECTRICITY METER</div>
             <label style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
-              Start Meter Reading (kWh)
+              Start Meter Reading (kWh) <span style={{ color: '#ef4444' }}>*</span>
               <input
                 type="number"
                 step="0.01"
@@ -611,7 +623,7 @@ export function PrintShiftChecklistPanel({ currentUser, operatorsList = [] }) {
               onSelectFile={(f) => handlePhotoUpload('p_start', f, (url) => setForm((p) => ({ ...p, electricity: { ...p.electricity, printdot: { ...p.electricity.printdot, startPhotoUrl: url } } })))}
             />
             <label style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: 4 }}>
-              End Meter Reading (kWh)
+              End Meter Reading (kWh) <span style={{ color: '#ef4444' }}>*</span>
               <input
                 type="number"
                 step="0.01"
@@ -743,7 +755,7 @@ export function PrintShiftChecklistPanel({ currentUser, operatorsList = [] }) {
             <tbody>
               {['58', '56', '44', '38'].map((w) => (
                 <tr key={w} style={{ borderBottom: '1px solid rgba(148,163,184,0.1)' }}>
-                  <td style={{ padding: '6px', fontWeight: 800, color: '#f8fafc' }}>{w}"</td>
+                  <td style={{ padding: '6px', fontWeight: 800, color: '#f8fafc' }}>{w}&Prime;</td>
                   {['aPlusPlus', 'aPlus', 'a'].map((grade) => (
                     <td key={grade} style={{ padding: '4px' }}>
                       <input
