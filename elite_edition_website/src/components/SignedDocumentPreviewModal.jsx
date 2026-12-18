@@ -456,19 +456,30 @@ export default function SignedDocumentPreviewModal({
         >
           {images[activeImageIdx] ? (
             /\.pdf(\?|$)/i.test(images[activeImageIdx]) || String(images[activeImageIdx]).startsWith('data:application/pdf') ? (
-              <iframe
-                src={images[activeImageIdx]}
-                title={`Document PDF ${activeImageIdx + 1}`}
-                style={{
-                  width: '100%',
-                  height: '66vh',
-                  minHeight: '460px',
-                  border: 'none',
-                  borderRadius: '8px',
-                  background: '#ffffff',
-                  boxShadow: '0 10px 35px rgba(0,0,0,0.5)'
-                }}
-              />
+              <div style={{ width: '100%', height: '66vh', minHeight: '460px', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <iframe
+                  src={images[activeImageIdx]}
+                  title={`Document PDF ${activeImageIdx + 1}`}
+                  style={{
+                    flex: 1,
+                    width: '100%',
+                    border: 'none',
+                    borderRadius: '8px',
+                    background: '#ffffff',
+                    boxShadow: '0 10px 35px rgba(0,0,0,0.5)'
+                  }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                  <a
+                    href={images[activeImageIdx]}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontSize: '0.74rem', fontWeight: 700, color: '#93c5fd', textDecoration: 'none', padding: '2px 8px' }}
+                  >
+                    ↗ Open PDF in New Tab
+                  </a>
+                </div>
+              </div>
             ) : brokenImages[images[activeImageIdx]] ? (
             <div
               style={{
