@@ -1,4 +1,8 @@
 const RawMaterialTransaction = require('../db/models/rawMaterialTransaction.model');
+const {
+  resolveCanonicalCompanyEntity,
+  buildEdpEntityFilter,
+} = require('../config/company.constants');
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
@@ -98,7 +102,7 @@ const createInward = async (req, res) => {
 
     const transaction = new RawMaterialTransaction({
       type: 'INWARD',
-      companyEntity: companyEntity || compEntity,
+      companyEntity: companyEntity ? resolveCanonicalCompanyEntity(companyEntity, compEntity) : compEntity,
       challanNo,
       vendorName,
       materialName: String(materialName).trim(),
@@ -347,7 +351,7 @@ const createOutward = async (req, res) => {
     }
 
     // ── Stock Sufficiency Validation for Single Item ──
-    const targetComp = companyEntity || compEntity;
+    const targetComp = companyEntity ? resolveCanonicalCompanyEntity(companyEntity, compEntity) : compEntity;
     const stockCheck = await checkRawMaterialStockSufficiency(targetComp, [{
       materialName: String(materialName).trim(),
       color,
@@ -391,35 +395,16 @@ const createOutward = async (req, res) => {
 
 const resolveRawCompany = (req) => {
   const rawVal = req.query?.companyEntity || req.headers?.['x-company-id'] || req.companyEntity || req.query?.department || '';
-  const str = String(rawVal || '').trim();
-  if (!str || str.toLowerCase() === 'undefined' || str.toLowerCase() === 'null') return 'Elite Digital Print';
-  const clean = str.toLowerCase();
-  if (clean === 'elite_online' || clean === 'eon' || clean === 'elite online') return 'Elite Online';
-  if (clean === 'elite_edition' || clean === 'ee' || clean === 'elite edition') return 'Elite Edition';
-  if (clean === 'elite_fabtex' || clean === 'ef' || clean === 'elite fabtex') return 'Elite Fabtex';
-  if (clean === 'sobise' || clean === 'so') return 'Sobise';
-  if (clean === 'stitching' || clean === 'elite_stitching' || clean === 'es' || clean === 'elite stitching') return 'Elite Stitching';
-  if (clean === 'ethno_wear' || clean === 'ew' || clean === 'ethno wear') return 'Ethno wear';
-  if (clean === 'yamunaji' || clean === 'yj' || clean === 'yamuna ji') return 'Yamunaji';
-  if (clean === 'exedp' || clean === 'ex-edp') return 'EXEDP';
-  if (clean === 'all') return 'All';
-  return str;
+  return resolveCanonicalCompanyEntity(rawVal, 'Elite Digital Print');
 };
 
 const buildRawCompFilter = (companyEntity) => {
-  const norm = companyEntity ? String(companyEntity).trim() : 'Elite Digital Print';
+  const norm = resolveCanonicalCompanyEntity(companyEntity, 'Elite Digital Print');
   if (norm.toLowerCase() === 'all') {
     return {};
   }
-  if (['Elite Digital Print', 'Elite Digital Prints', 'EDP'].some(c => c.toLowerCase() === norm.toLowerCase())) {
-    return {
-      $or: [
-        { companyEntity: { $regex: /^(Elite Digital Print|Elite Digital Prints|EDP)$/i } },
-        { companyEntity: { $exists: false } },
-        { companyEntity: null },
-        { companyEntity: '' }
-      ]
-    };
+  if (norm === 'Elite Digital Print') {
+    return buildEdpEntityFilter({ includeUnset: true });
   }
   // Garment companies: strict companyEntity isolation and block any digital print consumables
   const escaped = norm.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');

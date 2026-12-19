@@ -368,7 +368,7 @@ export default function JobPrintingLog() {
         else if (mName.includes('magenta') || t.color === 'Magenta') targetP.M += q;
         else if (mName.includes('yellow') || t.color === 'Yellow') targetP.Y += q;
         else if (mName.includes('black') || t.color === 'Black') targetP.K += q;
-      } else if (mName.includes('paper') || t.panna) {
+      } else if (/^(?:a\+\+|a\+|a)$/i.test(mName.trim()) || mName.includes('paper') || mName.includes('sublimation') || mName.includes('butter') || t.panna) {
         const mtrVal = t.metersPerRoll || (t.notes ? (t.notes.match(/Mtr:\s*([\d.]+)/i) || [])[1] : '');
         targetPaperList.push({
           id: targetPaperList.length + 1,

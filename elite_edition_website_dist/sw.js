@@ -1,6 +1,6 @@
 // Service Worker for Elite Edition Enterprise ERP
 // High performance, offline-capable PWA with strict company data isolation
-const CACHE_VERSION = 'v3.0.0-dc8479d-1797594280188';
+const CACHE_VERSION = 'v3.0.0-5769783-1797665388249';
 const STATIC_CACHE = `elite-erp-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `elite-erp-runtime-${CACHE_VERSION}`;
 

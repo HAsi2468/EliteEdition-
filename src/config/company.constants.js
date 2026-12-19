@@ -129,6 +129,53 @@ function buildCompanyFilter(companyId) {
   };
 }
 
+/**
+ * Resolves any company alias (e.g. 'digital_print', 'edp', 'Elite Digital Prints')
+ * to the canonical stored `companyEntity` display name (e.g. 'Elite Digital Print').
+ */
+function resolveCanonicalCompanyEntity(input, fallback = 'Elite Digital Print') {
+  const str = String(input || '').trim();
+  if (!str || ['undefined', 'null'].includes(str.toLowerCase())) {
+    return fallback;
+  }
+  if (str.toLowerCase() === 'all') {
+    return 'All';
+  }
+  const norm = normalizeCompanyId(str);
+  return norm ? getCompanyEntityName(norm) : str;
+}
+
+/**
+ * Builds an alias-safe MongoDB filter matching all known `companyEntity` variants
+ * for Elite Digital Print ('Elite Digital Print', 'Elite Digital Prints', 'digital_print', 'EDP', etc.).
+ */
+function buildEdpEntityFilter({ includeUnset = true, field = 'companyEntity' } = {}) {
+  const edp = COMPANIES.find((c) => c.id === 'digital_print') || {
+    name: 'Elite Digital Print',
+    aliases: ['digital_print', 'edp', 'elite digital print', 'elite digital prints', 'digital print'],
+  };
+  const exactVariants = Array.from(new Set([
+    edp.name,
+    'Elite Digital Prints',
+    'EDP',
+    'Digital Print',
+    'Digital Prints',
+    ...(edp.aliases || []),
+  ]));
+  const orConditions = [
+    { [field]: { $in: exactVariants } },
+    { [field]: { $regex: /^(?:elite\s*digital\s*prints?|digital_print|digital\s*prints?|edp|elite_digital_print)$/i } },
+  ];
+  if (includeUnset) {
+    orConditions.push(
+      { [field]: { $exists: false } },
+      { [field]: null },
+      { [field]: '' }
+    );
+  }
+  return { $or: orConditions };
+}
+
 module.exports = {
   COMPANIES,
   COMPANY_IDS,
@@ -137,4 +184,6 @@ module.exports = {
   getCompanyById,
   getCompanyAliases,
   buildCompanyFilter,
+  resolveCanonicalCompanyEntity,
+  buildEdpEntityFilter,
 };

@@ -2,6 +2,8 @@ const FabricTransaction = require('../db/models/fabricTransaction.model');
 const FabricStockAdjustment = require('../db/models/fabricStockAdjustment.model');
 const PDFDocument = require('pdfkit');
 const { emitSocketEvent } = require('../utils/socketEmitHelper');
+const { buildEdpEntityFilter } = require('../config/company.constants');
+const { parseEdpPaperTx, parseEdpInkTx } = require('../utils/edpConsumablesParser');
 
 const _fabricReadCache = new Map();
 const _fabricReadInFlight = new Map();
@@ -2142,6 +2144,7 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
 
     const lotTransferExclude = { notes: { $not: /Lot Transfer|Lot Rebalance|\[Ref:\s*LT-/i } };
     const deptFilter = { department: 'digital_print' };
+    const edpCompFilter = buildEdpEntityFilter({ includeUnset: true });
 
     let inwardData = [];
     if (selectedReports.includes('inward')) {
@@ -2156,12 +2159,7 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     let challanData = [];
     if (selectedReports.includes('challan')) {
       challanData = await FabricChallan.find({
-        $or: [
-          { companyEntity: { $in: ['Elite Digital Print', 'Elite Digital Prints'] } },
-          { companyEntity: { $exists: false } },
-          { companyEntity: null },
-          { companyEntity: '' }
-        ],
+        ...edpCompFilter,
         ...dateFilter
       }).sort({ date: -1 }).lean();
     }
@@ -2308,17 +2306,9 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
         }
       }
 
-      const rawCompFilter = {
-        $or: [
-          { companyEntity: { $in: ['Elite Digital Print', 'Elite Digital Prints'] } },
-          { companyEntity: { $exists: false } },
-          { companyEntity: null },
-          { companyEntity: '' }
-        ]
-      };
       const finalRawFilter = Object.keys(rawMaterialDateFilter).length > 0
-        ? { $and: [rawCompFilter, rawMaterialDateFilter] }
-        : rawCompFilter;
+        ? { $and: [edpCompFilter, rawMaterialDateFilter] }
+        : edpCompFilter;
 
       rawMaterialLogs = await RawMaterialTransaction.find(finalRawFilter).sort({ date: -1, createdAt: -1 }).lean();
 
@@ -2579,14 +2569,6 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     const printdotTotal = printdot1Pass + printdot2Pass;
 
     // Ensure rawMaterialLogs are available even if 'machine' tab wasn't selected explicitly
-    const paperCompFilter = {
-      $or: [
-        { companyEntity: { $in: ['Elite Digital Print', 'Elite Digital Prints'] } },
-        { companyEntity: { $exists: false } },
-        { companyEntity: null },
-        { companyEntity: '' }
-      ]
-    };
     if (rawMaterialLogs.length === 0 && !(selectedReports.includes('machine') || selectedReports.includes('machine_print'))) {
       let fallbackRawDateFilter = {};
       if (dsStr || deStr) {
@@ -2605,8 +2587,8 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
         if (conds.length > 0) fallbackRawDateFilter = { $or: conds };
       }
       const qRawFilter = Object.keys(fallbackRawDateFilter).length > 0
-        ? { $and: [paperCompFilter, fallbackRawDateFilter] }
-        : paperCompFilter;
+        ? { $and: [edpCompFilter, fallbackRawDateFilter] }
+        : edpCompFilter;
       rawMaterialLogs = await RawMaterialTransaction.find(qRawFilter).sort({ date: -1, createdAt: -1 }).lean();
     }
 
@@ -2614,40 +2596,19 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     const paperPriorLogs = dsStr
       ? await RawMaterialTransaction.find({
           $and: [
-            paperCompFilter,
+            edpCompFilter,
             {
               $or: [
                 { date: { $lt: new Date(`${dsStr}T00:00:00.000`) } },
                 { date: { $lt: dsStr } }
               ]
             },
-            { materialName: /^(?:a\+\+|a\+|a)$|paper|sublimation/i }
+            { materialName: /^(?:a\+\+|a\+|a)$|paper|sublimation|butter/i }
           ]
         }).lean()
       : [];
 
-    const parsePaperTx = (t) => {
-      const mRaw = String(t.materialName || '').trim();
-      const mLower = mRaw.toLowerCase();
-      const isPaper = /^(a\+\+|a\+|a)$/i.test(mRaw) || /sublimation|butter\s*paper|\bpaper\b/i.test(mLower);
-      if (!isPaper) return null;
-
-      let grade = 'A++';
-      if (mLower.includes('butter')) {
-        grade = 'Butter Paper';
-      } else {
-        const combined = `${mRaw} ${t.paperQuality || ''}`.toLowerCase();
-        if (combined.includes('a++')) grade = 'A++';
-        else if (combined.includes('a+')) grade = 'A+';
-        else if (/\ba\b/i.test(combined) || combined.includes('(a)')) grade = 'A';
-      }
-
-      const pm = String(t.panna || '').match(/\d+/);
-      const pannaWidth = pm ? pm[0] : '58';
-      const rolls = Number(t.qty) || 0;
-      const mtr = Number(t.meters) || Number(t.totalMeters) || (rolls * (Number(t.metersPerRoll) || 0)) || 0;
-      return { grade, panna: pannaWidth, rolls, mtr, isInward: t.type === 'INWARD' };
-    };
+    const parsePaperTx = parseEdpPaperTx;
 
     const paperPannaStatsMap = {};
     const ensurePaperPannaBucket = (grade, panna) => {
@@ -2681,40 +2642,28 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     });
 
     (rawMaterialLogs || []).forEach(t => {
-      const mName = (t.materialName || '').toLowerCase();
-      const col = (t.color || '').toLowerCase();
-      const q = Number(t.qty) || 0;
-      const can = Number(t.canSize) || 1;
-      const vol = q * can;
-      const isNight = String(t.notes || t.shift || '').toLowerCase().includes('night');
-      const isTypeInward = t.type === 'INWARD';
+      const ink = parseEdpInkTx(t);
+      if (ink) {
+        const isNight = String(t.notes || t.shift || '').toLowerCase().includes('night');
+        const target = ink.isInward
+          ? (ink.machine === 'GRANDO' ? grandoInwardInk : printdotInwardInk)
+          : (ink.machine === 'GRANDO' ? (isNight ? grandoNightInk : grandoDayInk) : (isNight ? printdotNightInk : printdotDayInk));
+        if (ink.colorName === 'Cyan (C)') target.C += ink.liters;
+        else if (ink.colorName === 'Magenta (M)') target.M += ink.liters;
+        else if (ink.colorName === 'Yellow (Y)') target.Y += ink.liters;
+        else if (ink.colorName === 'Black (K)') target.K += ink.liters;
+        return;
+      }
 
-      if (mName.includes('grando') || mName.includes('printdot') || mName.includes('ink')) {
-        const isGrando = mName.includes('grando') || (!mName.includes('printdot'));
-        if (isTypeInward) {
-          const inwTarget = isGrando ? grandoInwardInk : printdotInwardInk;
-          if (mName.includes('cyan') || col.includes('cyan') || col === 'c') inwTarget.C += vol;
-          else if (mName.includes('magenta') || col.includes('magenta') || col === 'm') inwTarget.M += vol;
-          else if (mName.includes('yellow') || col.includes('yellow') || col === 'y') inwTarget.Y += vol;
-          else if (mName.includes('black') || col.includes('black') || col === 'k' || col === 'bk') inwTarget.K += vol;
+      const p = parsePaperTx(t);
+      if (p) {
+        const bucket = ensurePaperPannaBucket(p.grade, p.panna);
+        if (p.isInward) {
+          bucket.inwRolls += p.rolls;
+          bucket.inwMtr += p.mtr;
         } else {
-          const outTarget = isGrando ? (isNight ? grandoNightInk : grandoDayInk) : (isNight ? printdotNightInk : printdotDayInk);
-          if (mName.includes('cyan') || col.includes('cyan') || col === 'c') outTarget.C += vol;
-          else if (mName.includes('magenta') || col.includes('magenta') || col === 'm') outTarget.M += vol;
-          else if (mName.includes('yellow') || col.includes('yellow') || col === 'y') outTarget.Y += vol;
-          else if (mName.includes('black') || col.includes('black') || col === 'k' || col === 'bk') outTarget.K += vol;
-        }
-      } else {
-        const p = parsePaperTx(t);
-        if (p) {
-          const bucket = ensurePaperPannaBucket(p.grade, p.panna);
-          if (p.isInward) {
-            bucket.inwRolls += p.rolls;
-            bucket.inwMtr += p.mtr;
-          } else {
-            bucket.outRolls += p.rolls;
-            bucket.outMtr += p.mtr;
-          }
+          bucket.outRolls += p.rolls;
+          bucket.outMtr += p.mtr;
         }
       }
     });
@@ -2753,20 +2702,11 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     const grandTotPaperClMtr = paperPannaRows.reduce((s, r) => s + Math.max(0, r.clMtr), 0);
 
     // ── EXPENSES & FUNDS SUMMARY (OPENING, INWARD, USED, CLOSING) ──
-    const compEntityFilter = {
-      $or: [
-        { companyEntity: { $in: ['Elite Digital Print', 'Elite Digital Prints'] } },
-        { companyEntity: { $exists: false } },
-        { companyEntity: null },
-        { companyEntity: '' }
-      ]
-    };
-
     let expPrior = [];
     if (dsStr && !isMachineOnly) {
       expPrior = await Expense.find({
         date: { $lt: dsStr },
-        ...compEntityFilter
+        ...edpCompFilter
       }).lean();
     }
     let cashOpening = 0, bankOpening = 0;
@@ -2778,7 +2718,7 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
       else bankOpening += net;
     });
 
-    let expPeriodQuery = { ...compEntityFilter };
+    let expPeriodQuery = { ...edpCompFilter };
     if (dsStr && deStr) {
       expPeriodQuery.date = { $gte: dsStr, $lte: deStr };
     } else if (dsStr) {
@@ -3051,10 +2991,87 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     // ── PAGE 1: COMPLETE DEPARTMENTAL EXECUTIVE SUMMARY (OR PRINT MODULE ONLY) ──
     let currentY = 68;
 
-    const drawInkSummaryBlock = () => {
+    const drawPaperSummaryBlock = (sectionTitle, rowsToRender, showPageHeaderWithSub = false) => {
+      if (currentY + 70 > maxY) {
+        doc.addPage();
+        drawPageHeader(showPageHeaderWithSub);
+        currentY = 68;
+      }
+      doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
+      doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
+        .text(sectionTitle, ML + 6, currentY + 3, { lineBreak: false });
+      currentY += 15;
+
+      const paperCols = [
+        { title: 'PAPER GRADE', w: 75, align: 'left' },
+        { title: 'PANNA', w: 45, align: 'center' },
+        { title: 'OPENING (R)', w: 65, align: 'center' },
+        { title: 'INWARD (R)', w: 65, align: 'center' },
+        { title: 'USED (R)', w: 65, align: 'center' },
+        { title: 'CLOSING (R)', w: 70, align: 'center' },
+        { title: 'USED (MTR)', w: 75, align: 'right' },
+        { title: 'BAL (MTR)', w: 75, align: 'right' }
+      ];
+      const drawPaperHeaders = () => {
+        let curPapX = ML;
+        doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+        paperCols.forEach(col => {
+          doc.fillColor('#334155').fontSize(6.3).font('Helvetica-Bold')
+            .text(col.title, curPapX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+          curPapX += col.w;
+        });
+        currentY += 13;
+      };
+      drawPaperHeaders();
+
+      rowsToRender.forEach((r, idx) => {
+        if (currentY + 14 > maxY) {
+          doc.addPage();
+          drawPageHeader(showPageHeaderWithSub);
+          currentY = 68;
+          drawPaperHeaders();
+        }
+        const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+        doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
+        let x = ML;
+        const gradeLabel = r.grade === 'Butter Paper' ? 'BUTTER PAPER' : `GRADE ${r.grade}`;
+        doc.fillColor('#0f172a').fontSize(6.4).font('Helvetica-Bold').text(gradeLabel, x + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false }); x += 75;
+        doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${r.panna}"`, x + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false }); x += 45;
+        doc.fillColor('#475569').font('Helvetica').text(`${r.opRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+        doc.fillColor('#047857').font('Helvetica-Bold').text(`${r.inwRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+        doc.fillColor('#b91c1c').text(`${r.outRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+        doc.fillColor(r.clRolls <= 2 ? '#d97706' : '#1e40af').text(`${r.clRolls} R`, x + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false }); x += 70;
+        doc.fillColor('#0f172a').font('Helvetica').text(`${Math.round(r.outMtr).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false }); x += 75;
+        doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${Math.max(0, Math.round(r.clMtr)).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
+        currentY += 12;
+      });
+
+      if (currentY + 15 > maxY) {
+        doc.addPage();
+        drawPageHeader(showPageHeaderWithSub);
+        currentY = 68;
+      }
+      doc.rect(ML, currentY, contentWidth, 13).fill('#eff6ff').stroke('#bfdbfe');
+      doc.fillColor('#000000').fontSize(6.6).font('Helvetica-Bold').text('TOTAL PAPER', ML + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false });
+      doc.fillColor('#1e40af').text(`${paperPannaRows.length} Sizes`, ML + 75 + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#475569').text(`${grandTotPaperOpRolls} R`, ML + 120 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#047857').text(`${grandTotPaperInwRolls} R`, ML + 185 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#b91c1c').text(`${grandTotPaperRolls} R`, ML + 250 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#1e40af').text(`${grandTotPaperClRolls} R`, ML + 315 + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#0f172a').text(`${Math.round(grandTotPaperAll).toLocaleString('en-IN')} m`, ML + 385 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
+      doc.fillColor('#1e40af').text(`${Math.round(grandTotPaperClMtr).toLocaleString('en-IN')} m`, ML + 460 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
+      currentY += 18;
+    };
+
+    const drawInkSummaryBlock = (sectionTitle = 'PRINTING INK SUMMARY (GRANDO & PRINTDOT CONSUMPTION)') => {
+      if (currentY + 60 > maxY) {
+        doc.addPage();
+        drawPageHeader(false);
+        currentY = 68;
+      }
       doc.rect(ML, currentY, contentWidth, 14).fill('#f5f3ff').stroke('#ddd6fe');
       doc.fillColor('#5b21b6').fontSize(7.5).font('Helvetica-Bold')
-        .text('PRINTING INK SUMMARY (GRANDO & PRINTDOT CONSUMPTION)', ML + 6, currentY + 3, { lineBreak: false });
+        .text(sectionTitle, ML + 6, currentY + 3, { lineBreak: false });
       currentY += 15;
 
       const inkCols = [
@@ -3117,7 +3134,17 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
       doc.fillColor('#d97706').text((gTotY + pTotY).toFixed(2), ML + 140 + 150 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
       doc.fillColor('#0f172a').text((gTotK + pTotK).toFixed(2), ML + 140 + 225 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
       doc.fillColor('#5b21b6').text(`${grandTotInkAll.toFixed(2)} Ltr`, ML + 140 + 300 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
-      currentY += 18;
+      currentY += 14;
+
+      const gInwTot = grandoInwardInk.C + grandoInwardInk.M + grandoInwardInk.Y + grandoInwardInk.K;
+      const pInwTot = printdotInwardInk.C + printdotInwardInk.M + printdotInwardInk.Y + printdotInwardInk.K;
+      if (gInwTot > 0 || pInwTot > 0) {
+        doc.rect(ML, currentY, contentWidth, 12).fill('#ecfdf5').stroke('#a7f3d0');
+        const inwText = `INK INWARD ADDED (PERIOD):  GRANDO: +${gInwTot.toFixed(2)} Ltr (C:${grandoInwardInk.C} M:${grandoInwardInk.M} Y:${grandoInwardInk.Y} K:${grandoInwardInk.K})  |  PRINTDOT: +${pInwTot.toFixed(2)} Ltr (C:${printdotInwardInk.C} M:${printdotInwardInk.M} Y:${printdotInwardInk.Y} K:${printdotInwardInk.K})`;
+        doc.fillColor('#047857').fontSize(6.2).font('Helvetica-Bold').text(inwText, ML + 6, currentY + 2.5, { width: contentWidth - 12, lineBreak: false });
+        currentY += 13;
+      }
+      currentY += 4;
     };
 
     const drawMachineSummaryBlock = (sectionPrefix = '1.') => {
@@ -3261,65 +3288,11 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
         currentY += 16;
       }
 
-      if (paperPannaRows.length > 0 && (grandTotPaperInwRolls > 0 || grandTotPaperRolls > 0)) {
-        if (currentY + 70 > maxY) {
-          doc.addPage();
-          drawPageHeader(false);
-          currentY = 68;
-        }
-        doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
-        doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
-          .text('3. PLOTTER PAPER USED & STOCK (PRINT FLOOR)', ML + 6, currentY + 3, { lineBreak: false });
-        currentY += 15;
-        const paperCols = [
-          { title: 'PAPER GRADE', w: 75, align: 'left' },
-          { title: 'PANNA', w: 45, align: 'center' },
-          { title: 'OPENING (R)', w: 65, align: 'center' },
-          { title: 'INWARD (R)', w: 65, align: 'center' },
-          { title: 'USED (R)', w: 65, align: 'center' },
-          { title: 'CLOSING (R)', w: 70, align: 'center' },
-          { title: 'USED (MTR)', w: 75, align: 'right' },
-          { title: 'BAL (MTR)', w: 75, align: 'right' }
-        ];
-        let curPapX = ML;
-        doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
-        paperCols.forEach(col => {
-          doc.fillColor('#334155').fontSize(6.3).font('Helvetica-Bold')
-            .text(col.title, curPapX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
-          curPapX += col.w;
-        });
-        currentY += 13;
-        paperPannaRows.forEach((r, idx) => {
-          if (currentY + 14 > maxY) {
-            doc.addPage();
-            drawPageHeader(false);
-            currentY = 68;
-          }
-          const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
-          doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
-          let x = ML;
-          const gradeLabel = r.grade === 'Butter Paper' ? 'BUTTER PAPER' : `GRADE ${r.grade}`;
-          doc.fillColor('#0f172a').fontSize(6.4).font('Helvetica-Bold').text(gradeLabel, x + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false }); x += 75;
-          doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${r.panna}"`, x + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false }); x += 45;
-          doc.fillColor('#475569').font('Helvetica').text(`${r.opRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
-          doc.fillColor('#047857').font('Helvetica-Bold').text(`${r.inwRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
-          doc.fillColor('#b91c1c').text(`${r.outRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
-          doc.fillColor(r.clRolls <= 2 ? '#d97706' : '#1e40af').text(`${r.clRolls} R`, x + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false }); x += 70;
-          doc.fillColor('#0f172a').font('Helvetica').text(`${Math.round(r.outMtr).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false }); x += 75;
-          doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${Math.max(0, Math.round(r.clMtr)).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
-          currentY += 12;
-        });
-        currentY += 16;
+      if (paperPannaRows.length > 0) {
+        drawPaperSummaryBlock('3. PLOTTER PAPER USED & STOCK (PRINT FLOOR)', paperPannaRows, false);
       }
 
-      if (grandTotInkAll > 0) {
-        if (currentY + 60 > maxY) {
-          doc.addPage();
-          drawPageHeader(false);
-          currentY = 68;
-        }
-        drawInkSummaryBlock();
-      }
+      drawInkSummaryBlock('4. PRINTING INK SUMMARY (GRANDO & PRINTDOT CONSUMPTION)');
     } else {
     // ── PAGE 1: COMPLETE DEPARTMENTAL EXECUTIVE SUMMARY ──
 
@@ -3409,34 +3382,6 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     currentY += 18;
 
     // ── TABLE 2: SUBLIMATION / PLOTTER PAPER SUMMARY (PANNA-WISE) ──
-    doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
-    doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
-      .text('2. SUBLIMATION / PLOTTER PAPER INVENTORY — PANNA WISE (OPENING, INWARD, USED, CLOSING)', ML + 6, currentY + 3, { lineBreak: false });
-    currentY += 15;
-
-    const paperCols = [
-      { title: 'PAPER GRADE', w: 75, align: 'left' },
-      { title: 'PANNA', w: 45, align: 'center' },
-      { title: 'OPENING (R)', w: 65, align: 'center' },
-      { title: 'INWARD (R)', w: 65, align: 'center' },
-      { title: 'USED (R)', w: 65, align: 'center' },
-      { title: 'CLOSING (R)', w: 70, align: 'center' },
-      { title: 'USED (MTR)', w: 75, align: 'right' },
-      { title: 'BAL (MTR)', w: 75, align: 'right' }
-    ];
-
-    const drawPaperHeaders = () => {
-      let curPapX = ML;
-      doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
-      paperCols.forEach(col => {
-        doc.fillColor('#334155').fontSize(6.3).font('Helvetica-Bold')
-          .text(col.title, curPapX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
-        curPapX += col.w;
-      });
-      currentY += 13;
-    };
-    drawPaperHeaders();
-
     const displayPaperRows = paperPannaRows.length > 0
       ? paperPannaRows
       : [
@@ -3444,116 +3389,10 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
           { grade: 'A++', panna: '44', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 },
           { grade: 'A+', panna: '58', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 }
         ];
-
-    displayPaperRows.forEach((r, idx) => {
-      if (currentY + 14 > maxY) {
-        doc.addPage();
-        drawPageHeader(true);
-        currentY = 68;
-        drawPaperHeaders();
-      }
-      const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
-      doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
-      let x = ML;
-      const gradeLabel = r.grade === 'Butter Paper' ? 'BUTTER PAPER' : `GRADE ${r.grade}`;
-      doc.fillColor('#0f172a').fontSize(6.4).font('Helvetica-Bold').text(gradeLabel, x + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false });
-      x += 75;
-      doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${r.panna}"`, x + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false });
-      x += 45;
-      doc.fillColor('#475569').font('Helvetica').text(`${r.opRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-      x += 65;
-      doc.fillColor('#047857').font('Helvetica-Bold').text(`${r.inwRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-      x += 65;
-      doc.fillColor('#b91c1c').text(`${r.outRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-      x += 65;
-      doc.fillColor(r.clRolls <= 2 ? '#d97706' : '#1e40af').text(`${r.clRolls} R`, x + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false });
-      x += 70;
-      doc.fillColor('#0f172a').font('Helvetica').text(`${Math.round(r.outMtr).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
-      x += 75;
-      doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${Math.max(0, Math.round(r.clMtr)).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
-      currentY += 12;
-    });
-
-    // Total Paper Row
-    doc.rect(ML, currentY, contentWidth, 13).fill('#eff6ff').stroke('#bfdbfe');
-    doc.fillColor('#000000').fontSize(6.6).font('Helvetica-Bold').text('TOTAL PAPER', ML + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false });
-    doc.fillColor('#1e40af').text(`${paperPannaRows.length} Sizes`, ML + 75 + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#475569').text(`${grandTotPaperOpRolls} R`, ML + 120 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#047857').text(`${grandTotPaperInwRolls} R`, ML + 185 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#b91c1c').text(`${grandTotPaperRolls} R`, ML + 250 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#1e40af').text(`${grandTotPaperClRolls} R`, ML + 315 + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#0f172a').text(`${Math.round(grandTotPaperAll).toLocaleString('en-IN')} m`, ML + 385 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
-    doc.fillColor('#1e40af').text(`${Math.round(grandTotPaperClMtr).toLocaleString('en-IN')} m`, ML + 460 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
-    currentY += 18;
+    drawPaperSummaryBlock('2. SUBLIMATION / PLOTTER PAPER INVENTORY — PANNA WISE (OPENING, INWARD, USED, CLOSING)', displayPaperRows, true);
 
     // ── TABLE 3: PRINTING INK SUMMARY (GRANDO & PRINTDOT) ──
-    doc.rect(ML, currentY, contentWidth, 14).fill('#f5f3ff').stroke('#ddd6fe');
-    doc.fillColor('#5b21b6').fontSize(7.5).font('Helvetica-Bold')
-      .text('3. PRINTING INK SUMMARY (OPENING, INWARD, CONSUMPTION, CLOSING)', ML + 6, currentY + 3, { lineBreak: false });
-    currentY += 15;
-
-    const inkCols = [
-      { title: 'INK TYPE / BRAND', w: 140, align: 'left' },
-      { title: 'CYAN (LTR)', w: 75, align: 'center' },
-      { title: 'MAGENTA (LTR)', w: 75, align: 'center' },
-      { title: 'YELLOW (LTR)', w: 75, align: 'center' },
-      { title: 'BLACK (LTR)', w: 75, align: 'center' },
-      { title: 'TOTAL CONSUMED (L)', w: 90, align: 'right' }
-    ];
-
-    let curInkX = ML;
-    doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
-    inkCols.forEach(col => {
-      doc.fillColor('#334155').fontSize(6.5).font('Helvetica-Bold')
-        .text(col.title, curInkX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
-      curInkX += col.w;
-    });
-    currentY += 13;
-
-    const gTotC = grandoDayInk.C + grandoNightInk.C;
-    const gTotM = grandoDayInk.M + grandoNightInk.M;
-    const gTotY = grandoDayInk.Y + grandoNightInk.Y;
-    const gTotK = grandoDayInk.K + grandoNightInk.K;
-    const gAllTot = gTotC + gTotM + gTotY + gTotK;
-
-    const pTotC = printdotDayInk.C + printdotNightInk.C;
-    const pTotM = printdotDayInk.M + printdotNightInk.M;
-    const pTotY = printdotDayInk.Y + printdotNightInk.Y;
-    const pTotK = printdotDayInk.K + printdotNightInk.K;
-    const pAllTot = pTotC + pTotM + pTotY + pTotK;
-
-    const inkRows = [
-      { b: 'GRANDO INK CONSUMPTION', c: gTotC.toFixed(2), m: gTotM.toFixed(2), y: gTotY.toFixed(2), k: gTotK.toFixed(2), tot: `${gAllTot.toFixed(2)} Ltr` },
-      { b: 'PRINTDOT INK CONSUMPTION', c: pTotC.toFixed(2), m: pTotM.toFixed(2), y: pTotY.toFixed(2), k: pTotK.toFixed(2), tot: `${pAllTot.toFixed(2)} Ltr` }
-    ];
-
-    inkRows.forEach((r, idx) => {
-      const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-      doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
-      let x = ML;
-      doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica').text(r.b, x + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
-      x += 140;
-      doc.fillColor('#0284c7').text(r.c, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      x += 75;
-      doc.fillColor('#e11d48').text(r.m, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      x += 75;
-      doc.fillColor('#d97706').text(r.y, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      x += 75;
-      doc.fillColor('#0f172a').text(r.k, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      x += 75;
-      doc.fillColor('#5b21b6').font('Helvetica-Bold').text(r.tot, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
-      currentY += 12;
-    });
-
-    // Total Ink Row
-    doc.rect(ML, currentY, contentWidth, 13).fill('#f5f3ff').stroke('#ddd6fe');
-    doc.fillColor('#000000').fontSize(6.8).font('Helvetica-Bold').text('TOTAL INK CONSUMED', ML + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
-    doc.fillColor('#0284c7').font('Helvetica-Bold').text((gTotC + pTotC).toFixed(2), ML + 140 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#e11d48').text((gTotM + pTotM).toFixed(2), ML + 140 + 75 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#d97706').text((gTotY + pTotY).toFixed(2), ML + 140 + 150 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#0f172a').text((gTotK + pTotK).toFixed(2), ML + 140 + 225 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-    doc.fillColor('#5b21b6').text(`${grandTotInkAll.toFixed(2)} Ltr`, ML + 140 + 300 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
-    currentY += 18;
+    drawInkSummaryBlock('3. PRINTING INK SUMMARY (OPENING, INWARD, CONSUMPTION, CLOSING)');
 
     // ── TABLE 4: MACHINE PRODUCTION & SHIFT PERFORMANCE ──
     doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');

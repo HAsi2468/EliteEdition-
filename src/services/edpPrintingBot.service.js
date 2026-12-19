@@ -10,6 +10,8 @@ const RawMaterialTransaction = require('../db/models/rawMaterialTransaction.mode
 const { buildShiftChecklistChatSummary } = require('../utils/printShiftChecklistSummary');
 const { dispatchChatMessage } = require('../controllers/chatController');
 const { generateCombinedExecutiveReport } = require('../controllers/fabric.controller');
+const { buildEdpEntityFilter } = require('../config/company.constants');
+const { parseEdpPaperTx, parseEdpInkTx } = require('../utils/edpConsumablesParser');
 const { getRedisClient } = require('../db/redisClient');
 const { isR2Configured, uploadToR2 } = require('../utils/r2Storage');
 const {
@@ -444,7 +446,7 @@ function formatExecutiveSummaryChatMessage({
     );
   }
 
-  if (Number(s.grandTotPaperAll || 0) > 0 || Number(s.grandTotInkAll || 0) > 0) {
+  if (Number(s.grandTotPaperAll || 0) > 0 || Number(s.grandTotPaperRolls || 0) > 0 || Number(s.grandTotInkAll || 0) > 0) {
     lines.push(
       `📜 **${tLocale(lang, 'printConsumables')}:** ${tLocale(lang, 'paperUsed')} **${fmtMtr(s.grandTotPaperAll)}** (${Number(s.grandTotPaperRolls || 0).toFixed(1)} ${tLocale(lang, 'rolls')}) · ${tLocale(lang, 'ink')} **${Number(s.grandTotInkAll || 0).toFixed(2)} Ltr**`
     );
@@ -461,60 +463,12 @@ function formatExecutiveSummaryChatMessage({
   return lines.join('\n');
 }
 
-function parseEdpPaperTx(t) {
-  const mRaw = String(t.materialName || '').trim();
-  const mLower = mRaw.toLowerCase();
-  const isPaper = /^(a\+\+|a\+|a)$/i.test(mRaw) || /sublimation|butter\s*paper|\bpaper\b/i.test(mLower);
-  if (!isPaper) return null;
-
-  let grade = 'A++';
-  if (mLower.includes('butter')) {
-    grade = 'Butter Paper';
-  } else {
-    const combined = `${mRaw} ${t.paperQuality || ''}`.toLowerCase();
-    if (combined.includes('a++')) grade = 'A++';
-    else if (combined.includes('a+')) grade = 'A+';
-    else if (/\ba\b/i.test(combined) || combined.includes('(a)')) grade = 'A';
-  }
-
-  const pm = String(t.panna || '').match(/\d+/);
-  const pannaWidth = pm ? pm[0] : '58';
-  const rolls = Number(t.qty) || 0;
-  const mtr = Number(t.meters) || Number(t.totalMeters) || (rolls * (Number(t.metersPerRoll) || 0)) || 0;
-  return { grade, panna: pannaWidth, rolls, mtr, isInward: t.type === 'INWARD' };
-}
-
-function parseEdpInkTx(t) {
-  const mRaw = String(t.materialName || '').trim();
-  const mLower = mRaw.toLowerCase();
-  if (!mLower.includes('ink') && !mLower.includes('grando') && !mLower.includes('printdot')) {
-    return null;
-  }
-  const machine = mLower.includes('printdot') ? 'PRINTDOT' : 'GRANDO';
-  const col = String(t.color || '').toLowerCase();
-  let colorName = 'Other';
-  if (mLower.includes('cyan') || col.includes('cyan') || col === 'c') colorName = 'Cyan (C)';
-  else if (mLower.includes('magenta') || col.includes('magenta') || col === 'm') colorName = 'Magenta (M)';
-  else if (mLower.includes('yellow') || col.includes('yellow') || col === 'y') colorName = 'Yellow (Y)';
-  else if (mLower.includes('black') || col.includes('black') || col === 'k' || col === 'bk') colorName = 'Black (K)';
-
-  const liters = (Number(t.qty) || 0) * (Number(t.canSize) || 1);
-  return { machine, colorName, liters, isInward: t.type === 'INWARD' };
-}
-
 async function getPrintConsumablesSnapshot({ dateStart = '', dateEnd = '' } = {}) {
   const istToday = getIstComponents().ymd;
   const ds = dateStart || istToday;
   const de = dateEnd || ds;
 
-  const compFilter = {
-    $or: [
-      { companyEntity: { $in: ['Elite Digital Print', 'Elite Digital Prints'] } },
-      { companyEntity: { $exists: false } },
-      { companyEntity: null },
-      { companyEntity: '' },
-    ],
-  };
+  const compFilter = buildEdpEntityFilter({ includeUnset: true });
 
   const txs = await RawMaterialTransaction.find({
     $and: [
@@ -888,14 +842,7 @@ async function findNightShiftActivity({ yesterdayYmd, todayYmd }) {
 
   const nightRawLogs = await RawMaterialTransaction.find({
     $and: [
-      {
-        $or: [
-          { companyEntity: { $in: ['Elite Digital Print', 'Elite Digital Prints'] } },
-          { companyEntity: { $exists: false } },
-          { companyEntity: null },
-          { companyEntity: '' },
-        ],
-      },
+      buildEdpEntityFilter({ includeUnset: true }),
       {
         $or: [
           { notes: { $regex: /night/i } },
