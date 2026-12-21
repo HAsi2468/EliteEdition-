@@ -50,6 +50,7 @@ const getAwsMetrics = async (req, res) => {
   try {
     const exchangeRate = Number(req.query.exchangeRate) || DEFAULT_USD_TO_INR;
     const now = new Date();
+    const currentMonthName = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
     const startOfMonth = formatDate(new Date(now.getFullYear(), now.getMonth(), 1));
     const tomorrow = formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
 
@@ -63,9 +64,7 @@ const getAwsMetrics = async (req, res) => {
     try {
       const costRes = await awsCostExplorerService.fetchAwsMonthlyCosts({ exchangeRate, manualTrigger: false });
       if (costRes && costRes.success) {
-        const currentMonthData = (costRes.results && costRes.results.length > 0)
-          ? costRes.results[costRes.results.length - 1]
-          : null;
+        const currentMonthData = awsCostExplorerService.findMonthCostResult(costRes.results, currentMonthName);
         costData = {
           totalUsd: currentMonthData ? currentMonthData.totalUsd : 0,
           totalInr: currentMonthData ? currentMonthData.totalInr : 0,
@@ -954,8 +953,9 @@ const performAllProvidersSync = async (exchangeRate = DEFAULT_USD_TO_INR, option
   const now = new Date();
   const monthDisplayName = now.toLocaleString('en-US', { month: 'long', year: 'numeric' }); // e.g. "October 2026"
 
-  let awsAmountUsd = 5.04;
+  let awsAmountUsd = 0;
   let awsBreakdown = [];
+  let costResResults = [];
   let awsSyncMeta = {
     cached: true,
     canSyncNow: false,
@@ -979,14 +979,32 @@ const performAllProvidersSync = async (exchangeRate = DEFAULT_USD_TO_INR, option
         nextRefreshInHours: costRes.nextRefreshInHours || '0.0',
         nextRefreshFormatted: costRes.nextRefreshFormatted || 'Ready now',
       };
-      if (costRes.results && costRes.results.length > 0) {
-        const currentMonthData = costRes.results[costRes.results.length - 1];
+      costResResults = Array.isArray(costRes.results) ? costRes.results : [];
+      const currentMonthData = awsCostExplorerService.findMonthCostResult(costResResults, monthDisplayName);
+      if (currentMonthData && String(currentMonthData.month || '').toLowerCase() === monthDisplayName.toLowerCase()) {
         if (currentMonthData.totalUsd > 0) awsAmountUsd = currentMonthData.totalUsd;
         awsBreakdown = currentMonthData.services || [];
       }
     }
   } catch (e) {
     logger.warn(`SyncAllProviders AWS notice: ${e.message}`);
+  }
+
+  // When a live AWS Cost Explorer query executed, reconcile past/recent months too (e.g. final November tax/postings)
+  if (!awsSyncMeta.cached && costResResults.length > 0) {
+    for (const item of costResResults) {
+      if (!item.month || String(item.month).toLowerCase() === monthDisplayName.toLowerCase()) continue;
+      const existingPast = await InfrastructureBill.findOne({ month: item.month });
+      if (existingPast && item.totalUsd > 0) {
+        existingPast.awsAmount = Number((item.totalUsd * exchangeRate).toFixed(2));
+        existingPast.awsUsdAmount = Number(item.totalUsd.toFixed(2));
+        existingPast.exchangeRate = exchangeRate;
+        existingPast.awsBreakdown = item.services || [];
+        existingPast.isAutoSynced = true;
+        existingPast.syncedAt = new Date();
+        await existingPast.save();
+      }
+    }
   }
 
   const awsAmountInr = Number((awsAmountUsd * exchangeRate).toFixed(2));
@@ -1014,12 +1032,14 @@ const performAllProvidersSync = async (exchangeRate = DEFAULT_USD_TO_INR, option
       },
     });
   } else {
-    bill.awsAmount = awsAmountInr;
-    bill.awsUsdAmount = Number(awsAmountUsd.toFixed(2));
+    if (!awsSyncMeta.cached && awsAmountUsd > 0) {
+      bill.awsAmount = awsAmountInr;
+      bill.awsUsdAmount = Number(awsAmountUsd.toFixed(2));
+      if (awsBreakdown.length > 0) bill.awsBreakdown = awsBreakdown;
+    }
     bill.mongoDbAmount = mongoAmountInr;
     bill.cloudflareAmount = cfAmountInr;
     bill.exchangeRate = exchangeRate;
-    if (awsBreakdown.length > 0) bill.awsBreakdown = awsBreakdown;
     bill.isAutoSynced = true;
     // Only advance syncedAt when an actual live AWS Cost Explorer call happened
     if (!awsSyncMeta.cached) {

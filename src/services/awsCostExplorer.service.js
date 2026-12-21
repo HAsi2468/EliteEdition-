@@ -62,6 +62,35 @@ function formatRemainingTime(ms) {
   return `${minutes}m`;
 }
 
+function parseMonthLabelMs(monthLabel) {
+  const parsed = Date.parse(`1 ${String(monthLabel || '').trim()}`);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+/**
+ * Returns a copy of monthly results sorted chronologically (oldest -> newest).
+ */
+function sortMonthlyResultsChronological(results = []) {
+  return [...(Array.isArray(results) ? results : [])].sort(
+    (a, b) => parseMonthLabelMs(a?.month) - parseMonthLabelMs(b?.month)
+  );
+}
+
+/**
+ * Finds the exact target month entry (e.g. "December 2026"), or falls back to
+ * the latest chronological entry instead of blindly indexing an unsorted array.
+ */
+function findMonthCostResult(results = [], targetMonthName = '') {
+  const ordered = sortMonthlyResultsChronological(results);
+  if (ordered.length === 0) return null;
+  if (targetMonthName) {
+    const normTarget = String(targetMonthName).trim().toLowerCase();
+    const exact = ordered.find((r) => String(r?.month || '').trim().toLowerCase() === normTarget);
+    if (exact) return exact;
+  }
+  return ordered[ordered.length - 1];
+}
+
 /**
  * Fetches AWS monthly cost breakdown from AWS Cost Explorer.
  *
@@ -129,15 +158,17 @@ async function fetchAwsMonthlyCosts(options = {}) {
 
     if (recentSync) {
       latestDbSyncTimestamp = new Date(recentSync.syncedAt).getTime();
-      const allRecentBills = await InfrastructureBill.find({ isAutoSynced: true }).sort({ createdAt: -1 }).limit(6);
-      dbMappedResults = allRecentBills.map((b) => ({
-        month: b.month,
-        monthKey: b.month,
-        totalUsd: b.awsUsdAmount || Number(((b.awsAmount || 0) / exchangeRate).toFixed(2)),
-        totalInr: b.awsAmount || 0,
-        exchangeRate,
-        services: b.awsBreakdown || [],
-      }));
+      const allRecentBills = await InfrastructureBill.find({ isAutoSynced: true }).sort({ createdAt: -1 }).limit(12);
+      dbMappedResults = sortMonthlyResultsChronological(
+        allRecentBills.map((b) => ({
+          month: b.month,
+          monthKey: b.month,
+          totalUsd: b.awsUsdAmount || Number(((b.awsAmount || 0) / exchangeRate).toFixed(2)),
+          totalInr: b.awsAmount || 0,
+          exchangeRate,
+          services: b.awsBreakdown || [],
+        }))
+      ).slice(-6);
       if (dbMappedResults.length === 0) {
         dbMappedResults = [
           {
@@ -283,5 +314,7 @@ async function fetchAwsMonthlyCosts(options = {}) {
 
 module.exports = {
   fetchAwsMonthlyCosts,
+  sortMonthlyResultsChronological,
+  findMonthCostResult,
   DEFAULT_USD_TO_INR,
 };
