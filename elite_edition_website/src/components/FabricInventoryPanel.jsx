@@ -18,6 +18,15 @@ import {
 } from '../utils/erpDeepLink';
 import { matchSearchQuery } from '../utils/searchUtils';
 import { cleanDesignNameString } from '../utils/designUtils';
+import {
+  TP_JOB_AUTO_SPLIT,
+  parseJobNoTokens,
+  jobsMatch,
+  formatJobShortLabel,
+  resolveTpRowSelectValue,
+  resolveTpRowPayloadJobNo,
+  computeMultiJobAllocations,
+} from '../utils/challanMultiJobHelper';
 import { triggerEliteAlert, triggerEliteConfirm } from './EliteModalDialog';
 import { openPrintOptionsDialog } from '../utils/printService';
 import DateRangePicker, { getDatePresetRange } from './DateRangePicker';
@@ -1810,11 +1819,19 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
   // When Job No changes — handles single or multiple comma-separated Job Nos
   const handleChallanJobChange = async (val) => {
-    const rawTokens = String(val || '').split(',').map(s => s.trim()).filter(Boolean);
-    const matchedJobs = rawTokens.map(token => findMatchingJobCard(token)).filter(Boolean);
+    const rawTokens = parseJobNoTokens(val);
+    const matchedJobs = [];
+    const seenIds = new Set();
+    for (const token of rawTokens) {
+      const m = findMatchingJobCard(token);
+      if (m && !seenIds.has(m._id)) {
+        seenIds.add(m._id);
+        matchedJobs.push(m);
+      }
+    }
 
     if (matchedJobs.length > 0) {
-      const combinedJobNo = Array.from(new Set(matchedJobs.map(j => j.jobNo))).join(', ');
+      const combinedJobNo = matchedJobs.map(j => j.jobNo).join(', ');
       const combinedDesigns = cleanDesignNameString(Array.from(new Set(matchedJobs.map(j => j.designNo).filter(Boolean))).join(', '));
       const combinedColors = Array.from(new Set(matchedJobs.map(j => j.colors).filter(Boolean))).join(', ');
       const primaryJob = matchedJobs[0];
@@ -1857,9 +1874,19 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
       setChallanForm(prev => {
         const prevTp = Array.isArray(prev.tpDetails) ? prev.tpDetails : [];
         const needsTpUpdate = prevTp.length <= 1 && (!prevTp[0]?.tpMeter || prevTp[0]?.tpMeter === '0' || prevTp[0]?.tpMeter === '');
+        const syncedTps = prevTp.map((tp) => {
+          // Stamp initial job onto untagged TP rows before adding a second job, and clear stale jobs no longer selected
+          if (!tp.jobNo) {
+            return { ...tp, jobNo: primaryJob.jobNo, designNo: primaryJob.designNo || '' };
+          }
+          if (tp.jobNo !== TP_JOB_AUTO_SPLIT && !matchedJobs.some(mj => jobsMatch(mj.jobNo, tp.jobNo))) {
+            return { ...tp, jobNo: primaryJob.jobNo, designNo: primaryJob.designNo || '' };
+          }
+          return tp;
+        });
         return {
           ...prev,
-          jobNo: val.includes(',') ? val : (combinedJobNo || val),
+          jobNo: rawTokens.length > 1 ? (combinedJobNo || val) : (val.includes(',') ? val : (combinedJobNo || val)),
           designNo: combinedDesigns || prev.designNo,
           colour: combinedColors || prev.colour,
           panna: primaryJob.panna || prev.panna,
@@ -1871,8 +1898,10 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
             id: 1,
             tpNo: 1,
             tpMeter: String(defaultMtr),
-            lotNo: prev.lotNo || ''
-          }] : prevTp
+            lotNo: prev.lotNo || '',
+            jobNo: primaryJob.jobNo,
+            designNo: primaryJob.designNo || ''
+          }] : syncedTps
         };
       });
 
@@ -1912,14 +1941,10 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
   // Toggle job card pill selection for Challan form
   const toggleChallanJobPill = (jobNoToToggle) => {
-    const currentTokens = String(challanForm.jobNo || '').split(',').map(s => s.trim()).filter(Boolean);
+    const currentTokens = parseJobNoTokens(challanForm.jobNo);
     let updatedTokens;
 
-    const existsIndex = currentTokens.findIndex(tok => {
-      const j1 = findMatchingJobCard(tok);
-      const j2 = findMatchingJobCard(jobNoToToggle);
-      return (j1 && j2 && j1._id === j2._id) || tok.toUpperCase() === jobNoToToggle.toUpperCase();
-    });
+    const existsIndex = currentTokens.findIndex(tok => jobsMatch(tok, jobNoToToggle));
 
     if (existsIndex >= 0) {
       updatedTokens = currentTokens.filter((_, idx) => idx !== existsIndex);
@@ -1927,7 +1952,9 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
       updatedTokens = [...currentTokens, jobNoToToggle];
     }
 
-    const newVal = updatedTokens.join(', ');
+    const newVal = updatedTokens
+      .map(tok => findMatchingJobCard(tok)?.jobNo || tok)
+      .join(', ');
     handleChallanJobChange(newVal);
   };
 
@@ -1937,7 +1964,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
       alert('Please enter or select a Job No first.');
       return;
     }
-    const rawTokens = String(challanForm.jobNo || '').split(',').map(s => s.trim()).filter(Boolean);
+    const rawTokens = parseJobNoTokens(challanForm.jobNo);
     let matchedJobs = rawTokens.map(tok => findMatchingJobCard(tok)).filter(Boolean);
 
     if (matchedJobs.length === 0 && rawTokens.length > 0) {
@@ -1991,7 +2018,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
     });
   };
 
-  const addTpRow = () => {
+  const addTpRow = (forcedJobNo = null, prefillMeter = '') => {
     setChallanForm(prev => {
       const prevTp = Array.isArray(prev.tpDetails) ? prev.tpDetails : [];
       if (prevTp.length >= 30) return prev;
@@ -2001,12 +2028,45 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
         .map(s => s.trim())
         .filter(s => s.length > 0);
       const defaultLot = lots[0] || '';
-      const rawTokens = String(prev.jobNo || '')
-        .split(/[,\s&]+/)
-        .map(s => s.trim().replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, ''))
-        .filter(Boolean);
-      const defaultJob = rawTokens[0] ? (findMatchingJobCard(rawTokens[0])?.jobNo || rawTokens[0]) : '';
-      return { ...prev, tpDetails: [...prevTp, { tpNo: nextNo, tpMeter: '', lotNo: defaultLot, jobNo: defaultJob }] };
+      const rawTokens = parseJobNoTokens(prev.jobNo);
+      const candidateJob = forcedJobNo
+        ? (findMatchingJobCard(forcedJobNo)?.jobNo || forcedJobNo)
+        : (rawTokens[0] ? (findMatchingJobCard(rawTokens[0])?.jobNo || rawTokens[0]) : '');
+      const candidateDesign = candidateJob ? (findMatchingJobCard(candidateJob)?.designNo || '') : '';
+      return {
+        ...prev,
+        tpDetails: [
+          ...prevTp,
+          { tpNo: nextNo, tpMeter: prefillMeter !== '' ? String(prefillMeter) : '', lotNo: defaultLot, jobNo: candidateJob, designNo: candidateDesign }
+        ]
+      };
+    });
+    setChallanMobileTab('tp');
+  };
+
+  const fillRemainingMtrForJob = (targetJobNo, remMtr) => {
+    const val = Math.max(0, Number(remMtr || 0));
+    if (val <= 0.01) return;
+    const roundedStr = String(Number(val.toFixed(2)));
+    setChallanForm(prev => {
+      const prevTp = Array.isArray(prev.tpDetails) ? [...prev.tpDetails] : [];
+      const emptyIdx = prevTp.findIndex(r => (!r.tpMeter || parseFloat(r.tpMeter) <= 0) && (!r.jobNo || jobsMatch(r.jobNo, targetJobNo)));
+      const matchedCard = findMatchingJobCard(targetJobNo);
+      const canonicalJob = matchedCard?.jobNo || targetJobNo;
+      const designNo = matchedCard?.designNo || '';
+      if (emptyIdx >= 0) {
+        prevTp[emptyIdx] = { ...prevTp[emptyIdx], jobNo: canonicalJob, designNo, tpMeter: roundedStr };
+        return { ...prev, tpDetails: prevTp };
+      }
+      if (prevTp.length >= 30) return prev;
+      const lots = String(prev.lotNo || '').split(',').map(s => s.trim()).filter(Boolean);
+      return {
+        ...prev,
+        tpDetails: [
+          ...prevTp,
+          { tpNo: prevTp.length + 1, tpMeter: roundedStr, lotNo: lots[0] || '', jobNo: canonicalJob, designNo }
+        ]
+      };
     });
     setChallanMobileTab('tp');
   };
@@ -2034,10 +2094,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
       const currentUser = api.getCurrentUser() || {};
       const isAdmin = currentUser.role === 'admin' || currentUser.isAdmin === true || currentUser.isMainAdmin === true;
 
-      const rawTokens = String(challanForm.jobNo || '')
-        .split(',')
-        .map(s => s.trim().replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, ''))
-        .filter(Boolean);
+      const rawTokens = parseJobNoTokens(challanForm.jobNo);
 
       const matchedJobs = rawTokens.map(tok => findMatchingJobCard(tok)).filter(Boolean);
 
@@ -2263,13 +2320,19 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
         adminOverride: forceAdminOverride || (isAdmin && needsOverride),
         tpDetails: challanForm.tpDetails
           .filter(r => (r.tpMeter !== '' && r.tpMeter != null && parseFloat(r.tpMeter) > 0))
-          .map((r, i) => ({
-            tpNo: i + 1,
-            tpMeter: parseFloat(r.tpMeter) || 0,
-            freshMtr: r.freshMtr !== '' && r.freshMtr != null ? (parseFloat(r.freshMtr) || 0) : undefined,
-            westMtr: r.westMtr !== '' && r.westMtr != null ? (parseFloat(r.westMtr) || 0) : undefined,
-            lotNo: r.lotNo || (challanForm.lotNo ? String(challanForm.lotNo).split(/[,\s&]+/)[0] : '') || ''
-          })),
+          .map((r, i) => {
+            const resolvedJobNo = resolveTpRowPayloadJobNo(r.jobNo, challanSelectedJobs);
+            const resolvedJobCard = resolvedJobNo ? findMatchingJobCard(resolvedJobNo) : null;
+            return {
+              tpNo: i + 1,
+              tpMeter: parseFloat(r.tpMeter) || 0,
+              freshMtr: r.freshMtr !== '' && r.freshMtr != null ? (parseFloat(r.freshMtr) || 0) : undefined,
+              westMtr: r.westMtr !== '' && r.westMtr != null ? (parseFloat(r.westMtr) || 0) : undefined,
+              lotNo: r.lotNo || (challanForm.lotNo ? String(challanForm.lotNo).split(/[,\s&]+/)[0] : '') || '',
+              jobNo: resolvedJobNo || '',
+              designNo: r.designNo || resolvedJobCard?.designNo || resolvedJobCard?.designName || ''
+            };
+          }),
       };
       if (editingChallan) {
         await api.updateFabricChallan(editingChallan._id, payload);
@@ -2306,13 +2369,16 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
   const startEditChallan = (c) => {
     setEditingChallan(c);
+    const hasMultiHeader = parseJobNoTokens(c.jobNo).length > 1;
     const tpRows = c.tpDetails && c.tpDetails.length > 0
       ? c.tpDetails.map((r, idx) => ({
         tpNo: idx + 1,
         tpMeter: String(r.tpMeter != null ? r.tpMeter : (parseFloat(r.freshMtr) || '')),
         freshMtr: r.freshMtr != null ? String(r.freshMtr) : '',
         westMtr: r.westMtr != null ? String(r.westMtr) : '',
-        lotNo: r.lotNo || ''
+        lotNo: r.lotNo || '',
+        jobNo: r.jobNo || (hasMultiHeader ? TP_JOB_AUTO_SPLIT : (c.jobNo || '')),
+        designNo: r.designNo || ''
       }))
       : emptyTpRows();
     setChallanForm({
@@ -2960,11 +3026,16 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
   // Fusing department output metrics for the selected job card(s)
   const challanFusingStats = React.useMemo(() => {
     if (!challanForm.jobNo) return null;
-    const rawTokens = String(challanForm.jobNo || '')
-      .split(/[,\s&]+/)
-      .map(s => s.trim().replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, ''))
-      .filter(Boolean);
-    const matched = rawTokens.map(tok => findMatchingJobCard(tok)).filter(Boolean);
+    const rawTokens = parseJobNoTokens(challanForm.jobNo);
+    const matched = [];
+    const seenM = new Set();
+    rawTokens.forEach(tok => {
+      const m = findMatchingJobCard(tok);
+      if (m && !seenM.has(m._id)) {
+        seenM.add(m._id);
+        matched.push(m);
+      }
+    });
     if (matched.length === 0) return null;
 
     let totalFresh = 0;
@@ -3019,10 +3090,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
   // Specific list of Job Cards attached to current challan
   const challanSelectedJobs = React.useMemo(() => {
     if (!challanForm.jobNo) return [];
-    const rawTokens = String(challanForm.jobNo || '')
-      .split(/[,\s&]+/)
-      .map(s => s.trim().replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, ''))
-      .filter(Boolean);
+    const rawTokens = parseJobNoTokens(challanForm.jobNo);
     const seen = new Set();
     const result = [];
     for (const tok of rawTokens) {
@@ -3036,13 +3104,19 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
           jobNo: jNo,
           designNo: dNo,
           color,
-          label: dNo ? `Job #${jNo} (${dNo})` : `Job #${jNo}`,
+          label: formatJobShortLabel(jNo, dNo),
           matched
         });
       }
     }
     return result;
   }, [challanForm.jobNo, inProgressJobCards]);
+
+  // Per-Job dispatch allocation summary (tracks how many meters of each selected job are in TPs vs pending)
+  const challanMultiJobAllocations = React.useMemo(
+    () => computeMultiJobAllocations(challanSelectedJobs, challanForm.tpDetails, editingChallan),
+    [challanSelectedJobs, challanForm.tpDetails, editingChallan]
+  );
 
   // Proportional lot stock fulfillment calculation (including fusing waste & shortage)
   const challanStockFulfillment = React.useMemo(() => {
@@ -6101,7 +6175,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
                       }
 
                       return fusedJobs.slice(0, 30).map(j => {
-                        const isSelected = String(challanForm.jobNo || '').toUpperCase().includes(String(j.jobNo).toUpperCase());
+                        const isSelected = parseJobNoTokens(challanForm.jobNo).some(t => jobsMatch(t, j.jobNo));
                         const fMtr = parseFloat(j.fusingMtr || j.freshMtr || 0);
                         const dMtr = parseFloat(j.deliveredMtr || 0);
                         const avail = Math.max(0, fMtr - dMtr);
@@ -6597,7 +6671,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
                   <div>
                     <span style={{ fontSize: '0.85rem', fontWeight: 900, color: '#ffffff', textTransform: 'uppercase', letterSpacing: '0.05em' }}>TP METERS VALUES</span>
                   </div>
-                  <button type="button" className="btn-secondary" style={{ padding: '0.4rem 0.9rem', fontSize: '0.8rem', fontWeight: 700, background: 'rgba(56, 189, 248, 0.14)', border: '1px solid rgba(56, 189, 248, 0.35)', color: '#38bdf8', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }} onClick={addTpRow} disabled={(challanForm.tpDetails?.length || 0) >= 30}>
+                  <button type="button" className="btn-secondary" style={{ padding: '0.4rem 0.9rem', fontSize: '0.8rem', fontWeight: 700, background: 'rgba(56, 189, 248, 0.14)', border: '1px solid rgba(56, 189, 248, 0.35)', color: '#38bdf8', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }} onClick={() => addTpRow()} disabled={(challanForm.tpDetails?.length || 0) >= 30}>
                     <PlusCircle size={14} /> Add TP Row
                   </button>
                 </div>
@@ -6648,6 +6722,101 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
                       </div>
                     </div>
                   </div>
+
+                  {/* Per-Job Dispatch Split Tracker for Multi-Job Challans */}
+                  {challanMultiJobAllocations.length > 1 && (
+                    <div style={{ marginTop: '0.55rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(148, 163, 184, 0.18)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.66rem', fontWeight: 800, color: '#cbd5e1', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        <span>Per-Job Card Challan Split ({challanMultiJobAllocations.length} Jobs)</span>
+                        <span style={{ color: '#94a3b8', fontWeight: 600, textTransform: 'none' }}>Assign each TP row to a Job Card below</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '0.4rem' }}>
+                        {challanMultiJobAllocations.map((alloc) => {
+                          const borderCol = alloc.isOver
+                            ? 'rgba(239, 68, 68, 0.55)'
+                            : alloc.isComplete
+                              ? 'rgba(16, 185, 129, 0.55)'
+                              : 'rgba(168, 85, 247, 0.42)';
+                          const bgCol = alloc.isOver
+                            ? 'rgba(239, 68, 68, 0.10)'
+                            : alloc.isComplete
+                              ? 'rgba(16, 185, 129, 0.10)'
+                              : 'rgba(30, 41, 59, 0.72)';
+                          return (
+                            <div
+                              key={alloc.jobNo}
+                              style={{
+                                padding: '0.42rem 0.55rem',
+                                borderRadius: '8px',
+                                border: `1px solid ${borderCol}`,
+                                background: bgCol,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '4px'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
+                                <span style={{ fontSize: '0.73rem', fontWeight: 900, color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {alloc.shortLabel}
+                                </span>
+                                <span style={{ fontSize: '0.66rem', fontWeight: 800, color: alloc.isOver ? '#fca5a5' : alloc.isComplete ? '#34d399' : '#fbbf24', whiteSpace: 'nowrap' }}>
+                                  {alloc.assignedMtr.toFixed(1)}/{alloc.availableMtr.toFixed(1)}m
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
+                                <span style={{ fontSize: '0.64rem', color: alloc.isOver ? '#fca5a5' : alloc.remainingMtr <= 0.05 ? '#34d399' : '#94a3b8', fontWeight: 700 }}>
+                                  {alloc.isOver
+                                    ? `Over: +${Math.abs(alloc.remainingMtr).toFixed(1)}m`
+                                    : alloc.remainingMtr <= 0.05
+                                      ? '✓ Done'
+                                      : `Pend: ${alloc.remainingMtr.toFixed(1)}m`}
+                                </span>
+                                <div style={{ display: 'flex', gap: '4px' }}>
+                                  {alloc.remainingMtr > 0.05 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => fillRemainingMtrForJob(alloc.jobNo, alloc.remainingMtr)}
+                                      style={{
+                                        padding: '2px 6px',
+                                        fontSize: '0.62rem',
+                                        fontWeight: 800,
+                                        borderRadius: '5px',
+                                        border: '1px solid rgba(16, 185, 129, 0.45)',
+                                        background: 'rgba(16, 185, 129, 0.16)',
+                                        color: '#34d399',
+                                        cursor: 'pointer'
+                                      }}
+                                      title={`Fill remaining ${alloc.remainingMtr.toFixed(2)}m for ${alloc.shortLabel}`}
+                                    >
+                                      Fill {alloc.remainingMtr.toFixed(0)}m
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => addTpRow(alloc.jobNo)}
+                                    disabled={(challanForm.tpDetails?.length || 0) >= 30}
+                                    style={{
+                                      padding: '2px 6px',
+                                      fontSize: '0.62rem',
+                                      fontWeight: 800,
+                                      borderRadius: '5px',
+                                      border: '1px solid rgba(168, 85, 247, 0.45)',
+                                      background: 'rgba(168, 85, 247, 0.18)',
+                                      color: '#e9d5ff',
+                                      cursor: 'pointer'
+                                    }}
+                                    title={`Add a new TP roll row assigned to ${alloc.shortLabel}`}
+                                  >
+                                    + TP
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* TP Meters Entry Scrollable Area */}
@@ -6787,16 +6956,28 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
                           <div className="challan-tp-job-wrapper" style={{ position: 'relative', width: '100%' }}>
                             {challanSelectedJobs.length > 1 ? (
                               <select
-                                value={row.jobNo || challanSelectedJobs[0]?.jobNo || ''}
-                                onChange={e => updateTpRow(idx, 'jobNo', e.target.value)}
+                                value={resolveTpRowSelectValue(row.jobNo, challanSelectedJobs)}
+                                onChange={e => {
+                                  const selectedVal = e.target.value;
+                                  const matchedCard = selectedVal === TP_JOB_AUTO_SPLIT ? null : findMatchingJobCard(selectedVal);
+                                  setChallanForm(prev => {
+                                    const nextTp = [...prev.tpDetails];
+                                    nextTp[idx] = {
+                                      ...nextTp[idx],
+                                      jobNo: selectedVal,
+                                      designNo: matchedCard?.designNo || matchedCard?.designName || ''
+                                    };
+                                    return { ...prev, tpDetails: nextTp };
+                                  });
+                                }}
                                 style={{
                                   width: '100%',
                                   padding: '0.5rem 0.35rem',
-                                  fontSize: '0.82rem',
+                                  fontSize: '0.8rem',
                                   fontWeight: 800,
-                                  color: '#ffffff',
+                                  color: row.jobNo === TP_JOB_AUTO_SPLIT ? '#fde68a' : '#ffffff',
                                   background: 'rgba(11, 17, 32, 0.85)',
-                                  border: '1px solid rgba(168, 85, 247, 0.45)',
+                                  border: row.jobNo === TP_JOB_AUTO_SPLIT ? '1px solid rgba(251, 191, 36, 0.45)' : '1px solid rgba(168, 85, 247, 0.45)',
                                   borderRadius: '6px',
                                   cursor: 'pointer',
                                   boxSizing: 'border-box'
@@ -6808,6 +6989,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
                                     {j.label}
                                   </option>
                                 ))}
+                                <option value={TP_JOB_AUTO_SPLIT}>⚡ Proportional Split (All)</option>
                               </select>
                             ) : challanSelectedJobs.length === 1 ? (
                               <div

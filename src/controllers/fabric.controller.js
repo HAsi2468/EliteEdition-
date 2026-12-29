@@ -105,7 +105,7 @@ const getDepartmentFilter = (dept) => {
 const createInward = async (req, res) => {
   try {
     const { challanNo, vendorName, fabricQuality, panna, qty, date, notes, shortagePct, shortageMtr, shortageMode, department } = req.body;
-    
+
     const numQty = parseFloat(qty);
     if (!fabricQuality || isNaN(numQty) || numQty <= 0) {
       return res.status(400).json({ success: false, error: 'Fabric Quality and a positive Quantity (>0) are required.' });
@@ -191,12 +191,12 @@ const createInward = async (req, res) => {
 
     const parsedTpDetails = Array.isArray(req.body.tpDetails)
       ? req.body.tpDetails
-          .filter(r => r.tpMeter !== '' && r.tpMeter != null)
-          .map((r, idx) => ({
-            tpNo: Number(r.tpNo) || idx + 1,
-            tpMeter: parseFloat(r.tpMeter) || 0,
-            notes: r.notes || '',
-          }))
+        .filter(r => r.tpMeter !== '' && r.tpMeter != null)
+        .map((r, idx) => ({
+          tpNo: Number(r.tpNo) || idx + 1,
+          tpMeter: parseFloat(r.tpMeter) || 0,
+          notes: r.notes || '',
+        }))
       : [];
 
     const transaction = new FabricTransaction({
@@ -237,7 +237,7 @@ const createInward = async (req, res) => {
 const createOutward = async (req, res) => {
   try {
     const { jobNo, challanNo, partyName, fabricQuality, panna, lotNo, qty, date, notes, department } = req.body;
-    
+
     if (!fabricQuality || qty == null || qty <= 0) {
       return res.status(400).json({ success: false, error: 'Fabric Quality and a valid Quantity (>0) are required.' });
     }
@@ -352,7 +352,7 @@ const createOutward = async (req, res) => {
             jobCard.note1 = `${jobCard.note1} | ${syncNote}`;
             updated = true;
           }
-          
+
           if (updated) {
             await jobCard.save();
             console.log(`Auto-synced Fabric Outward for Job No ${jobNo}: status set to In Progress.`);
@@ -964,7 +964,7 @@ const getFabricRequirement = async (req, res) => {
 
         const shortfall = Math.round(Math.max(0, reqItem.totalMtrRequired - currentStock) * 100) / 100;
         const status = currentStock >= reqItem.totalMtrRequired ? 'Sufficient' :
-                       currentStock > 0 ? 'Short' : 'No Stock';
+          currentStock > 0 ? 'Short' : 'No Stock';
 
         // Deterministic sort of jobs inside this requirement
         reqItem.jobs.sort((a, b) => (b.remainingMtr - a.remainingMtr) || String(a.jobNo).localeCompare(String(b.jobNo)));
@@ -1048,7 +1048,7 @@ const importStock = async (req, res) => {
       const csvOpening = (row.openingStock !== undefined && row.openingStock !== null && row.openingStock !== '') ? parseFloat(row.openingStock) : null;
       const csvInward = (row.inwardQty !== undefined && row.inwardQty !== null && row.inwardQty !== '') ? parseFloat(row.inwardQty) : null;
       let csvOutward = (row.outwardQty !== undefined && row.outwardQty !== null && row.outwardQty !== '') ? parseFloat(row.outwardQty) : null;
-      
+
       // Rule: Add +2% in outwards for FRENCH CREPE inserted from sheet
       if (csvOutward !== null && !isNaN(csvOutward) && csvOutward > 0 && (fabricQuality.includes('CREPE') || fabricQuality.includes('CRAPE') || fabricQuality.includes('FRENCH'))) {
         csvOutward = Number((csvOutward * 1.02).toFixed(2));
@@ -1243,12 +1243,12 @@ const updateTransaction = async (req, res) => {
     if (req.body.tpDetails !== undefined) {
       transaction.tpDetails = Array.isArray(req.body.tpDetails)
         ? req.body.tpDetails
-            .filter(r => r.tpMeter !== '' && r.tpMeter != null)
-            .map((r, idx) => ({
-              tpNo: Number(r.tpNo) || idx + 1,
-              tpMeter: parseFloat(r.tpMeter) || 0,
-              notes: r.notes || '',
-            }))
+          .filter(r => r.tpMeter !== '' && r.tpMeter != null)
+          .map((r, idx) => ({
+            tpNo: Number(r.tpNo) || idx + 1,
+            tpMeter: parseFloat(r.tpMeter) || 0,
+            notes: r.notes || '',
+          }))
         : [];
       transaction.totalTp = transaction.tpDetails.filter(r => parseFloat(r.tpMeter) > 0).length;
     }
@@ -1357,7 +1357,7 @@ const downloadFabricInwardPdf = async (req, res) => {
         renderTableHeader(y);
         y += 20;
       }
-      const dt = t.date ? new Date(t.date).toLocaleDateString('en-IN', { day:'2-digit', month:'2-digit', year:'numeric' }) : '—';
+      const dt = t.date ? new Date(t.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
       const fabStr = `${t.fabricQuality || '—'}${t.panna ? ' (' + t.panna + '")' : ''}`;
 
       doc.rect(30, y, 535, 18).fill(i % 2 === 0 ? '#fcfaff' : '#ffffff');
@@ -1484,7 +1484,7 @@ const downloadFabricOutwardPdf = async (req, res) => {
         renderTableHeader(y);
         y += 20;
       }
-      const dt = t.date ? new Date(t.date).toLocaleDateString('en-IN', { day:'2-digit', month:'2-digit', year:'numeric' }) : '—';
+      const dt = t.date ? new Date(t.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
       const fabStr = `${t.fabricQuality || '—'}${t.panna ? ' (' + t.panna + '")' : ''}`;
       const chStr = `${t.challanNo || '—'}`;
       let shortageVal = (t.shortagePct !== undefined && t.shortagePct !== null && t.shortagePct !== '') ? t.shortagePct : null;
@@ -1840,9 +1840,9 @@ const downloadSingleLotStatementPdf = async (req, res) => {
     doc.rect(30, y, 535, 34).fill('#f8fafc').stroke('#e2e8f0');
     doc.fillColor('#334155').fontSize(8).font('Helvetica');
     doc.text('Fabric: ', 40, y + 6, { continued: true }).font('Helvetica-Bold').text(fabricQuality || '—', { continued: true })
-       .font('Helvetica').text('   |   Panna: ', { continued: true }).font('Helvetica-Bold').text(`${panna || '58'}"`, { continued: true })
-       .font('Helvetica').text('   |   Primary Vendor: ', { continued: true }).font('Helvetica-Bold').text(vendorName || '—', { continued: true })
-       .font('Helvetica').text('   |   Vendor Challan: ', { continued: true }).font('Helvetica-Bold').text(vendorChallanNo || '—');
+      .font('Helvetica').text('   |   Panna: ', { continued: true }).font('Helvetica-Bold').text(`${panna || '58'}"`, { continued: true })
+      .font('Helvetica').text('   |   Primary Vendor: ', { continued: true }).font('Helvetica-Bold').text(vendorName || '—', { continued: true })
+      .font('Helvetica').text('   |   Vendor Challan: ', { continued: true }).font('Helvetica-Bold').text(vendorChallanNo || '—');
 
     const statusLabel = currentStock > 0 ? 'IN STOCK' : currentStock === 0 ? 'EXHAUSTED' : 'DEFICIT';
     const statusColor = currentStock > 0 ? '#059669' : currentStock === 0 ? '#64748b' : '#dc2626';
@@ -2087,1213 +2087,1213 @@ const getFabricLotWiseReportData = async (req, res) => {
 };
 
 async function generateCombinedExecutiveReport({ query = {}, outputStream = null, collectPdf = true } = {}) {
-    const {
-      dateStart,
-      dateEnd,
-      reports,
-      startTime,
-      stopTime,
-      operator,
-      machineName: qMachine,
-      shift: qShift,
-      operatorName: qOperator,
-      pass: qPass,
-      shiftFilterMode,
-      shiftLabel,
-      overnightStartIso,
-      overnightEndIso,
-    } = query || {};
-    const PDFDocument = require('pdfkit');
-    const path = require('path');
-    const fs = require('fs');
+  const {
+    dateStart,
+    dateEnd,
+    reports,
+    startTime,
+    stopTime,
+    operator,
+    machineName: qMachine,
+    shift: qShift,
+    operatorName: qOperator,
+    pass: qPass,
+    shiftFilterMode,
+    shiftLabel,
+    overnightStartIso,
+    overnightEndIso,
+  } = query || {};
+  const PDFDocument = require('pdfkit');
+  const path = require('path');
+  const fs = require('fs');
 
-    const FabricChallan = require('../db/models/fabricChallan.model');
-    const JobPrintLog = require('../db/models/jobPrintLog.model');
-    const JobCard = require('../db/models/jobCard.model');
-    const RawMaterialTransaction = require('../db/models/rawMaterialTransaction.model');
-    const PrintConfig = require('../db/models/printConfig.model');
-    const Expense = require('../db/models/expense.model');
-    const BillingInvoice = require('../db/models/billingInvoice.model');
+  const FabricChallan = require('../db/models/fabricChallan.model');
+  const JobPrintLog = require('../db/models/jobPrintLog.model');
+  const JobCard = require('../db/models/jobCard.model');
+  const RawMaterialTransaction = require('../db/models/rawMaterialTransaction.model');
+  const PrintConfig = require('../db/models/printConfig.model');
+  const Expense = require('../db/models/expense.model');
+  const BillingInvoice = require('../db/models/billingInvoice.model');
 
-    const selectedReports = reports
-      ? reports.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
-      : ['challan', 'inward', 'outward', 'lotwise', 'stock', 'machine', 'expense', 'invoice'];
-    const isMachineOnly =
-      selectedReports.length > 0 &&
-      selectedReports.every(r => r === 'machine' || r === 'machine_print');
+  const selectedReports = reports
+    ? reports.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+    : ['challan', 'inward', 'outward', 'lotwise', 'stock', 'machine', 'expense', 'invoice'];
+  const isMachineOnly =
+    selectedReports.length > 0 &&
+    selectedReports.every(r => r === 'machine' || r === 'machine_print');
 
-    const dsStr = dateStart ? String(dateStart).split('T')[0] : '';
-    const deStr = dateEnd ? String(dateEnd).split('T')[0] : '';
+  const dsStr = dateStart ? String(dateStart).split('T')[0] : '';
+  const deStr = dateEnd ? String(dateEnd).split('T')[0] : '';
 
-    const dateFilter = {};
+  const dateFilter = {};
+  if (dsStr || deStr) {
+    dateFilter.date = {};
+    if (dsStr) {
+      const dLocal = new Date(`${dsStr}T00:00:00.000`);
+      const dUtc = new Date(`${dsStr}T00:00:00.000Z`);
+      const minStart = !isNaN(dLocal.getTime()) && !isNaN(dUtc.getTime()) ? (dLocal < dUtc ? dLocal : dUtc) : (dLocal || dUtc);
+      if (minStart && !isNaN(minStart.getTime())) dateFilter.date.$gte = minStart;
+    }
+    if (deStr) {
+      const dLocal = new Date(`${deStr}T23:59:59.999`);
+      const dUtc = new Date(`${deStr}T23:59:59.999Z`);
+      const maxEnd = !isNaN(dLocal.getTime()) && !isNaN(dUtc.getTime()) ? (dLocal > dUtc ? dLocal : dUtc) : (dLocal || dUtc);
+      if (maxEnd && !isNaN(maxEnd.getTime())) dateFilter.date.$lte = maxEnd;
+    }
+  }
+
+  const lotTransferExclude = { notes: { $not: /Lot Transfer|Lot Rebalance|\[Ref:\s*LT-/i } };
+  const deptFilter = { department: 'digital_print' };
+  const edpCompFilter = buildEdpEntityFilter({ includeUnset: true });
+
+  let inwardData = [];
+  if (selectedReports.includes('inward')) {
+    inwardData = await FabricTransaction.find({ type: 'INWARD', ...deptFilter, ...dateFilter, ...lotTransferExclude }).sort({ date: -1 }).lean();
+  }
+
+  let outwardData = [];
+  if (selectedReports.includes('outward')) {
+    outwardData = await FabricTransaction.find({ type: 'OUTWARD', ...deptFilter, ...dateFilter, ...lotTransferExclude }).sort({ date: -1 }).lean();
+  }
+
+  let challanData = [];
+  if (selectedReports.includes('challan')) {
+    challanData = await FabricChallan.find({
+      ...edpCompFilter,
+      ...dateFilter
+    }).sort({ date: -1 }).lean();
+  }
+
+  let lotwiseData = [];
+  if (selectedReports.includes('lotwise')) {
+    lotwiseData = await computeLotWiseData(dateStart, dateEnd, null);
+  }
+
+  let stockSummaryData = [];
+  if (selectedReports.includes('stock')) {
+    const stockPipeline = [
+      {
+        $group: {
+          _id: '$fabricQuality',
+          totalInward: { $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] } },
+          totalOutward: { $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] } }
+        }
+      },
+      {
+        $project: {
+          fabricQuality: '$_id',
+          totalInward: 1,
+          totalOutward: 1,
+          currentStock: { $subtract: ['$totalInward', '$totalOutward'] },
+          _id: 0
+        }
+      },
+      { $match: { fabricQuality: { $ne: null } } },
+      { $sort: { fabricQuality: 1 } }
+    ];
+    stockSummaryData = await FabricTransaction.aggregate(stockPipeline);
+  }
+
+  let machineData = [];
+  let totalMachinePrintedMtr = 0;
+  let totalMachineJobCardCount = 0;
+  let morningMachinePrintedMtr = 0;
+  let nightMachinePrintedMtr = 0;
+  let rawMaterialLogs = [];
+  let detailedPrintLogsList = [];
+
+  if (selectedReports.includes('machine') || selectedReports.includes('machine_print')) {
+    let logDateFilter = {};
     if (dsStr || deStr) {
-      dateFilter.date = {};
-      if (dsStr) {
-        const dLocal = new Date(`${dsStr}T00:00:00.000`);
-        const dUtc = new Date(`${dsStr}T00:00:00.000Z`);
-        const minStart = !isNaN(dLocal.getTime()) && !isNaN(dUtc.getTime()) ? (dLocal < dUtc ? dLocal : dUtc) : (dLocal || dUtc);
-        if (minStart && !isNaN(minStart.getTime())) dateFilter.date.$gte = minStart;
+      const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000`) : null;
+      const deLocal = deStr ? new Date(`${deStr}T23:59:59.999`) : null;
+
+      const dsUtc = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
+      const deUtc = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
+
+      const dateConditions = [];
+      if (dsStr && deStr) {
+        dateConditions.push({ date: { $gte: dsLocal, $lte: deLocal } });
+        dateConditions.push({ date: { $gte: dsUtc, $lte: deUtc } });
+        dateConditions.push({ date: { $gte: dsStr, $lte: deStr } });
+      } else if (dsStr) {
+        dateConditions.push({ date: { $gte: dsLocal } });
+        dateConditions.push({ date: { $gte: dsUtc } });
+        dateConditions.push({ date: { $gte: dsStr } });
+      } else if (deStr) {
+        dateConditions.push({ date: { $lte: deLocal } });
+        dateConditions.push({ date: { $lte: deUtc } });
+        dateConditions.push({ date: { $lte: deStr } });
       }
-      if (deStr) {
-        const dLocal = new Date(`${deStr}T23:59:59.999`);
-        const dUtc = new Date(`${deStr}T23:59:59.999Z`);
-        const maxEnd = !isNaN(dLocal.getTime()) && !isNaN(dUtc.getTime()) ? (dLocal > dUtc ? dLocal : dUtc) : (dLocal || dUtc);
-        if (maxEnd && !isNaN(maxEnd.getTime())) dateFilter.date.$lte = maxEnd;
+      if (dateConditions.length > 0) {
+        logDateFilter = { $or: dateConditions };
       }
     }
 
-    const lotTransferExclude = { notes: { $not: /Lot Transfer|Lot Rebalance|\[Ref:\s*LT-/i } };
-    const deptFilter = { department: 'digital_print' };
-    const edpCompFilter = buildEdpEntityFilter({ includeUnset: true });
-
-    let inwardData = [];
-    if (selectedReports.includes('inward')) {
-      inwardData = await FabricTransaction.find({ type: 'INWARD', ...deptFilter, ...dateFilter, ...lotTransferExclude }).sort({ date: -1 }).lean();
-    }
-
-    let outwardData = [];
-    if (selectedReports.includes('outward')) {
-      outwardData = await FabricTransaction.find({ type: 'OUTWARD', ...deptFilter, ...dateFilter, ...lotTransferExclude }).sort({ date: -1 }).lean();
-    }
-
-    let challanData = [];
-    if (selectedReports.includes('challan')) {
-      challanData = await FabricChallan.find({
-        ...edpCompFilter,
-        ...dateFilter
-      }).sort({ date: -1 }).lean();
-    }
-
-    let lotwiseData = [];
-    if (selectedReports.includes('lotwise')) {
-      lotwiseData = await computeLotWiseData(dateStart, dateEnd, null);
-    }
-
-    let stockSummaryData = [];
-    if (selectedReports.includes('stock')) {
-      const stockPipeline = [
-        {
-          $group: {
-            _id: '$fabricQuality',
-            totalInward: { $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] } },
-            totalOutward: { $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] } }
-          }
-        },
-        {
-          $project: {
-            fabricQuality: '$_id',
-            totalInward: 1,
-            totalOutward: 1,
-            currentStock: { $subtract: ['$totalInward', '$totalOutward'] },
-            _id: 0
-          }
-        },
-        { $match: { fabricQuality: { $ne: null } } },
-        { $sort: { fabricQuality: 1 } }
+    if (shiftFilterMode === 'night_overnight' && overnightStartIso && overnightEndIso) {
+      const onStart = new Date(overnightStartIso);
+      const onEnd = new Date(overnightEndIso);
+      const overnightConditions = [
+        { created_date_time: { $gte: onStart, $lte: onEnd } },
       ];
-      stockSummaryData = await FabricTransaction.aggregate(stockPipeline);
-    }
-
-    let machineData = [];
-    let totalMachinePrintedMtr = 0;
-    let totalMachineJobCardCount = 0;
-    let morningMachinePrintedMtr = 0;
-    let nightMachinePrintedMtr = 0;
-    let rawMaterialLogs = [];
-    let detailedPrintLogsList = [];
-
-    if (selectedReports.includes('machine') || selectedReports.includes('machine_print')) {
-      let logDateFilter = {};
-      if (dsStr || deStr) {
-        const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000`) : null;
-        const deLocal = deStr ? new Date(`${deStr}T23:59:59.999`) : null;
-
-        const dsUtc = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
-        const deUtc = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
-
-        const dateConditions = [];
-        if (dsStr && deStr) {
-          dateConditions.push({ date: { $gte: dsLocal, $lte: deLocal } });
-          dateConditions.push({ date: { $gte: dsUtc, $lte: deUtc } });
-          dateConditions.push({ date: { $gte: dsStr, $lte: deStr } });
-        } else if (dsStr) {
-          dateConditions.push({ date: { $gte: dsLocal } });
-          dateConditions.push({ date: { $gte: dsUtc } });
-          dateConditions.push({ date: { $gte: dsStr } });
-        } else if (deStr) {
-          dateConditions.push({ date: { $lte: deLocal } });
-          dateConditions.push({ date: { $lte: deUtc } });
-          dateConditions.push({ date: { $lte: deStr } });
-        }
-        if (dateConditions.length > 0) {
-          logDateFilter = { $or: dateConditions };
-        }
+      if (dsStr) {
+        overnightConditions.push({ date: { $gte: new Date(`${dsStr}T00:00:00.000+05:30`), $lte: new Date(`${dsStr}T23:59:59.999+05:30`) } });
+        overnightConditions.push({ date: { $gte: new Date(`${dsStr}T00:00:00.000Z`), $lte: new Date(`${dsStr}T23:59:59.999Z`) } });
+        overnightConditions.push({ date: dsStr });
       }
-
-      if (shiftFilterMode === 'night_overnight' && overnightStartIso && overnightEndIso) {
-        const onStart = new Date(overnightStartIso);
-        const onEnd = new Date(overnightEndIso);
-        const overnightConditions = [
-          { created_date_time: { $gte: onStart, $lte: onEnd } },
-        ];
-        if (dsStr) {
-          overnightConditions.push({ date: { $gte: new Date(`${dsStr}T00:00:00.000+05:30`), $lte: new Date(`${dsStr}T23:59:59.999+05:30`) } });
-          overnightConditions.push({ date: { $gte: new Date(`${dsStr}T00:00:00.000Z`), $lte: new Date(`${dsStr}T23:59:59.999Z`) } });
-          overnightConditions.push({ date: dsStr });
-        }
-        logDateFilter = {
-          $and: [
-            { shift: { $regex: /^(?:night|evening)$/i } },
-            { $or: overnightConditions },
-          ],
-        };
-        if (qMachine) logDateFilter.$and.push({ machineName: { $regex: qMachine.trim(), $options: 'i' } });
-        if (qOperator) logDateFilter.$and.push({ operatorName: { $regex: qOperator.trim(), $options: 'i' } });
-        if (qPass) logDateFilter.$and.push({ pass: { $regex: qPass.trim(), $options: 'i' } });
-      } else {
-        if (qMachine) {
-          logDateFilter.machineName = { $regex: qMachine.trim(), $options: 'i' };
-        }
-        if (shiftFilterMode === 'morning_inclusive') {
-          logDateFilter.$and = (logDateFilter.$and || []).concat([
-            {
-              $or: [
-                { shift: { $regex: /^(?:morning|day|general)$/i } },
-                { shift: { $in: ['', null] } },
-                { shift: { $exists: false } },
-              ],
-            },
-          ]);
-        } else if (qShift && qShift.trim() !== '' && qShift.toLowerCase() !== 'all') {
-          logDateFilter.shift = { $regex: qShift.trim(), $options: 'i' };
-        }
-        if (qOperator) {
-          logDateFilter.operatorName = { $regex: qOperator.trim(), $options: 'i' };
-        }
-        if (qPass) {
-          logDateFilter.pass = { $regex: qPass.trim(), $options: 'i' };
-        }
-      }
-
-      // 1. Fetch print logs strictly from JobPrintLog collection (Machine Printing Entry & Logs Screen)
-      const printLogs = await JobPrintLog.find(logDateFilter).sort({ date: -1, created_date_time: -1 }).lean();
-
-      // 1B. Fetch ALL Raw Material (INWARD & OUTWARD) logs for selected date range
-      let rawMaterialDateFilter = {};
-      if (dsStr || deStr) {
-        const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000`) : null;
-        const deLocal = deStr ? new Date(`${deStr}T23:59:59.999`) : null;
-
-        const dsUtc = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
-        const deUtc = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
-
-        const rawConditions = [];
-        if (dsStr && deStr) {
-          rawConditions.push({ date: { $gte: dsLocal, $lte: deLocal } });
-          rawConditions.push({ date: { $gte: dsUtc, $lte: deUtc } });
-          rawConditions.push({ date: { $gte: dsStr, $lte: deStr } });
-        } else if (dsStr) {
-          rawConditions.push({ date: { $gte: dsLocal } });
-          rawConditions.push({ date: { $gte: dsUtc } });
-          rawConditions.push({ date: { $gte: dsStr } });
-        } else if (deStr) {
-          rawConditions.push({ date: { $lte: deLocal } });
-          rawConditions.push({ date: { $lte: deUtc } });
-          rawConditions.push({ date: { $lte: deStr } });
-        }
-        if (rawConditions.length > 0) {
-          rawMaterialDateFilter = { $or: rawConditions };
-        }
-      }
-
-      const finalRawFilter = Object.keys(rawMaterialDateFilter).length > 0
-        ? { $and: [edpCompFilter, rawMaterialDateFilter] }
-        : edpCompFilter;
-
-      rawMaterialLogs = await RawMaterialTransaction.find(finalRawFilter).sort({ date: -1, createdAt: -1 }).lean();
-
-      // 2. Fetch all job cards to map client/party name, design name, and panna
-      const allJobCardsList = await JobCard.find({}).select('jobNo party designName designNo panna').lean();
-      const jobCardMapByNo = {};
-      const jobCardMapById = {};
-      allJobCardsList.forEach(c => {
-        if (c.jobNo) jobCardMapByNo[String(c.jobNo).trim()] = c;
-        if (c._id) jobCardMapById[String(c._id)] = c;
-      });
-
-      detailedPrintLogsList = printLogs.map(l => {
-        const matched = (l.jobCardId && jobCardMapById[String(l.jobCardId)]) || (l.jobNo && jobCardMapByNo[String(l.jobNo).trim()]);
-        return {
-          dateStr: l.date ? new Date(l.date).toLocaleDateString('en-IN') : '—',
-          shift: l.shift || 'General',
-          jobNo: l.jobNo || '—',
-          party: matched ? (matched.party || '—') : '—',
-          design: matched ? (matched.designName || matched.designNo || '—') : '—',
-          panna: l.panna || (matched ? (matched.panna || '') : ''),
-          machineName: l.machineName || '—',
-          pass: l.pass || '—',
-          meters: Number(l.meters) || 0,
-          operatorName: l.operatorName || '—',
-          notes: l.notes || '—'
-        };
-      });
-
-      // Map to group strictly by machineName + pass from actual JobPrintLog entries
-      const machineMap = {};
-      const globalJobSet = new Set();
-      morningMachinePrintedMtr = 0;
-      nightMachinePrintedMtr = 0;
-
-      printLogs.forEach(log => {
-        const mName = (log.machineName || 'Unknown Machine').trim();
-        const passName = (log.pass || 'Standard').trim();
-        const key = `${mName.toUpperCase()}__${passName.toUpperCase()}`;
-
-        if (!machineMap[key]) {
-          machineMap[key] = {
-            machineName: mName,
-            pass: passName,
-            totalMtr: 0,
-            jobNos: new Set(),
-            logCount: 0
-          };
-        }
-
-        const mtr = Number(log.meters) || 0;
-        machineMap[key].totalMtr += mtr;
-        machineMap[key].logCount += 1;
-        if (log.jobNo) {
-          machineMap[key].jobNos.add(log.jobNo);
-          globalJobSet.add(log.jobNo);
-        }
-
-        const sStr = String(log.shift || '').toLowerCase();
-        if (sStr.includes('night')) {
-          nightMachinePrintedMtr += mtr;
-        } else {
-          morningMachinePrintedMtr += mtr;
-        }
-      });
-
-      // Convert machineMap to array and calculate exact totals
-      machineData = Object.values(machineMap).map(item => {
-        totalMachinePrintedMtr += item.totalMtr;
-        return {
-          machineName: item.machineName,
-          pass: item.pass,
-          totalMtr: item.totalMtr,
-          jobCardCount: item.jobNos.size,
-          logCount: item.logCount
-        };
-      });
-
-      // Sort by machineName then pass
-      machineData.sort((a, b) => a.machineName.localeCompare(b.machineName) || a.pass.localeCompare(b.pass));
-
-      totalMachineJobCardCount = globalJobSet.size;
-    }
-
-    const totalInwardMtr = inwardData.reduce((s, r) => s + (r.qty || 0), 0);
-    const totalOutwardMtr = outwardData.reduce((s, r) => s + (r.qty || 0), 0);
-    const totalChallanMtr = challanData.reduce((s, c) => s + (c.totalMtr || 0), 0);
-    const totalChallanTp = challanData.reduce((s, c) => s + (c.totalTp || 0), 0);
-    const totalLotNetStock = lotwiseData.reduce((s, l) => s + Math.max(0, l.currentStock || 0), 0);
-
-    // ── MTD & WTD (Month-Till-Date & Week-Till-Date) Calculations ──
-    const refDate = deStr ? new Date(`${deStr}T23:59:59.999`) : new Date();
-    const dayOfWeek = refDate.getDay();
-    const distToMonday = (dayOfWeek + 6) % 7;
-    const wtdStart = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() - distToMonday, 0, 0, 0, 0);
-    const wtdEnd = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 23, 59, 59, 999);
-
-    const mtdStart = new Date(refDate.getFullYear(), refDate.getMonth(), 1, 0, 0, 0, 0);
-    const mtdEnd = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 23, 59, 59, 999);
-    const mtdDateFilter = { date: { $gte: mtdStart, $lte: mtdEnd } };
-
-    const mtdInwardData = isMachineOnly ? [] : await FabricTransaction.find({ type: 'INWARD', ...mtdDateFilter, ...lotTransferExclude }).lean();
-    const mtdOutwardData = isMachineOnly ? [] : await FabricTransaction.find({ type: 'OUTWARD', ...mtdDateFilter, ...lotTransferExclude }).lean();
-    const mtdChallanData = isMachineOnly ? [] : await FabricChallan.find({ ...mtdDateFilter }).lean();
-
-    const mtdTotalInwardMtr = mtdInwardData.reduce((s, r) => s + (r.qty || 0), 0);
-    const mtdTotalOutwardMtr = mtdOutwardData.reduce((s, r) => s + (r.qty || 0), 0);
-    const mtdTotalChallanMtr = mtdChallanData.reduce((s, c) => s + (c.totalMtr || 0), 0);
-    const mtdTotalChallanTp = mtdChallanData.reduce((s, c) => s + (c.totalTp || 0), 0);
-
-    // Calculate WTD & MTD Machine Printed Meters STRICTLY using operational date
-    const mtdStartStr = `${mtdStart.getFullYear()}-${String(mtdStart.getMonth() + 1).padStart(2, '0')}-01`;
-    const mtdEndStr = `${mtdEnd.getFullYear()}-${String(mtdEnd.getMonth() + 1).padStart(2, '0')}-${String(mtdEnd.getDate()).padStart(2, '0')}`;
-    const wtdStartStr = `${wtdStart.getFullYear()}-${String(wtdStart.getMonth() + 1).padStart(2, '0')}-${String(wtdStart.getDate()).padStart(2, '0')}`;
-    const wtdEndStr = `${wtdEnd.getFullYear()}-${String(wtdEnd.getMonth() + 1).padStart(2, '0')}-${String(wtdEnd.getDate()).padStart(2, '0')}`;
-
-    const wtdLogQuery = {
-      $or: [
-        { date: { $gte: wtdStart, $lte: wtdEnd } },
-        { date: { $gte: wtdStartStr, $lte: wtdEndStr } }
-      ]
-    };
-    const mtdLogQuery = {
-      $or: [
-        { date: { $gte: mtdStart, $lte: mtdEnd } },
-        { date: { $gte: mtdStartStr, $lte: mtdEndStr } }
-      ]
-    };
-
-    if (qMachine) {
-      wtdLogQuery.machineName = { $regex: qMachine.trim(), $options: 'i' };
-      mtdLogQuery.machineName = { $regex: qMachine.trim(), $options: 'i' };
-    }
-    if (shiftFilterMode === 'morning_inclusive') {
-      const mShiftCond = {
-        $or: [
-          { shift: { $regex: /^(?:morning|day|general)$/i } },
-          { shift: { $in: ['', null] } },
-          { shift: { $exists: false } },
+      logDateFilter = {
+        $and: [
+          { shift: { $regex: /^(?:night|evening)$/i } },
+          { $or: overnightConditions },
         ],
       };
-      wtdLogQuery.$and = [mShiftCond];
-      mtdLogQuery.$and = [mShiftCond];
-    } else if (shiftFilterMode === 'night_overnight') {
-      wtdLogQuery.shift = { $regex: /^(?:night|evening)$/i };
-      mtdLogQuery.shift = { $regex: /^(?:night|evening)$/i };
-    } else if (qShift && qShift.trim() !== '' && qShift.toLowerCase() !== 'all') {
-      wtdLogQuery.shift = { $regex: qShift.trim(), $options: 'i' };
-      mtdLogQuery.shift = { $regex: qShift.trim(), $options: 'i' };
-    }
-    if (qOperator) {
-      wtdLogQuery.operatorName = { $regex: qOperator.trim(), $options: 'i' };
-      mtdLogQuery.operatorName = { $regex: qOperator.trim(), $options: 'i' };
-    }
-    if (qPass) {
-      wtdLogQuery.pass = { $regex: qPass.trim(), $options: 'i' };
-      mtdLogQuery.pass = { $regex: qPass.trim(), $options: 'i' };
+      if (qMachine) logDateFilter.$and.push({ machineName: { $regex: qMachine.trim(), $options: 'i' } });
+      if (qOperator) logDateFilter.$and.push({ operatorName: { $regex: qOperator.trim(), $options: 'i' } });
+      if (qPass) logDateFilter.$and.push({ pass: { $regex: qPass.trim(), $options: 'i' } });
+    } else {
+      if (qMachine) {
+        logDateFilter.machineName = { $regex: qMachine.trim(), $options: 'i' };
+      }
+      if (shiftFilterMode === 'morning_inclusive') {
+        logDateFilter.$and = (logDateFilter.$and || []).concat([
+          {
+            $or: [
+              { shift: { $regex: /^(?:morning|day|general)$/i } },
+              { shift: { $in: ['', null] } },
+              { shift: { $exists: false } },
+            ],
+          },
+        ]);
+      } else if (qShift && qShift.trim() !== '' && qShift.toLowerCase() !== 'all') {
+        logDateFilter.shift = { $regex: qShift.trim(), $options: 'i' };
+      }
+      if (qOperator) {
+        logDateFilter.operatorName = { $regex: qOperator.trim(), $options: 'i' };
+      }
+      if (qPass) {
+        logDateFilter.pass = { $regex: qPass.trim(), $options: 'i' };
+      }
     }
 
-    const wtdPrintLogs = await JobPrintLog.find(wtdLogQuery).lean();
-    const wtdMachinePrintedMtr = wtdPrintLogs.reduce((s, l) => s + (Number(l.meters) || 0), 0);
+    // 1. Fetch print logs strictly from JobPrintLog collection (Machine Printing Entry & Logs Screen)
+    const printLogs = await JobPrintLog.find(logDateFilter).sort({ date: -1, created_date_time: -1 }).lean();
 
-    const mtdPrintLogs = await JobPrintLog.find(mtdLogQuery).lean();
-    const mtdMachinePrintedMtr = mtdPrintLogs.reduce((s, l) => s + (Number(l.meters) || 0), 0);
+    // 1B. Fetch ALL Raw Material (INWARD & OUTWARD) logs for selected date range
+    let rawMaterialDateFilter = {};
+    if (dsStr || deStr) {
+      const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000`) : null;
+      const deLocal = deStr ? new Date(`${deStr}T23:59:59.999`) : null;
 
-    // ── FABRIC DEPARTMENT OPENING, INWARD, OUTWARD, CLOSING SUMMARY ──
-    const fabricOpeningAgg = (dsStr && !isMachineOnly) ? await FabricTransaction.aggregate([
-      {
-        $match: {
-          department: 'digital_print',
-          notes: { $not: /Lot Transfer|Lot Rebalance|Ref:\s*LT-/i },
+      const dsUtc = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
+      const deUtc = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
+
+      const rawConditions = [];
+      if (dsStr && deStr) {
+        rawConditions.push({ date: { $gte: dsLocal, $lte: deLocal } });
+        rawConditions.push({ date: { $gte: dsUtc, $lte: deUtc } });
+        rawConditions.push({ date: { $gte: dsStr, $lte: deStr } });
+      } else if (dsStr) {
+        rawConditions.push({ date: { $gte: dsLocal } });
+        rawConditions.push({ date: { $gte: dsUtc } });
+        rawConditions.push({ date: { $gte: dsStr } });
+      } else if (deStr) {
+        rawConditions.push({ date: { $lte: deLocal } });
+        rawConditions.push({ date: { $lte: deUtc } });
+        rawConditions.push({ date: { $lte: deStr } });
+      }
+      if (rawConditions.length > 0) {
+        rawMaterialDateFilter = { $or: rawConditions };
+      }
+    }
+
+    const finalRawFilter = Object.keys(rawMaterialDateFilter).length > 0
+      ? { $and: [edpCompFilter, rawMaterialDateFilter] }
+      : edpCompFilter;
+
+    rawMaterialLogs = await RawMaterialTransaction.find(finalRawFilter).sort({ date: -1, createdAt: -1 }).lean();
+
+    // 2. Fetch all job cards to map client/party name, design name, and panna
+    const allJobCardsList = await JobCard.find({}).select('jobNo party designName designNo panna').lean();
+    const jobCardMapByNo = {};
+    const jobCardMapById = {};
+    allJobCardsList.forEach(c => {
+      if (c.jobNo) jobCardMapByNo[String(c.jobNo).trim()] = c;
+      if (c._id) jobCardMapById[String(c._id)] = c;
+    });
+
+    detailedPrintLogsList = printLogs.map(l => {
+      const matched = (l.jobCardId && jobCardMapById[String(l.jobCardId)]) || (l.jobNo && jobCardMapByNo[String(l.jobNo).trim()]);
+      return {
+        dateStr: l.date ? new Date(l.date).toLocaleDateString('en-IN') : '—',
+        shift: l.shift || 'General',
+        jobNo: l.jobNo || '—',
+        party: matched ? (matched.party || '—') : '—',
+        design: matched ? (matched.designName || matched.designNo || '—') : '—',
+        panna: l.panna || (matched ? (matched.panna || '') : ''),
+        machineName: l.machineName || '—',
+        pass: l.pass || '—',
+        meters: Number(l.meters) || 0,
+        operatorName: l.operatorName || '—',
+        notes: l.notes || '—'
+      };
+    });
+
+    // Map to group strictly by machineName + pass from actual JobPrintLog entries
+    const machineMap = {};
+    const globalJobSet = new Set();
+    morningMachinePrintedMtr = 0;
+    nightMachinePrintedMtr = 0;
+
+    printLogs.forEach(log => {
+      const mName = (log.machineName || 'Unknown Machine').trim();
+      const passName = (log.pass || 'Standard').trim();
+      const key = `${mName.toUpperCase()}__${passName.toUpperCase()}`;
+
+      if (!machineMap[key]) {
+        machineMap[key] = {
+          machineName: mName,
+          pass: passName,
+          totalMtr: 0,
+          jobNos: new Set(),
+          logCount: 0
+        };
+      }
+
+      const mtr = Number(log.meters) || 0;
+      machineMap[key].totalMtr += mtr;
+      machineMap[key].logCount += 1;
+      if (log.jobNo) {
+        machineMap[key].jobNos.add(log.jobNo);
+        globalJobSet.add(log.jobNo);
+      }
+
+      const sStr = String(log.shift || '').toLowerCase();
+      if (sStr.includes('night')) {
+        nightMachinePrintedMtr += mtr;
+      } else {
+        morningMachinePrintedMtr += mtr;
+      }
+    });
+
+    // Convert machineMap to array and calculate exact totals
+    machineData = Object.values(machineMap).map(item => {
+      totalMachinePrintedMtr += item.totalMtr;
+      return {
+        machineName: item.machineName,
+        pass: item.pass,
+        totalMtr: item.totalMtr,
+        jobCardCount: item.jobNos.size,
+        logCount: item.logCount
+      };
+    });
+
+    // Sort by machineName then pass
+    machineData.sort((a, b) => a.machineName.localeCompare(b.machineName) || a.pass.localeCompare(b.pass));
+
+    totalMachineJobCardCount = globalJobSet.size;
+  }
+
+  const totalInwardMtr = inwardData.reduce((s, r) => s + (r.qty || 0), 0);
+  const totalOutwardMtr = outwardData.reduce((s, r) => s + (r.qty || 0), 0);
+  const totalChallanMtr = challanData.reduce((s, c) => s + (c.totalMtr || 0), 0);
+  const totalChallanTp = challanData.reduce((s, c) => s + (c.totalTp || 0), 0);
+  const totalLotNetStock = lotwiseData.reduce((s, l) => s + Math.max(0, l.currentStock || 0), 0);
+
+  // ── MTD & WTD (Month-Till-Date & Week-Till-Date) Calculations ──
+  const refDate = deStr ? new Date(`${deStr}T23:59:59.999`) : new Date();
+  const dayOfWeek = refDate.getDay();
+  const distToMonday = (dayOfWeek + 6) % 7;
+  const wtdStart = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() - distToMonday, 0, 0, 0, 0);
+  const wtdEnd = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 23, 59, 59, 999);
+
+  const mtdStart = new Date(refDate.getFullYear(), refDate.getMonth(), 1, 0, 0, 0, 0);
+  const mtdEnd = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 23, 59, 59, 999);
+  const mtdDateFilter = { date: { $gte: mtdStart, $lte: mtdEnd } };
+
+  const mtdInwardData = isMachineOnly ? [] : await FabricTransaction.find({ type: 'INWARD', ...mtdDateFilter, ...lotTransferExclude }).lean();
+  const mtdOutwardData = isMachineOnly ? [] : await FabricTransaction.find({ type: 'OUTWARD', ...mtdDateFilter, ...lotTransferExclude }).lean();
+  const mtdChallanData = isMachineOnly ? [] : await FabricChallan.find({ ...mtdDateFilter }).lean();
+
+  const mtdTotalInwardMtr = mtdInwardData.reduce((s, r) => s + (r.qty || 0), 0);
+  const mtdTotalOutwardMtr = mtdOutwardData.reduce((s, r) => s + (r.qty || 0), 0);
+  const mtdTotalChallanMtr = mtdChallanData.reduce((s, c) => s + (c.totalMtr || 0), 0);
+  const mtdTotalChallanTp = mtdChallanData.reduce((s, c) => s + (c.totalTp || 0), 0);
+
+  // Calculate WTD & MTD Machine Printed Meters STRICTLY using operational date
+  const mtdStartStr = `${mtdStart.getFullYear()}-${String(mtdStart.getMonth() + 1).padStart(2, '0')}-01`;
+  const mtdEndStr = `${mtdEnd.getFullYear()}-${String(mtdEnd.getMonth() + 1).padStart(2, '0')}-${String(mtdEnd.getDate()).padStart(2, '0')}`;
+  const wtdStartStr = `${wtdStart.getFullYear()}-${String(wtdStart.getMonth() + 1).padStart(2, '0')}-${String(wtdStart.getDate()).padStart(2, '0')}`;
+  const wtdEndStr = `${wtdEnd.getFullYear()}-${String(wtdEnd.getMonth() + 1).padStart(2, '0')}-${String(wtdEnd.getDate()).padStart(2, '0')}`;
+
+  const wtdLogQuery = {
+    $or: [
+      { date: { $gte: wtdStart, $lte: wtdEnd } },
+      { date: { $gte: wtdStartStr, $lte: wtdEndStr } }
+    ]
+  };
+  const mtdLogQuery = {
+    $or: [
+      { date: { $gte: mtdStart, $lte: mtdEnd } },
+      { date: { $gte: mtdStartStr, $lte: mtdEndStr } }
+    ]
+  };
+
+  if (qMachine) {
+    wtdLogQuery.machineName = { $regex: qMachine.trim(), $options: 'i' };
+    mtdLogQuery.machineName = { $regex: qMachine.trim(), $options: 'i' };
+  }
+  if (shiftFilterMode === 'morning_inclusive') {
+    const mShiftCond = {
+      $or: [
+        { shift: { $regex: /^(?:morning|day|general)$/i } },
+        { shift: { $in: ['', null] } },
+        { shift: { $exists: false } },
+      ],
+    };
+    wtdLogQuery.$and = [mShiftCond];
+    mtdLogQuery.$and = [mShiftCond];
+  } else if (shiftFilterMode === 'night_overnight') {
+    wtdLogQuery.shift = { $regex: /^(?:night|evening)$/i };
+    mtdLogQuery.shift = { $regex: /^(?:night|evening)$/i };
+  } else if (qShift && qShift.trim() !== '' && qShift.toLowerCase() !== 'all') {
+    wtdLogQuery.shift = { $regex: qShift.trim(), $options: 'i' };
+    mtdLogQuery.shift = { $regex: qShift.trim(), $options: 'i' };
+  }
+  if (qOperator) {
+    wtdLogQuery.operatorName = { $regex: qOperator.trim(), $options: 'i' };
+    mtdLogQuery.operatorName = { $regex: qOperator.trim(), $options: 'i' };
+  }
+  if (qPass) {
+    wtdLogQuery.pass = { $regex: qPass.trim(), $options: 'i' };
+    mtdLogQuery.pass = { $regex: qPass.trim(), $options: 'i' };
+  }
+
+  const wtdPrintLogs = await JobPrintLog.find(wtdLogQuery).lean();
+  const wtdMachinePrintedMtr = wtdPrintLogs.reduce((s, l) => s + (Number(l.meters) || 0), 0);
+
+  const mtdPrintLogs = await JobPrintLog.find(mtdLogQuery).lean();
+  const mtdMachinePrintedMtr = mtdPrintLogs.reduce((s, l) => s + (Number(l.meters) || 0), 0);
+
+  // ── FABRIC DEPARTMENT OPENING, INWARD, OUTWARD, CLOSING SUMMARY ──
+  const fabricOpeningAgg = (dsStr && !isMachineOnly) ? await FabricTransaction.aggregate([
+    {
+      $match: {
+        department: 'digital_print',
+        notes: { $not: /Lot Transfer|Lot Rebalance|Ref:\s*LT-/i },
+        $or: [
+          { date: { $lt: new Date(`${dsStr}T00:00:00.000`) } },
+          { date: { $lt: dsStr } }
+        ]
+      }
+    },
+    {
+      $group: {
+        _id: '$fabricQuality',
+        inward: { $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] } },
+        outward: { $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] } }
+      }
+    }
+  ]) : [];
+
+  const fabricOpeningMap = {};
+  let totalFabricOpeningMtr = 0;
+  fabricOpeningAgg.forEach(item => {
+    const q = (item._id || 'UNKNOWN').trim();
+    const openStock = (item.inward || 0) - (item.outward || 0);
+    fabricOpeningMap[q] = openStock;
+    totalFabricOpeningMtr += openStock;
+  });
+
+  const fabricPeriodQualityMap = {};
+  inwardData.forEach(r => {
+    const q = (r.fabricQuality || 'UNKNOWN').trim();
+    if (!fabricPeriodQualityMap[q]) fabricPeriodQualityMap[q] = { inward: 0, outward: 0 };
+    fabricPeriodQualityMap[q].inward += Number(r.qty) || 0;
+  });
+  outwardData.forEach(r => {
+    const q = (r.fabricQuality || 'UNKNOWN').trim();
+    if (!fabricPeriodQualityMap[q]) fabricPeriodQualityMap[q] = { inward: 0, outward: 0 };
+    fabricPeriodQualityMap[q].outward += Number(r.qty) || 0;
+  });
+
+  const allFabQualities = Array.from(new Set([...Object.keys(fabricOpeningMap), ...Object.keys(fabricPeriodQualityMap)]));
+  const fabQualitySummaryList = allFabQualities.map(q => {
+    const op = fabricOpeningMap[q] || 0;
+    const inw = fabricPeriodQualityMap[q]?.inward || 0;
+    const out = fabricPeriodQualityMap[q]?.outward || 0;
+    const cl = op + inw - out;
+    return { q, op, inw, out, cl, vol: inw + out };
+  });
+  fabQualitySummaryList.sort((a, b) => b.vol - a.vol);
+  const topFabQualities = fabQualitySummaryList.slice(0, 4);
+  const totalFabricClosingMtr = totalFabricOpeningMtr + totalInwardMtr - totalOutwardMtr;
+
+  // ── PAPER & INK SUMMARY CALCULATIONS ──
+  const grandoDayInk = { C: 0, M: 0, Y: 0, K: 0 };
+  const grandoNightInk = { C: 0, M: 0, Y: 0, K: 0 };
+  const printdotDayInk = { C: 0, M: 0, Y: 0, K: 0 };
+  const printdotNightInk = { C: 0, M: 0, Y: 0, K: 0 };
+
+  const grandoInwardInk = { C: 0, M: 0, Y: 0, K: 0 };
+  const printdotInwardInk = { C: 0, M: 0, Y: 0, K: 0 };
+
+  let grando1Pass = 0, grando2Pass = 0;
+  let printdot1Pass = 0, printdot2Pass = 0;
+  let grandoDayMtr = 0, grandoNightMtr = 0;
+  let printdotDayMtr = 0, printdotNightMtr = 0;
+
+  if (detailedPrintLogsList.length > 0) {
+    detailedPrintLogsList.forEach(l => {
+      const mName = String(l.machineName || '').toUpperCase();
+      const passStr = String(l.pass || '').toLowerCase();
+      const sName = String(l.shift || '').toLowerCase();
+      const mtr = Number(l.meters) || 0;
+      const isNightShift = sName.includes('night') || sName.includes('even');
+      const is1Pass = passStr.includes('1') || passStr.includes('draft');
+
+      if (mName.includes('PRINTDOT')) {
+        if (is1Pass) printdot1Pass += mtr;
+        else printdot2Pass += mtr;
+        if (isNightShift) printdotNightMtr += mtr;
+        else printdotDayMtr += mtr;
+      } else {
+        if (is1Pass) grando1Pass += mtr;
+        else grando2Pass += mtr;
+        if (isNightShift) grandoNightMtr += mtr;
+        else grandoDayMtr += mtr;
+      }
+    });
+  }
+
+  const grandoTotal = grando1Pass + grando2Pass;
+  const printdotTotal = printdot1Pass + printdot2Pass;
+
+  // Ensure rawMaterialLogs are available even if 'machine' tab wasn't selected explicitly
+  if (rawMaterialLogs.length === 0 && !(selectedReports.includes('machine') || selectedReports.includes('machine_print'))) {
+    let fallbackRawDateFilter = {};
+    if (dsStr || deStr) {
+      const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000`) : null;
+      const deLocal = deStr ? new Date(`${deStr}T23:59:59.999`) : null;
+      const dsUtc = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
+      const deUtc = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
+      const conds = [];
+      if (dsStr && deStr) {
+        conds.push({ date: { $gte: dsLocal, $lte: deLocal } }, { date: { $gte: dsUtc, $lte: deUtc } }, { date: { $gte: dsStr, $lte: deStr } });
+      } else if (dsStr) {
+        conds.push({ date: { $gte: dsLocal } }, { date: { $gte: dsUtc } }, { date: { $gte: dsStr } });
+      } else if (deStr) {
+        conds.push({ date: { $lte: deLocal } }, { date: { $lte: deUtc } }, { date: { $lte: deStr } });
+      }
+      if (conds.length > 0) fallbackRawDateFilter = { $or: conds };
+    }
+    const qRawFilter = Object.keys(fallbackRawDateFilter).length > 0
+      ? { $and: [edpCompFilter, fallbackRawDateFilter] }
+      : edpCompFilter;
+    rawMaterialLogs = await RawMaterialTransaction.find(qRawFilter).sort({ date: -1, createdAt: -1 }).lean();
+  }
+
+  // Historical opening paper transactions strictly before dsStr
+  const paperPriorLogs = dsStr
+    ? await RawMaterialTransaction.find({
+      $and: [
+        edpCompFilter,
+        {
           $or: [
             { date: { $lt: new Date(`${dsStr}T00:00:00.000`) } },
             { date: { $lt: dsStr } }
           ]
-        }
-      },
-      {
-        $group: {
-          _id: '$fabricQuality',
-          inward: { $sum: { $cond: [{ $eq: ['$type', 'INWARD'] }, '$qty', 0] } },
-          outward: { $sum: { $cond: [{ $eq: ['$type', 'OUTWARD'] }, '$qty', 0] } }
-        }
-      }
-    ]) : [];
+        },
+        { materialName: /^(?:a\+\+|a\+|a)$|paper|sublimation|butter/i }
+      ]
+    }).lean()
+    : [];
 
-    const fabricOpeningMap = {};
-    let totalFabricOpeningMtr = 0;
-    fabricOpeningAgg.forEach(item => {
-      const q = (item._id || 'UNKNOWN').trim();
-      const openStock = (item.inward || 0) - (item.outward || 0);
-      fabricOpeningMap[q] = openStock;
-      totalFabricOpeningMtr += openStock;
-    });
+  const parsePaperTx = parseEdpPaperTx;
 
-    const fabricPeriodQualityMap = {};
-    inwardData.forEach(r => {
-      const q = (r.fabricQuality || 'UNKNOWN').trim();
-      if (!fabricPeriodQualityMap[q]) fabricPeriodQualityMap[q] = { inward: 0, outward: 0 };
-      fabricPeriodQualityMap[q].inward += Number(r.qty) || 0;
-    });
-    outwardData.forEach(r => {
-      const q = (r.fabricQuality || 'UNKNOWN').trim();
-      if (!fabricPeriodQualityMap[q]) fabricPeriodQualityMap[q] = { inward: 0, outward: 0 };
-      fabricPeriodQualityMap[q].outward += Number(r.qty) || 0;
-    });
+  const paperPannaStatsMap = {};
+  const ensurePaperPannaBucket = (grade, panna) => {
+    const key = `${grade}|||${panna}`;
+    if (!paperPannaStatsMap[key]) {
+      paperPannaStatsMap[key] = {
+        grade,
+        panna,
+        opRolls: 0,
+        opMtr: 0,
+        inwRolls: 0,
+        inwMtr: 0,
+        outRolls: 0,
+        outMtr: 0
+      };
+    }
+    return paperPannaStatsMap[key];
+  };
 
-    const allFabQualities = Array.from(new Set([...Object.keys(fabricOpeningMap), ...Object.keys(fabricPeriodQualityMap)]));
-    const fabQualitySummaryList = allFabQualities.map(q => {
-      const op = fabricOpeningMap[q] || 0;
-      const inw = fabricPeriodQualityMap[q]?.inward || 0;
-      const out = fabricPeriodQualityMap[q]?.outward || 0;
-      const cl = op + inw - out;
-      return { q, op, inw, out, cl, vol: inw + out };
-    });
-    fabQualitySummaryList.sort((a, b) => b.vol - a.vol);
-    const topFabQualities = fabQualitySummaryList.slice(0, 4);
-    const totalFabricClosingMtr = totalFabricOpeningMtr + totalInwardMtr - totalOutwardMtr;
+  paperPriorLogs.forEach(t => {
+    const p = parsePaperTx(t);
+    if (!p) return;
+    const bucket = ensurePaperPannaBucket(p.grade, p.panna);
+    if (p.isInward) {
+      bucket.opRolls += p.rolls;
+      bucket.opMtr += p.mtr;
+    } else {
+      bucket.opRolls -= p.rolls;
+      bucket.opMtr -= p.mtr;
+    }
+  });
 
-    // ── PAPER & INK SUMMARY CALCULATIONS ──
-    const grandoDayInk = { C: 0, M: 0, Y: 0, K: 0 };
-    const grandoNightInk = { C: 0, M: 0, Y: 0, K: 0 };
-    const printdotDayInk = { C: 0, M: 0, Y: 0, K: 0 };
-    const printdotNightInk = { C: 0, M: 0, Y: 0, K: 0 };
-
-    const grandoInwardInk = { C: 0, M: 0, Y: 0, K: 0 };
-    const printdotInwardInk = { C: 0, M: 0, Y: 0, K: 0 };
-
-    let grando1Pass = 0, grando2Pass = 0;
-    let printdot1Pass = 0, printdot2Pass = 0;
-    let grandoDayMtr = 0, grandoNightMtr = 0;
-    let printdotDayMtr = 0, printdotNightMtr = 0;
-
-    if (detailedPrintLogsList.length > 0) {
-      detailedPrintLogsList.forEach(l => {
-        const mName = String(l.machineName || '').toUpperCase();
-        const passStr = String(l.pass || '').toLowerCase();
-        const sName = String(l.shift || '').toLowerCase();
-        const mtr = Number(l.meters) || 0;
-        const isNightShift = sName.includes('night') || sName.includes('even');
-        const is1Pass = passStr.includes('1') || passStr.includes('draft');
-
-        if (mName.includes('PRINTDOT')) {
-          if (is1Pass) printdot1Pass += mtr;
-          else printdot2Pass += mtr;
-          if (isNightShift) printdotNightMtr += mtr;
-          else printdotDayMtr += mtr;
-        } else {
-          if (is1Pass) grando1Pass += mtr;
-          else grando2Pass += mtr;
-          if (isNightShift) grandoNightMtr += mtr;
-          else grandoDayMtr += mtr;
-        }
-      });
+  (rawMaterialLogs || []).forEach(t => {
+    const ink = parseEdpInkTx(t);
+    if (ink) {
+      const isNight = String(t.notes || t.shift || '').toLowerCase().includes('night');
+      const target = ink.isInward
+        ? (ink.machine === 'GRANDO' ? grandoInwardInk : printdotInwardInk)
+        : (ink.machine === 'GRANDO' ? (isNight ? grandoNightInk : grandoDayInk) : (isNight ? printdotNightInk : printdotDayInk));
+      if (ink.colorName === 'Cyan (C)') target.C += ink.liters;
+      else if (ink.colorName === 'Magenta (M)') target.M += ink.liters;
+      else if (ink.colorName === 'Yellow (Y)') target.Y += ink.liters;
+      else if (ink.colorName === 'Black (K)') target.K += ink.liters;
+      return;
     }
 
-    const grandoTotal = grando1Pass + grando2Pass;
-    const printdotTotal = printdot1Pass + printdot2Pass;
-
-    // Ensure rawMaterialLogs are available even if 'machine' tab wasn't selected explicitly
-    if (rawMaterialLogs.length === 0 && !(selectedReports.includes('machine') || selectedReports.includes('machine_print'))) {
-      let fallbackRawDateFilter = {};
-      if (dsStr || deStr) {
-        const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000`) : null;
-        const deLocal = deStr ? new Date(`${deStr}T23:59:59.999`) : null;
-        const dsUtc = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
-        const deUtc = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
-        const conds = [];
-        if (dsStr && deStr) {
-          conds.push({ date: { $gte: dsLocal, $lte: deLocal } }, { date: { $gte: dsUtc, $lte: deUtc } }, { date: { $gte: dsStr, $lte: deStr } });
-        } else if (dsStr) {
-          conds.push({ date: { $gte: dsLocal } }, { date: { $gte: dsUtc } }, { date: { $gte: dsStr } });
-        } else if (deStr) {
-          conds.push({ date: { $lte: deLocal } }, { date: { $lte: deUtc } }, { date: { $lte: deStr } });
-        }
-        if (conds.length > 0) fallbackRawDateFilter = { $or: conds };
-      }
-      const qRawFilter = Object.keys(fallbackRawDateFilter).length > 0
-        ? { $and: [edpCompFilter, fallbackRawDateFilter] }
-        : edpCompFilter;
-      rawMaterialLogs = await RawMaterialTransaction.find(qRawFilter).sort({ date: -1, createdAt: -1 }).lean();
-    }
-
-    // Historical opening paper transactions strictly before dsStr
-    const paperPriorLogs = dsStr
-      ? await RawMaterialTransaction.find({
-          $and: [
-            edpCompFilter,
-            {
-              $or: [
-                { date: { $lt: new Date(`${dsStr}T00:00:00.000`) } },
-                { date: { $lt: dsStr } }
-              ]
-            },
-            { materialName: /^(?:a\+\+|a\+|a)$|paper|sublimation|butter/i }
-          ]
-        }).lean()
-      : [];
-
-    const parsePaperTx = parseEdpPaperTx;
-
-    const paperPannaStatsMap = {};
-    const ensurePaperPannaBucket = (grade, panna) => {
-      const key = `${grade}|||${panna}`;
-      if (!paperPannaStatsMap[key]) {
-        paperPannaStatsMap[key] = {
-          grade,
-          panna,
-          opRolls: 0,
-          opMtr: 0,
-          inwRolls: 0,
-          inwMtr: 0,
-          outRolls: 0,
-          outMtr: 0
-        };
-      }
-      return paperPannaStatsMap[key];
-    };
-
-    paperPriorLogs.forEach(t => {
-      const p = parsePaperTx(t);
-      if (!p) return;
+    const p = parsePaperTx(t);
+    if (p) {
       const bucket = ensurePaperPannaBucket(p.grade, p.panna);
       if (p.isInward) {
-        bucket.opRolls += p.rolls;
-        bucket.opMtr += p.mtr;
+        bucket.inwRolls += p.rolls;
+        bucket.inwMtr += p.mtr;
       } else {
-        bucket.opRolls -= p.rolls;
-        bucket.opMtr -= p.mtr;
+        bucket.outRolls += p.rolls;
+        bucket.outMtr += p.mtr;
       }
-    });
-
-    (rawMaterialLogs || []).forEach(t => {
-      const ink = parseEdpInkTx(t);
-      if (ink) {
-        const isNight = String(t.notes || t.shift || '').toLowerCase().includes('night');
-        const target = ink.isInward
-          ? (ink.machine === 'GRANDO' ? grandoInwardInk : printdotInwardInk)
-          : (ink.machine === 'GRANDO' ? (isNight ? grandoNightInk : grandoDayInk) : (isNight ? printdotNightInk : printdotDayInk));
-        if (ink.colorName === 'Cyan (C)') target.C += ink.liters;
-        else if (ink.colorName === 'Magenta (M)') target.M += ink.liters;
-        else if (ink.colorName === 'Yellow (Y)') target.Y += ink.liters;
-        else if (ink.colorName === 'Black (K)') target.K += ink.liters;
-        return;
-      }
-
-      const p = parsePaperTx(t);
-      if (p) {
-        const bucket = ensurePaperPannaBucket(p.grade, p.panna);
-        if (p.isInward) {
-          bucket.inwRolls += p.rolls;
-          bucket.inwMtr += p.mtr;
-        } else {
-          bucket.outRolls += p.rolls;
-          bucket.outMtr += p.mtr;
-        }
-      }
-    });
-
-    const GRADE_ORDER = { 'A++': 1, 'A+': 2, 'A': 3, 'Butter Paper': 4 };
-    const paperPannaRows = Object.values(paperPannaStatsMap)
-      .map(b => {
-        const clRolls = b.opRolls + b.inwRolls - b.outRolls;
-        const clMtr = b.opMtr + b.inwMtr - b.outMtr;
-        return {
-          ...b,
-          clRolls,
-          clMtr
-        };
-      })
-      .filter(r => r.opRolls !== 0 || r.inwRolls !== 0 || r.outRolls !== 0 || r.clRolls !== 0 || r.inwMtr !== 0 || r.outMtr !== 0)
-      .sort((a, b) => {
-        const gDiff = (GRADE_ORDER[a.grade] || 99) - (GRADE_ORDER[b.grade] || 99);
-        if (gDiff !== 0) return gDiff;
-        return (parseInt(a.panna, 10) || 0) - (parseInt(b.panna, 10) || 0);
-      });
-
-    const gDayTot = grandoDayInk.C + grandoDayInk.M + grandoDayInk.Y + grandoDayInk.K;
-    const gNightTot = grandoNightInk.C + grandoNightInk.M + grandoNightInk.Y + grandoNightInk.K;
-    const pDayTot = printdotDayInk.C + printdotDayInk.M + printdotDayInk.Y + printdotDayInk.K;
-    const pNightTot = printdotNightInk.C + printdotNightInk.M + printdotNightInk.Y + printdotNightInk.K;
-    const dayTotInk = gDayTot + pDayTot;
-    const nightTotInk = gNightTot + pNightTot;
-    const grandTotInkAll = dayTotInk + nightTotInk;
-
-    const grandTotPaperOpRolls = paperPannaRows.reduce((s, r) => s + r.opRolls, 0);
-    const grandTotPaperInwRolls = paperPannaRows.reduce((s, r) => s + r.inwRolls, 0);
-    const grandTotPaperRolls = paperPannaRows.reduce((s, r) => s + r.outRolls, 0);
-    const grandTotPaperClRolls = paperPannaRows.reduce((s, r) => s + r.clRolls, 0);
-    const grandTotPaperAll = paperPannaRows.reduce((s, r) => s + r.outMtr, 0);
-    const grandTotPaperClMtr = paperPannaRows.reduce((s, r) => s + Math.max(0, r.clMtr), 0);
-
-    // ── EXPENSES & FUNDS SUMMARY (OPENING, INWARD, USED, CLOSING) ──
-    let expPrior = [];
-    if (dsStr && !isMachineOnly) {
-      expPrior = await Expense.find({
-        date: { $lt: dsStr },
-        ...edpCompFilter
-      }).lean();
     }
-    let cashOpening = 0, bankOpening = 0;
-    expPrior.forEach(e => {
-      const mode = (e.paymentMode || '').trim().toLowerCase();
-      const isCash = mode === 'cash' || mode.includes('cash');
-      const net = e.type === 'IN' ? (Number(e.amount) || 0) : -(Number(e.amount) || 0);
-      if (isCash) cashOpening += net;
-      else bankOpening += net;
+  });
+
+  const GRADE_ORDER = { 'A++': 1, 'A+': 2, 'A': 3, 'Butter Paper': 4 };
+  const paperPannaRows = Object.values(paperPannaStatsMap)
+    .map(b => {
+      const clRolls = b.opRolls + b.inwRolls - b.outRolls;
+      const clMtr = b.opMtr + b.inwMtr - b.outMtr;
+      return {
+        ...b,
+        clRolls,
+        clMtr
+      };
+    })
+    .filter(r => r.opRolls !== 0 || r.inwRolls !== 0 || r.outRolls !== 0 || r.clRolls !== 0 || r.inwMtr !== 0 || r.outMtr !== 0)
+    .sort((a, b) => {
+      const gDiff = (GRADE_ORDER[a.grade] || 99) - (GRADE_ORDER[b.grade] || 99);
+      if (gDiff !== 0) return gDiff;
+      return (parseInt(a.panna, 10) || 0) - (parseInt(b.panna, 10) || 0);
     });
 
-    let expPeriodQuery = { ...edpCompFilter };
-    if (dsStr && deStr) {
-      expPeriodQuery.date = { $gte: dsStr, $lte: deStr };
-    } else if (dsStr) {
-      expPeriodQuery.date = { $gte: dsStr };
-    } else if (deStr) {
-      expPeriodQuery.date = { $lte: deStr };
+  const gDayTot = grandoDayInk.C + grandoDayInk.M + grandoDayInk.Y + grandoDayInk.K;
+  const gNightTot = grandoNightInk.C + grandoNightInk.M + grandoNightInk.Y + grandoNightInk.K;
+  const pDayTot = printdotDayInk.C + printdotDayInk.M + printdotDayInk.Y + printdotDayInk.K;
+  const pNightTot = printdotNightInk.C + printdotNightInk.M + printdotNightInk.Y + printdotNightInk.K;
+  const dayTotInk = gDayTot + pDayTot;
+  const nightTotInk = gNightTot + pNightTot;
+  const grandTotInkAll = dayTotInk + nightTotInk;
+
+  const grandTotPaperOpRolls = paperPannaRows.reduce((s, r) => s + r.opRolls, 0);
+  const grandTotPaperInwRolls = paperPannaRows.reduce((s, r) => s + r.inwRolls, 0);
+  const grandTotPaperRolls = paperPannaRows.reduce((s, r) => s + r.outRolls, 0);
+  const grandTotPaperClRolls = paperPannaRows.reduce((s, r) => s + r.clRolls, 0);
+  const grandTotPaperAll = paperPannaRows.reduce((s, r) => s + r.outMtr, 0);
+  const grandTotPaperClMtr = paperPannaRows.reduce((s, r) => s + Math.max(0, r.clMtr), 0);
+
+  // ── EXPENSES & FUNDS SUMMARY (OPENING, INWARD, USED, CLOSING) ──
+  let expPrior = [];
+  if (dsStr && !isMachineOnly) {
+    expPrior = await Expense.find({
+      date: { $lt: dsStr },
+      ...edpCompFilter
+    }).lean();
+  }
+  let cashOpening = 0, bankOpening = 0;
+  expPrior.forEach(e => {
+    const mode = (e.paymentMode || '').trim().toLowerCase();
+    const isCash = mode === 'cash' || mode.includes('cash');
+    const net = e.type === 'IN' ? (Number(e.amount) || 0) : -(Number(e.amount) || 0);
+    if (isCash) cashOpening += net;
+    else bankOpening += net;
+  });
+
+  let expPeriodQuery = { ...edpCompFilter };
+  if (dsStr && deStr) {
+    expPeriodQuery.date = { $gte: dsStr, $lte: deStr };
+  } else if (dsStr) {
+    expPeriodQuery.date = { $gte: dsStr };
+  } else if (deStr) {
+    expPeriodQuery.date = { $lte: deStr };
+  }
+
+  const periodExpenses = isMachineOnly
+    ? []
+    : await Expense.find(expPeriodQuery).sort({ date: -1, voucherNo: -1 }).lean();
+  let cashInward = 0, cashUsed = 0, bankInward = 0, bankUsed = 0;
+  periodExpenses.forEach(e => {
+    const mode = (e.paymentMode || '').trim().toLowerCase();
+    const isCash = mode === 'cash' || mode.includes('cash');
+    const amt = Number(e.amount) || 0;
+    if (isCash) {
+      if (e.type === 'IN') cashInward += amt;
+      else cashUsed += amt;
+    } else {
+      if (e.type === 'IN') bankInward += amt;
+      else bankUsed += amt;
     }
+  });
 
-    const periodExpenses = isMachineOnly
-      ? []
-      : await Expense.find(expPeriodQuery).sort({ date: -1, voucherNo: -1 }).lean();
-    let cashInward = 0, cashUsed = 0, bankInward = 0, bankUsed = 0;
-    periodExpenses.forEach(e => {
-      const mode = (e.paymentMode || '').trim().toLowerCase();
-      const isCash = mode === 'cash' || mode.includes('cash');
-      const amt = Number(e.amount) || 0;
-      if (isCash) {
-        if (e.type === 'IN') cashInward += amt;
-        else cashUsed += amt;
-      } else {
-        if (e.type === 'IN') bankInward += amt;
-        else bankUsed += amt;
-      }
-    });
+  const cashClosing = cashOpening + cashInward - cashUsed;
+  const bankClosing = bankOpening + bankInward - bankUsed;
+  const totalFundsOpening = cashOpening + bankOpening;
+  const totalFundsInward = cashInward + bankInward;
+  const totalFundsUsed = cashUsed + bankUsed;
+  const totalFundsClosing = cashClosing + bankClosing;
 
-    const cashClosing = cashOpening + cashInward - cashUsed;
-    const bankClosing = bankOpening + bankInward - bankUsed;
-    const totalFundsOpening = cashOpening + bankOpening;
-    const totalFundsInward = cashInward + bankInward;
-    const totalFundsUsed = cashUsed + bankUsed;
-    const totalFundsClosing = cashClosing + bankClosing;
+  // ── SALES & BILLING INVOICES SUMMARY ──
+  let invDateFilter = {};
+  if (dsStr || deStr) {
+    const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
+    const deLocal = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
+    invDateFilter.invoiceDate = {};
+    if (dsLocal) invDateFilter.invoiceDate.$gte = dsLocal;
+    if (deLocal) invDateFilter.invoiceDate.$lte = deLocal;
+  }
 
-    // ── SALES & BILLING INVOICES SUMMARY ──
-    let invDateFilter = {};
-    if (dsStr || deStr) {
-      const dsLocal = dsStr ? new Date(`${dsStr}T00:00:00.000Z`) : null;
-      const deLocal = deStr ? new Date(`${deStr}T23:59:59.999Z`) : null;
-      invDateFilter.invoiceDate = {};
-      if (dsLocal) invDateFilter.invoiceDate.$gte = dsLocal;
-      if (deLocal) invDateFilter.invoiceDate.$lte = deLocal;
+  const periodInvoices = isMachineOnly
+    ? []
+    : await BillingInvoice.find({
+      ...invDateFilter,
+      invoiceStatus: { $ne: 'CANCELLED' }
+    }).sort({ invoiceDate: -1, invoiceNo: -1 }).lean();
+
+  let totalInvTaxable = 0, totalInvTax = 0, totalInvBilled = 0, totalInvPaid = 0, totalInvDue = 0;
+  const debtorMap = {};
+  periodInvoices.forEach(i => {
+    const sub = Number(i.subtotal) || 0;
+    const tax = Number(i.totalTax) || 0;
+    const billed = Number(i.grandTotal) || 0;
+    const paid = Number(i.paidAmount) || 0;
+    const due = Number(i.balanceDue) || 0;
+
+    totalInvTaxable += sub;
+    totalInvTax += tax;
+    totalInvBilled += billed;
+    totalInvPaid += paid;
+    totalInvDue += due;
+
+    const pName = (i.customer?.businessName || i.customer?.name || 'Unknown Client').trim();
+    if (due > 0) {
+      debtorMap[pName] = (debtorMap[pName] || 0) + due;
     }
+  });
 
-    const periodInvoices = isMachineOnly
-      ? []
-      : await BillingInvoice.find({
-          ...invDateFilter,
-          invoiceStatus: { $ne: 'CANCELLED' }
-        }).sort({ invoiceDate: -1, invoiceNo: -1 }).lean();
+  const topDebtors = Object.entries(debtorMap)
+    .map(([name, due]) => ({ name, due }))
+    .sort((a, b) => b.due - a.due)
+    .slice(0, 3);
 
-    let totalInvTaxable = 0, totalInvTax = 0, totalInvBilled = 0, totalInvPaid = 0, totalInvDue = 0;
-    const debtorMap = {};
-    periodInvoices.forEach(i => {
-      const sub = Number(i.subtotal) || 0;
-      const tax = Number(i.totalTax) || 0;
-      const billed = Number(i.grandTotal) || 0;
-      const paid = Number(i.paidAmount) || 0;
-      const due = Number(i.balanceDue) || 0;
+  // Production & Material Efficiency Metrics
+  const fabricIssuedToPrintMtr = totalOutwardMtr;
+  const prodShortageMtr = Math.max(0, fabricIssuedToPrintMtr - totalMachinePrintedMtr);
+  const prodWastagePct = fabricIssuedToPrintMtr > 0 ? ((prodShortageMtr / fabricIssuedToPrintMtr) * 100) : 0;
+  const prodEfficiencyPct = fabricIssuedToPrintMtr > 0 ? ((totalMachinePrintedMtr / fabricIssuedToPrintMtr) * 100) : 100;
 
-      totalInvTaxable += sub;
-      totalInvTax += tax;
-      totalInvBilled += billed;
-      totalInvPaid += paid;
-      totalInvDue += due;
+  const fmtRs = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmtRsCompact = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
-      const pName = (i.customer?.businessName || i.customer?.name || 'Unknown Client').trim();
-      if (due > 0) {
-        debtorMap[pName] = (debtorMap[pName] || 0) + due;
-      }
-    });
-
-    const topDebtors = Object.entries(debtorMap)
-      .map(([name, due]) => ({ name, due }))
-      .sort((a, b) => b.due - a.due)
-      .slice(0, 3);
-
-    // Production & Material Efficiency Metrics
-    const fabricIssuedToPrintMtr = totalOutwardMtr;
-    const prodShortageMtr = Math.max(0, fabricIssuedToPrintMtr - totalMachinePrintedMtr);
-    const prodWastagePct = fabricIssuedToPrintMtr > 0 ? ((prodShortageMtr / fabricIssuedToPrintMtr) * 100) : 0;
-    const prodEfficiencyPct = fabricIssuedToPrintMtr > 0 ? ((totalMachinePrintedMtr / fabricIssuedToPrintMtr) * 100) : 100;
-
-    const fmtRs = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    const fmtRsCompact = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-
-    // Operator-wise Print Module breakdown
-    const operatorSummaryMap = {};
-    (detailedPrintLogsList || []).forEach(l => {
-      const opName = String(l.operatorName || 'Unassigned').trim() || 'Unassigned';
-      if (!operatorSummaryMap[opName]) {
-        operatorSummaryMap[opName] = {
-          operatorName: opName,
-          logs: 0,
-          jobNos: new Set(),
-          grandoMtr: 0,
-          printdotMtr: 0,
-          otherMtr: 0,
-          totalMtr: 0,
-        };
-      }
-      const bucket = operatorSummaryMap[opName];
-      const mtr = Number(l.meters) || 0;
-      const mUpper = String(l.machineName || '').toUpperCase();
-      bucket.logs += 1;
-      if (l.jobNo && l.jobNo !== '—') bucket.jobNos.add(String(l.jobNo).trim());
-      if (mUpper.includes('GRANDO')) bucket.grandoMtr += mtr;
-      else if (mUpper.includes('PRINTDOT')) bucket.printdotMtr += mtr;
-      else bucket.otherMtr += mtr;
-      bucket.totalMtr += mtr;
-    });
-    const operatorSummaryRows = Object.values(operatorSummaryMap)
-      .map(b => ({
-        operatorName: b.operatorName,
-        logs: b.logs,
-        jobCardCount: b.jobNos.size,
-        grandoMtr: b.grandoMtr,
-        printdotMtr: b.printdotMtr,
-        otherMtr: b.otherMtr,
-        totalMtr: b.totalMtr,
-      }))
-      .sort((a, b) => b.totalMtr - a.totalMtr);
-
-    const pendingDispatchesVal = Math.max(0, totalMachinePrintedMtr - totalChallanMtr);
-    const reportSummary = {
-      dsStr,
-      deStr,
-      isMachineOnly,
-      operatorSummaryRows,
-      shiftLabel: shiftLabel || (qShift && qShift !== 'all' ? qShift : 'All Shifts'),
-      totalFabricOpeningMtr,
-      totalInwardMtr,
-      totalOutwardMtr,
-      totalFabricClosingMtr,
-      totalMachinePrintedMtr,
-      totalMachineJobCardCount,
-      detailedPrintLogsCount: (detailedPrintLogsList || []).length,
-      morningMachinePrintedMtr,
-      nightMachinePrintedMtr,
-      totalChallanMtr,
-      totalChallanTp,
-      challanCount: challanData.length,
-      wtdMachinePrintedMtr,
-      mtdMachinePrintedMtr,
-      grandoTotal,
-      grando1Pass,
-      grando2Pass,
-      grandoDayMtr,
-      grandoNightMtr,
-      printdotTotal,
-      printdot1Pass,
-      printdot2Pass,
-      printdotDayMtr,
-      printdotNightMtr,
-      paperPannaRows,
-      grandTotPaperOpRolls,
-      grandTotPaperInwRolls,
-      grandTotPaperRolls,
-      grandTotPaperClRolls,
-      grandTotPaperAll,
-      grandTotPaperClMtr,
-      dayTotInk,
-      nightTotInk,
-      grandTotInkAll,
-      gDayTot,
-      gNightTot,
-      pDayTot,
-      pNightTot,
-      cashOpening,
-      cashInward,
-      cashUsed,
-      cashClosing,
-      bankOpening,
-      bankInward,
-      bankUsed,
-      bankClosing,
-      totalFundsOpening,
-      totalFundsInward,
-      totalFundsUsed,
-      totalFundsClosing,
-      periodInvoicesCount: periodInvoices.length,
-      totalInvTaxable,
-      totalInvTax,
-      totalInvBilled,
-      totalInvPaid,
-      totalInvDue,
-      topDebtors,
-      prodEfficiencyPct,
-      prodShortageMtr,
-      prodWastagePct,
-      pendingDispatches: pendingDispatchesVal,
-      topFabQualities,
-    };
-
-    if (!outputStream && !collectPdf) {
-      return { pdfBuffer: null, summary: reportSummary };
+  // Operator-wise Print Module breakdown
+  const operatorSummaryMap = {};
+  (detailedPrintLogsList || []).forEach(l => {
+    const opName = String(l.operatorName || 'Unassigned').trim() || 'Unassigned';
+    if (!operatorSummaryMap[opName]) {
+      operatorSummaryMap[opName] = {
+        operatorName: opName,
+        logs: 0,
+        jobNos: new Set(),
+        grandoMtr: 0,
+        printdotMtr: 0,
+        otherMtr: 0,
+        totalMtr: 0,
+      };
     }
+    const bucket = operatorSummaryMap[opName];
+    const mtr = Number(l.meters) || 0;
+    const mUpper = String(l.machineName || '').toUpperCase();
+    bucket.logs += 1;
+    if (l.jobNo && l.jobNo !== '—') bucket.jobNos.add(String(l.jobNo).trim());
+    if (mUpper.includes('GRANDO')) bucket.grandoMtr += mtr;
+    else if (mUpper.includes('PRINTDOT')) bucket.printdotMtr += mtr;
+    else bucket.otherMtr += mtr;
+    bucket.totalMtr += mtr;
+  });
+  const operatorSummaryRows = Object.values(operatorSummaryMap)
+    .map(b => ({
+      operatorName: b.operatorName,
+      logs: b.logs,
+      jobCardCount: b.jobNos.size,
+      grandoMtr: b.grandoMtr,
+      printdotMtr: b.printdotMtr,
+      otherMtr: b.otherMtr,
+      totalMtr: b.totalMtr,
+    }))
+    .sort((a, b) => b.totalMtr - a.totalMtr);
 
-    const doc = new PDFDocument({ margin: 25, size: 'A4', autoFirstPage: true, bufferPages: true });
+  const pendingDispatchesVal = Math.max(0, totalMachinePrintedMtr - totalChallanMtr);
+  const reportSummary = {
+    dsStr,
+    deStr,
+    isMachineOnly,
+    operatorSummaryRows,
+    shiftLabel: shiftLabel || (qShift && qShift !== 'all' ? qShift : 'All Shifts'),
+    totalFabricOpeningMtr,
+    totalInwardMtr,
+    totalOutwardMtr,
+    totalFabricClosingMtr,
+    totalMachinePrintedMtr,
+    totalMachineJobCardCount,
+    detailedPrintLogsCount: (detailedPrintLogsList || []).length,
+    morningMachinePrintedMtr,
+    nightMachinePrintedMtr,
+    totalChallanMtr,
+    totalChallanTp,
+    challanCount: challanData.length,
+    wtdMachinePrintedMtr,
+    mtdMachinePrintedMtr,
+    grandoTotal,
+    grando1Pass,
+    grando2Pass,
+    grandoDayMtr,
+    grandoNightMtr,
+    printdotTotal,
+    printdot1Pass,
+    printdot2Pass,
+    printdotDayMtr,
+    printdotNightMtr,
+    paperPannaRows,
+    grandTotPaperOpRolls,
+    grandTotPaperInwRolls,
+    grandTotPaperRolls,
+    grandTotPaperClRolls,
+    grandTotPaperAll,
+    grandTotPaperClMtr,
+    dayTotInk,
+    nightTotInk,
+    grandTotInkAll,
+    gDayTot,
+    gNightTot,
+    pDayTot,
+    pNightTot,
+    cashOpening,
+    cashInward,
+    cashUsed,
+    cashClosing,
+    bankOpening,
+    bankInward,
+    bankUsed,
+    bankClosing,
+    totalFundsOpening,
+    totalFundsInward,
+    totalFundsUsed,
+    totalFundsClosing,
+    periodInvoicesCount: periodInvoices.length,
+    totalInvTaxable,
+    totalInvTax,
+    totalInvBilled,
+    totalInvPaid,
+    totalInvDue,
+    topDebtors,
+    prodEfficiencyPct,
+    prodShortageMtr,
+    prodWastagePct,
+    pendingDispatches: pendingDispatchesVal,
+    topFabQualities,
+  };
+
+  if (!outputStream && !collectPdf) {
+    return { pdfBuffer: null, summary: reportSummary };
+  }
+
+  const doc = new PDFDocument({ margin: 25, size: 'A4', autoFirstPage: true, bufferPages: true });
+  doc.page.margins.bottom = 10;
+  doc.on('pageAdded', () => {
     doc.page.margins.bottom = 10;
-    doc.on('pageAdded', () => {
-      doc.page.margins.bottom = 10;
-    });
+  });
 
-    const pdfChunks = [];
-    const pdfDonePromise = !outputStream
-      ? new Promise((resolve, reject) => {
-          doc.on('data', (chunk) => pdfChunks.push(chunk));
-          doc.on('end', () => resolve(Buffer.concat(pdfChunks)));
-          doc.on('error', reject);
-        })
-      : null;
+  const pdfChunks = [];
+  const pdfDonePromise = !outputStream
+    ? new Promise((resolve, reject) => {
+      doc.on('data', (chunk) => pdfChunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(pdfChunks)));
+      doc.on('error', reject);
+    })
+    : null;
 
-    if (outputStream) {
-      doc.pipe(outputStream);
-    }
+  if (outputStream) {
+    doc.pipe(outputStream);
+  }
 
-    const PW = 595, PH = 842, ML = 30, MR = 30;
-    const contentWidth = PW - ML - MR;
-    const maxY = 750;
+  const PW = 595, PH = 842, ML = 30, MR = 30;
+  const contentWidth = PW - ML - MR;
+  const maxY = 750;
 
-    const startDateStr = dsStr ? new Date(`${dsStr}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'All Time';
-    const endDateStr = deStr ? new Date(`${deStr}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Present';
-    const logoPath = path.join(__dirname, 'Logo.png');
+  const startDateStr = dsStr ? new Date(`${dsStr}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'All Time';
+  const endDateStr = deStr ? new Date(`${deStr}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Present';
+  const logoPath = path.join(__dirname, 'Logo.png');
 
-    let startTimeVal = startTime || '';
-    let stopTimeVal = stopTime || '';
+  let startTimeVal = startTime || '';
+  let stopTimeVal = stopTime || '';
 
-    if ((!startTimeVal || !stopTimeVal) && typeof rawMaterialLogs !== 'undefined' && rawMaterialLogs && rawMaterialLogs.length > 0) {
-      rawMaterialLogs.forEach(log => {
-        if (log.notes) {
-          const tm = log.notes.match(/Time:\s*([^\s|]+(?:\s*[AP]M)?)\s*(?:to|-)\s*([^\s|]+(?:\s*[AP]M)?)/i) ||
-                     log.notes.match(/(\d{1,2}:\d{2}(?:\s*[AP]M)?)\s*(?:to|-)\s*(\d{1,2}:\d{2}(?:\s*[AP]M)?)/i);
-          if (tm) {
-            if (!startTimeVal) startTimeVal = tm[1];
-            if (!stopTimeVal) stopTimeVal = tm[2];
-          }
+  if ((!startTimeVal || !stopTimeVal) && typeof rawMaterialLogs !== 'undefined' && rawMaterialLogs && rawMaterialLogs.length > 0) {
+    rawMaterialLogs.forEach(log => {
+      if (log.notes) {
+        const tm = log.notes.match(/Time:\s*([^\s|]+(?:\s*[AP]M)?)\s*(?:to|-)\s*([^\s|]+(?:\s*[AP]M)?)/i) ||
+          log.notes.match(/(\d{1,2}:\d{2}(?:\s*[AP]M)?)\s*(?:to|-)\s*(\d{1,2}:\d{2}(?:\s*[AP]M)?)/i);
+        if (tm) {
+          if (!startTimeVal) startTimeVal = tm[1];
+          if (!stopTimeVal) stopTimeVal = tm[2];
         }
-      });
+      }
+    });
+  }
+
+  if (!startTimeVal) startTimeVal = '09:00 AM';
+  if (!stopTimeVal) stopTimeVal = '09:00 PM';
+
+  const drawPageHeader = (isFirstPage = false) => {
+    if (fs.existsSync(logoPath)) {
+      doc.image(logoPath, ML, 14, { width: 110 });
     }
 
-    if (!startTimeVal) startTimeVal = '09:00 AM';
-    if (!stopTimeVal) stopTimeVal = '09:00 PM';
+    const headerTitle = isFirstPage
+      ? (isMachineOnly ? 'ELITE DIGITAL PRINTS — PRINTING MODULE REPORT' : 'ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT')
+      : (isMachineOnly ? 'ELITE DIGITAL PRINTS — PRINTING RUN LOGS' : 'ELITE DIGITAL PRINTS — TRANSACTION DETAILS');
+    doc.fillColor('#000000').fontSize(12).font('Helvetica-Bold')
+      .text(headerTitle, ML + 130, 16, { width: contentWidth - 130, align: 'right', lineBreak: false });
 
-    const drawPageHeader = (isFirstPage = false) => {
-      if (fs.existsSync(logoPath)) {
-        doc.image(logoPath, ML, 14, { width: 110 });
-      }
+    let timeText = `Report Period: ${startDateStr} to ${endDateStr}`;
+    if (shiftLabel) timeText += ` | ${shiftLabel}`;
+    if (startTimeVal || stopTimeVal) timeText += ` | Shift Time: ${startTimeVal || '—'} to ${stopTimeVal || '—'}`;
+    if (operator) timeText += ` | Operator: ${operator}`;
 
-      const headerTitle = isFirstPage
-        ? (isMachineOnly ? 'ELITE DIGITAL PRINTS — PRINTING MODULE REPORT' : 'ELITE DIGITAL PRINTS — EXECUTIVE SUMMARY REPORT')
-        : (isMachineOnly ? 'ELITE DIGITAL PRINTS — PRINTING RUN LOGS' : 'ELITE DIGITAL PRINTS — TRANSACTION DETAILS');
-      doc.fillColor('#000000').fontSize(12).font('Helvetica-Bold')
-        .text(headerTitle, ML + 130, 16, { width: contentWidth - 130, align: 'right', lineBreak: false });
+    doc.fillColor('#475569').fontSize(8).font('Helvetica-Bold')
+      .text(timeText, ML + 130, 34, { width: contentWidth - 130, align: 'right', lineBreak: false });
 
-      let timeText = `Report Period: ${startDateStr} to ${endDateStr}`;
-      if (shiftLabel) timeText += ` | ${shiftLabel}`;
-      if (startTimeVal || stopTimeVal) timeText += ` | Shift Time: ${startTimeVal || '—'} to ${stopTimeVal || '—'}`;
-      if (operator) timeText += ` | Operator: ${operator}`;
+    doc.fillColor('#64748b').fontSize(7.5).font('Helvetica')
+      .text(`Generated: ${new Date().toLocaleDateString('en-IN')} ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`, ML + 130, 47, { width: contentWidth - 130, align: 'right', lineBreak: false });
 
-      doc.fillColor('#475569').fontSize(8).font('Helvetica-Bold')
-        .text(timeText, ML + 130, 34, { width: contentWidth - 130, align: 'right', lineBreak: false });
+    doc.moveTo(ML, 62).lineTo(PW - MR, 62).strokeColor('#ddd6fe').lineWidth(1.2).stroke();
+  };
 
-      doc.fillColor('#64748b').fontSize(7.5).font('Helvetica')
-        .text(`Generated: ${new Date().toLocaleDateString('en-IN')} ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`, ML + 130, 47, { width: contentWidth - 130, align: 'right', lineBreak: false });
+  drawPageHeader(true);
 
-      doc.moveTo(ML, 62).lineTo(PW - MR, 62).strokeColor('#ddd6fe').lineWidth(1.2).stroke();
+  // ── PAGE 1: COMPLETE DEPARTMENTAL EXECUTIVE SUMMARY (OR PRINT MODULE ONLY) ──
+  let currentY = 68;
+
+  const drawPaperSummaryBlock = (sectionTitle, rowsToRender, showPageHeaderWithSub = false) => {
+    if (currentY + 70 > maxY) {
+      doc.addPage();
+      drawPageHeader(showPageHeaderWithSub);
+      currentY = 68;
+    }
+    doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
+    doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
+      .text(sectionTitle, ML + 6, currentY + 3, { lineBreak: false });
+    currentY += 15;
+
+    const paperCols = [
+      { title: 'PAPER GRADE', w: 75, align: 'left' },
+      { title: 'PANNA', w: 45, align: 'center' },
+      { title: 'OPENING (R)', w: 65, align: 'center' },
+      { title: 'INWARD (R)', w: 65, align: 'center' },
+      { title: 'USED (R)', w: 65, align: 'center' },
+      { title: 'CLOSING (R)', w: 70, align: 'center' },
+      { title: 'USED (MTR)', w: 75, align: 'right' },
+      { title: 'BAL (MTR)', w: 75, align: 'right' }
+    ];
+    const drawPaperHeaders = () => {
+      let curPapX = ML;
+      doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+      paperCols.forEach(col => {
+        doc.fillColor('#334155').fontSize(6.3).font('Helvetica-Bold')
+          .text(col.title, curPapX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+        curPapX += col.w;
+      });
+      currentY += 13;
     };
+    drawPaperHeaders();
 
-    drawPageHeader(true);
-
-    // ── PAGE 1: COMPLETE DEPARTMENTAL EXECUTIVE SUMMARY (OR PRINT MODULE ONLY) ──
-    let currentY = 68;
-
-    const drawPaperSummaryBlock = (sectionTitle, rowsToRender, showPageHeaderWithSub = false) => {
-      if (currentY + 70 > maxY) {
+    rowsToRender.forEach((r, idx) => {
+      if (currentY + 14 > maxY) {
         doc.addPage();
         drawPageHeader(showPageHeaderWithSub);
         currentY = 68;
+        drawPaperHeaders();
       }
-      doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
-      doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
-        .text(sectionTitle, ML + 6, currentY + 3, { lineBreak: false });
+      const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+      doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
+      let x = ML;
+      const gradeLabel = r.grade === 'Butter Paper' ? 'BUTTER PAPER' : `GRADE ${r.grade}`;
+      doc.fillColor('#0f172a').fontSize(6.4).font('Helvetica-Bold').text(gradeLabel, x + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false }); x += 75;
+      doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${r.panna}"`, x + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false }); x += 45;
+      doc.fillColor('#475569').font('Helvetica').text(`${r.opRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+      doc.fillColor('#047857').font('Helvetica-Bold').text(`${r.inwRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+      doc.fillColor('#b91c1c').text(`${r.outRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
+      doc.fillColor(r.clRolls <= 2 ? '#d97706' : '#1e40af').text(`${r.clRolls} R`, x + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false }); x += 70;
+      doc.fillColor('#0f172a').font('Helvetica').text(`${Math.round(r.outMtr).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false }); x += 75;
+      doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${Math.max(0, Math.round(r.clMtr)).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
+      currentY += 12;
+    });
+
+    if (currentY + 15 > maxY) {
+      doc.addPage();
+      drawPageHeader(showPageHeaderWithSub);
+      currentY = 68;
+    }
+    doc.rect(ML, currentY, contentWidth, 13).fill('#eff6ff').stroke('#bfdbfe');
+    doc.fillColor('#000000').fontSize(6.6).font('Helvetica-Bold').text('TOTAL PAPER', ML + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false });
+    doc.fillColor('#1e40af').text(`${paperPannaRows.length} Sizes`, ML + 75 + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#475569').text(`${grandTotPaperOpRolls} R`, ML + 120 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#047857').text(`${grandTotPaperInwRolls} R`, ML + 185 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#b91c1c').text(`${grandTotPaperRolls} R`, ML + 250 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#1e40af').text(`${grandTotPaperClRolls} R`, ML + 315 + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#0f172a').text(`${Math.round(grandTotPaperAll).toLocaleString('en-IN')} m`, ML + 385 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
+    doc.fillColor('#1e40af').text(`${Math.round(grandTotPaperClMtr).toLocaleString('en-IN')} m`, ML + 460 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
+    currentY += 18;
+  };
+
+  const drawInkSummaryBlock = (sectionTitle = 'PRINTING INK SUMMARY (GRANDO & PRINTDOT CONSUMPTION)') => {
+    if (currentY + 60 > maxY) {
+      doc.addPage();
+      drawPageHeader(false);
+      currentY = 68;
+    }
+    doc.rect(ML, currentY, contentWidth, 14).fill('#f5f3ff').stroke('#ddd6fe');
+    doc.fillColor('#5b21b6').fontSize(7.5).font('Helvetica-Bold')
+      .text(sectionTitle, ML + 6, currentY + 3, { lineBreak: false });
+    currentY += 15;
+
+    const inkCols = [
+      { title: 'INK TYPE / BRAND', w: 140, align: 'left' },
+      { title: 'CYAN (LTR)', w: 75, align: 'center' },
+      { title: 'MAGENTA (LTR)', w: 75, align: 'center' },
+      { title: 'YELLOW (LTR)', w: 75, align: 'center' },
+      { title: 'BLACK (LTR)', w: 75, align: 'center' },
+      { title: 'TOTAL CONSUMED (L)', w: 90, align: 'right' }
+    ];
+
+    let curInkX = ML;
+    doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+    inkCols.forEach(col => {
+      doc.fillColor('#334155').fontSize(6.5).font('Helvetica-Bold')
+        .text(col.title, curInkX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+      curInkX += col.w;
+    });
+    currentY += 13;
+
+    const gTotC = grandoDayInk.C + grandoNightInk.C;
+    const gTotM = grandoDayInk.M + grandoNightInk.M;
+    const gTotY = grandoDayInk.Y + grandoNightInk.Y;
+    const gTotK = grandoDayInk.K + grandoNightInk.K;
+    const gAllTot = gTotC + gTotM + gTotY + gTotK;
+
+    const pTotC = printdotDayInk.C + printdotNightInk.C;
+    const pTotM = printdotDayInk.M + printdotNightInk.M;
+    const pTotY = printdotDayInk.Y + printdotNightInk.Y;
+    const pTotK = printdotDayInk.K + printdotNightInk.K;
+    const pAllTot = pTotC + pTotM + pTotY + pTotK;
+
+    const inkRows = [
+      { b: 'GRANDO INK CONSUMPTION', c: gTotC.toFixed(2), m: gTotM.toFixed(2), y: gTotY.toFixed(2), k: gTotK.toFixed(2), tot: `${gAllTot.toFixed(2)} Ltr` },
+      { b: 'PRINTDOT INK CONSUMPTION', c: pTotC.toFixed(2), m: pTotM.toFixed(2), y: pTotY.toFixed(2), k: pTotK.toFixed(2), tot: `${pAllTot.toFixed(2)} Ltr` }
+    ];
+
+    inkRows.forEach((r, idx) => {
+      const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+      doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
+      let x = ML;
+      doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica').text(r.b, x + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
+      x += 140;
+      doc.fillColor('#0284c7').text(r.c, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      x += 75;
+      doc.fillColor('#e11d48').text(r.m, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      x += 75;
+      doc.fillColor('#d97706').text(r.y, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      x += 75;
+      doc.fillColor('#0f172a').text(r.k, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+      x += 75;
+      doc.fillColor('#5b21b6').font('Helvetica-Bold').text(r.tot, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+      currentY += 12;
+    });
+
+    doc.rect(ML, currentY, contentWidth, 13).fill('#f5f3ff').stroke('#ddd6fe');
+    doc.fillColor('#000000').fontSize(6.8).font('Helvetica-Bold').text('TOTAL INK CONSUMED', ML + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
+    doc.fillColor('#0284c7').font('Helvetica-Bold').text((gTotC + pTotC).toFixed(2), ML + 140 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#e11d48').text((gTotM + pTotM).toFixed(2), ML + 140 + 75 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#d97706').text((gTotY + pTotY).toFixed(2), ML + 140 + 150 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#0f172a').text((gTotK + pTotK).toFixed(2), ML + 140 + 225 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
+    doc.fillColor('#5b21b6').text(`${grandTotInkAll.toFixed(2)} Ltr`, ML + 140 + 300 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+    currentY += 14;
+
+    const gInwTot = grandoInwardInk.C + grandoInwardInk.M + grandoInwardInk.Y + grandoInwardInk.K;
+    const pInwTot = printdotInwardInk.C + printdotInwardInk.M + printdotInwardInk.Y + printdotInwardInk.K;
+    if (gInwTot > 0 || pInwTot > 0) {
+      doc.rect(ML, currentY, contentWidth, 12).fill('#ecfdf5').stroke('#a7f3d0');
+      const inwText = `INK INWARD ADDED (PERIOD):  GRANDO: +${gInwTot.toFixed(2)} Ltr (C:${grandoInwardInk.C} M:${grandoInwardInk.M} Y:${grandoInwardInk.Y} K:${grandoInwardInk.K})  |  PRINTDOT: +${pInwTot.toFixed(2)} Ltr (C:${printdotInwardInk.C} M:${printdotInwardInk.M} Y:${printdotInwardInk.Y} K:${printdotInwardInk.K})`;
+      doc.fillColor('#047857').fontSize(6.2).font('Helvetica-Bold').text(inwText, ML + 6, currentY + 2.5, { width: contentWidth - 12, lineBreak: false });
+      currentY += 13;
+    }
+    currentY += 4;
+  };
+
+  const drawMachineSummaryBlock = (sectionPrefix = '1.') => {
+    doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
+    doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
+      .text(`${sectionPrefix} MACHINE PRODUCTION & SHIFT PERFORMANCE`, ML + 6, currentY + 3, { lineBreak: false });
+    currentY += 15;
+
+    const machCols = [
+      { title: 'MACHINE NAME', w: 125, align: 'left' },
+      { title: '1-PASS (MTR)', w: 80, align: 'right' },
+      { title: '2-PASS (MTR)', w: 80, align: 'right' },
+      { title: 'DAY SHIFT (MTR)', w: 80, align: 'right' },
+      { title: 'NIGHT SHIFT (MTR)', w: 80, align: 'right' },
+      { title: 'TOTAL PRINTED', w: 90, align: 'right' }
+    ];
+
+    let curMachX = ML;
+    doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
+    machCols.forEach(col => {
+      doc.fillColor('#334155').fontSize(6.5).font('Helvetica-Bold')
+        .text(col.title, curMachX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+      curMachX += col.w;
+    });
+    currentY += 13;
+
+    const machRows = [
+      { m: 'GRANDO', p1: grando1Pass.toFixed(2), p2: grando2Pass.toFixed(2), day: grandoDayMtr.toFixed(2), night: grandoNightMtr.toFixed(2), tot: `${grandoTotal.toFixed(2)} m` },
+      { m: 'PRINTDOT', p1: printdot1Pass.toFixed(2), p2: printdot2Pass.toFixed(2), day: printdotDayMtr.toFixed(2), night: printdotNightMtr.toFixed(2), tot: `${printdotTotal.toFixed(2)} m` }
+    ];
+
+    machRows.forEach((r, idx) => {
+      const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+      doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
+      let x = ML;
+      doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica').text(r.m, x + 2, currentY + 2.5, { width: 125 - 4, lineBreak: false });
+      x += 125;
+      doc.fillColor('#475569').text(r.p1, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+      x += 80;
+      doc.fillColor('#475569').text(r.p2, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+      x += 80;
+      doc.fillColor('#0f172a').text(r.day, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+      x += 80;
+      doc.fillColor('#0f172a').text(r.night, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+      x += 80;
+      doc.fillColor('#1e40af').font('Helvetica-Bold').text(r.tot, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+      currentY += 12;
+    });
+
+    doc.rect(ML, currentY, contentWidth, 13).fill('#eff6ff').stroke('#bfdbfe');
+    doc.fillColor('#000000').fontSize(6.8).font('Helvetica-Bold').text('TOTAL MACHINE PRINTED', ML + 2, currentY + 2.5, { width: 125 - 4, lineBreak: false });
+    doc.fillColor('#475569').text((grando1Pass + printdot1Pass).toFixed(2), ML + 125 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+    doc.fillColor('#475569').text((grando2Pass + printdot2Pass).toFixed(2), ML + 125 + 80 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+    doc.fillColor('#0f172a').text((grandoDayMtr + printdotDayMtr).toFixed(2), ML + 125 + 160 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+    doc.fillColor('#0f172a').text((grandoNightMtr + printdotNightMtr).toFixed(2), ML + 125 + 240 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
+    doc.fillColor('#1e40af').text(`${totalMachinePrintedMtr.toFixed(2)} mtr`, ML + 125 + 320 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+    currentY += 18;
+  };
+
+  if (isMachineOnly) {
+    // ── PRINT MODULE ONLY PAGE 1 SUMMARY ──
+    const printKpiCards = [
+      { label: 'MACHINE PRINTED', val: `${totalMachinePrintedMtr.toFixed(2)} mtr`, sub: `${totalMachineJobCardCount} Job Cards (${(detailedPrintLogsList || []).length} Logs)` },
+      { label: 'SHIFT SPLIT (M / N)', val: `M: ${morningMachinePrintedMtr.toFixed(1)} | N: ${nightMachinePrintedMtr.toFixed(1)}`, sub: 'Morning vs Night Shift Output' },
+      { label: 'WTD PRINTED', val: `${wtdMachinePrintedMtr.toFixed(2)} mtr`, sub: 'Week-To-Date Machine Production' },
+      { label: 'MTD PRINTED', val: `${mtdMachinePrintedMtr.toFixed(2)} mtr`, sub: 'Month-To-Date (Strict Operational)' }
+    ];
+
+    const gapW = 6;
+    const kpiCardW = (contentWidth - 3 * gapW) / 4;
+    let cardX = ML;
+    printKpiCards.forEach((card, idx) => {
+      const isBlue = idx % 2 === 0;
+      const bg = isBlue ? '#eff6ff' : '#f5f3ff';
+      const stroke = isBlue ? '#bfdbfe' : '#ddd6fe';
+      const labelColor = isBlue ? '#1e40af' : '#5b21b6';
+
+      doc.rect(cardX, currentY, kpiCardW, 36).fill(bg).stroke(stroke);
+      doc.fillColor(labelColor).fontSize(6.5).font('Helvetica-Bold')
+        .text(card.label, cardX + 2, currentY + 3.5, { width: kpiCardW - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#0f172a').fontSize(8.2).font('Helvetica-Bold')
+        .text(card.val, cardX + 2, currentY + 14, { width: kpiCardW - 4, align: 'center', lineBreak: false });
+      doc.fillColor('#475569').fontSize(5.5).font('Helvetica')
+        .text(card.sub, cardX + 2, currentY + 25, { width: kpiCardW - 4, align: 'center', lineBreak: false });
+      cardX += kpiCardW + gapW;
+    });
+    currentY += 44;
+
+    drawMachineSummaryBlock('1.');
+
+    // 2. Operator-Wise Breakdown
+    if (operatorSummaryRows.length > 0) {
+      doc.rect(ML, currentY, contentWidth, 14).fill('#ede9fe').stroke('#ddd6fe');
+      doc.fillColor('#5b21b6').fontSize(7.5).font('Helvetica-Bold')
+        .text('2. OPERATOR-WISE PRINTING PERFORMANCE', ML + 6, currentY + 3, { lineBreak: false });
       currentY += 15;
 
-      const paperCols = [
-        { title: 'PAPER GRADE', w: 75, align: 'left' },
-        { title: 'PANNA', w: 45, align: 'center' },
-        { title: 'OPENING (R)', w: 65, align: 'center' },
-        { title: 'INWARD (R)', w: 65, align: 'center' },
-        { title: 'USED (R)', w: 65, align: 'center' },
-        { title: 'CLOSING (R)', w: 70, align: 'center' },
-        { title: 'USED (MTR)', w: 75, align: 'right' },
-        { title: 'BAL (MTR)', w: 75, align: 'right' }
+      const opCols = [
+        { title: 'OPERATOR NAME', w: 165, align: 'left' },
+        { title: 'JOB CARDS', w: 60, align: 'center' },
+        { title: 'LOGS', w: 50, align: 'center' },
+        { title: 'GRANDO (MTR)', w: 85, align: 'right' },
+        { title: 'PRINTDOT (MTR)', w: 85, align: 'right' },
+        { title: 'TOTAL PRINTED', w: 90, align: 'right' }
       ];
-      const drawPaperHeaders = () => {
-        let curPapX = ML;
+      const drawOpHeaders = () => {
+        let ox = ML;
         doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
-        paperCols.forEach(col => {
-          doc.fillColor('#334155').fontSize(6.3).font('Helvetica-Bold')
-            .text(col.title, curPapX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
-          curPapX += col.w;
+        opCols.forEach(col => {
+          doc.fillColor('#334155').fontSize(6.4).font('Helvetica-Bold')
+            .text(col.title, ox + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
+          ox += col.w;
         });
         currentY += 13;
       };
-      drawPaperHeaders();
+      drawOpHeaders();
 
-      rowsToRender.forEach((r, idx) => {
+      operatorSummaryRows.forEach((op, idx) => {
         if (currentY + 14 > maxY) {
           doc.addPage();
-          drawPageHeader(showPageHeaderWithSub);
+          drawPageHeader(false);
           currentY = 68;
-          drawPaperHeaders();
+          drawOpHeaders();
         }
-        const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
-        doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
-        let x = ML;
-        const gradeLabel = r.grade === 'Butter Paper' ? 'BUTTER PAPER' : `GRADE ${r.grade}`;
-        doc.fillColor('#0f172a').fontSize(6.4).font('Helvetica-Bold').text(gradeLabel, x + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false }); x += 75;
-        doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${r.panna}"`, x + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false }); x += 45;
-        doc.fillColor('#475569').font('Helvetica').text(`${r.opRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
-        doc.fillColor('#047857').font('Helvetica-Bold').text(`${r.inwRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
-        doc.fillColor('#b91c1c').text(`${r.outRolls} R`, x + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false }); x += 65;
-        doc.fillColor(r.clRolls <= 2 ? '#d97706' : '#1e40af').text(`${r.clRolls} R`, x + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false }); x += 70;
-        doc.fillColor('#0f172a').font('Helvetica').text(`${Math.round(r.outMtr).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false }); x += 75;
-        doc.fillColor('#1e40af').font('Helvetica-Bold').text(`${Math.max(0, Math.round(r.clMtr)).toLocaleString('en-IN')} m`, x + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
-        currentY += 12;
-      });
-
-      if (currentY + 15 > maxY) {
-        doc.addPage();
-        drawPageHeader(showPageHeaderWithSub);
-        currentY = 68;
-      }
-      doc.rect(ML, currentY, contentWidth, 13).fill('#eff6ff').stroke('#bfdbfe');
-      doc.fillColor('#000000').fontSize(6.6).font('Helvetica-Bold').text('TOTAL PAPER', ML + 2, currentY + 2.5, { width: 75 - 4, lineBreak: false });
-      doc.fillColor('#1e40af').text(`${paperPannaRows.length} Sizes`, ML + 75 + 2, currentY + 2.5, { width: 45 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#475569').text(`${grandTotPaperOpRolls} R`, ML + 120 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#047857').text(`${grandTotPaperInwRolls} R`, ML + 185 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#b91c1c').text(`${grandTotPaperRolls} R`, ML + 250 + 2, currentY + 2.5, { width: 65 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#1e40af').text(`${grandTotPaperClRolls} R`, ML + 315 + 2, currentY + 2.5, { width: 70 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#0f172a').text(`${Math.round(grandTotPaperAll).toLocaleString('en-IN')} m`, ML + 385 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
-      doc.fillColor('#1e40af').text(`${Math.round(grandTotPaperClMtr).toLocaleString('en-IN')} m`, ML + 460 + 2, currentY + 2.5, { width: 75 - 4, align: 'right', lineBreak: false });
-      currentY += 18;
-    };
-
-    const drawInkSummaryBlock = (sectionTitle = 'PRINTING INK SUMMARY (GRANDO & PRINTDOT CONSUMPTION)') => {
-      if (currentY + 60 > maxY) {
-        doc.addPage();
-        drawPageHeader(false);
-        currentY = 68;
-      }
-      doc.rect(ML, currentY, contentWidth, 14).fill('#f5f3ff').stroke('#ddd6fe');
-      doc.fillColor('#5b21b6').fontSize(7.5).font('Helvetica-Bold')
-        .text(sectionTitle, ML + 6, currentY + 3, { lineBreak: false });
-      currentY += 15;
-
-      const inkCols = [
-        { title: 'INK TYPE / BRAND', w: 140, align: 'left' },
-        { title: 'CYAN (LTR)', w: 75, align: 'center' },
-        { title: 'MAGENTA (LTR)', w: 75, align: 'center' },
-        { title: 'YELLOW (LTR)', w: 75, align: 'center' },
-        { title: 'BLACK (LTR)', w: 75, align: 'center' },
-        { title: 'TOTAL CONSUMED (L)', w: 90, align: 'right' }
-      ];
-
-      let curInkX = ML;
-      doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
-      inkCols.forEach(col => {
-        doc.fillColor('#334155').fontSize(6.5).font('Helvetica-Bold')
-          .text(col.title, curInkX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
-        curInkX += col.w;
-      });
-      currentY += 13;
-
-      const gTotC = grandoDayInk.C + grandoNightInk.C;
-      const gTotM = grandoDayInk.M + grandoNightInk.M;
-      const gTotY = grandoDayInk.Y + grandoNightInk.Y;
-      const gTotK = grandoDayInk.K + grandoNightInk.K;
-      const gAllTot = gTotC + gTotM + gTotY + gTotK;
-
-      const pTotC = printdotDayInk.C + printdotNightInk.C;
-      const pTotM = printdotDayInk.M + printdotNightInk.M;
-      const pTotY = printdotDayInk.Y + printdotNightInk.Y;
-      const pTotK = printdotDayInk.K + printdotNightInk.K;
-      const pAllTot = pTotC + pTotM + pTotY + pTotK;
-
-      const inkRows = [
-        { b: 'GRANDO INK CONSUMPTION', c: gTotC.toFixed(2), m: gTotM.toFixed(2), y: gTotY.toFixed(2), k: gTotK.toFixed(2), tot: `${gAllTot.toFixed(2)} Ltr` },
-        { b: 'PRINTDOT INK CONSUMPTION', c: pTotC.toFixed(2), m: pTotM.toFixed(2), y: pTotY.toFixed(2), k: pTotK.toFixed(2), tot: `${pAllTot.toFixed(2)} Ltr` }
-      ];
-
-      inkRows.forEach((r, idx) => {
         const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
         doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
         let x = ML;
-        doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica').text(r.b, x + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
-        x += 140;
-        doc.fillColor('#0284c7').text(r.c, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-        x += 75;
-        doc.fillColor('#e11d48').text(r.m, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-        x += 75;
-        doc.fillColor('#d97706').text(r.y, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-        x += 75;
-        doc.fillColor('#0f172a').text(r.k, x + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-        x += 75;
-        doc.fillColor('#5b21b6').font('Helvetica-Bold').text(r.tot, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
+        doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica-Bold').text(op.operatorName, x + 2, currentY + 2.5, { width: 165 - 4, lineBreak: false });
+        x += 165;
+        doc.fillColor('#475569').font('Helvetica').text(String(op.jobCardCount), x + 2, currentY + 2.5, { width: 60 - 4, align: 'center', lineBreak: false });
+        x += 60;
+        doc.fillColor('#475569').text(String(op.logs), x + 2, currentY + 2.5, { width: 50 - 4, align: 'center', lineBreak: false });
+        x += 50;
+        doc.fillColor('#0f172a').text(op.grandoMtr.toFixed(2), x + 2, currentY + 2.5, { width: 85 - 4, align: 'right', lineBreak: false });
+        x += 85;
+        doc.fillColor('#0f172a').text(op.printdotMtr.toFixed(2), x + 2, currentY + 2.5, { width: 85 - 4, align: 'right', lineBreak: false });
+        x += 85;
+        doc.fillColor('#5b21b6').font('Helvetica-Bold').text(`${op.totalMtr.toFixed(2)} m`, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
         currentY += 12;
       });
+      currentY += 16;
+    }
 
-      doc.rect(ML, currentY, contentWidth, 13).fill('#f5f3ff').stroke('#ddd6fe');
-      doc.fillColor('#000000').fontSize(6.8).font('Helvetica-Bold').text('TOTAL INK CONSUMED', ML + 2, currentY + 2.5, { width: 140 - 4, lineBreak: false });
-      doc.fillColor('#0284c7').font('Helvetica-Bold').text((gTotC + pTotC).toFixed(2), ML + 140 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#e11d48').text((gTotM + pTotM).toFixed(2), ML + 140 + 75 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#d97706').text((gTotY + pTotY).toFixed(2), ML + 140 + 150 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#0f172a').text((gTotK + pTotK).toFixed(2), ML + 140 + 225 + 2, currentY + 2.5, { width: 75 - 4, align: 'center', lineBreak: false });
-      doc.fillColor('#5b21b6').text(`${grandTotInkAll.toFixed(2)} Ltr`, ML + 140 + 300 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
-      currentY += 14;
+    if (paperPannaRows.length > 0) {
+      drawPaperSummaryBlock('3. PLOTTER PAPER USED & STOCK (PRINT FLOOR)', paperPannaRows, false);
+    }
 
-      const gInwTot = grandoInwardInk.C + grandoInwardInk.M + grandoInwardInk.Y + grandoInwardInk.K;
-      const pInwTot = printdotInwardInk.C + printdotInwardInk.M + printdotInwardInk.Y + printdotInwardInk.K;
-      if (gInwTot > 0 || pInwTot > 0) {
-        doc.rect(ML, currentY, contentWidth, 12).fill('#ecfdf5').stroke('#a7f3d0');
-        const inwText = `INK INWARD ADDED (PERIOD):  GRANDO: +${gInwTot.toFixed(2)} Ltr (C:${grandoInwardInk.C} M:${grandoInwardInk.M} Y:${grandoInwardInk.Y} K:${grandoInwardInk.K})  |  PRINTDOT: +${pInwTot.toFixed(2)} Ltr (C:${printdotInwardInk.C} M:${printdotInwardInk.M} Y:${printdotInwardInk.Y} K:${printdotInwardInk.K})`;
-        doc.fillColor('#047857').fontSize(6.2).font('Helvetica-Bold').text(inwText, ML + 6, currentY + 2.5, { width: contentWidth - 12, lineBreak: false });
-        currentY += 13;
-      }
-      currentY += 4;
-    };
-
-    const drawMachineSummaryBlock = (sectionPrefix = '1.') => {
-      doc.rect(ML, currentY, contentWidth, 14).fill('#eff6ff').stroke('#bfdbfe');
-      doc.fillColor('#1e40af').fontSize(7.5).font('Helvetica-Bold')
-        .text(`${sectionPrefix} MACHINE PRODUCTION & SHIFT PERFORMANCE`, ML + 6, currentY + 3, { lineBreak: false });
-      currentY += 15;
-
-      const machCols = [
-        { title: 'MACHINE NAME', w: 125, align: 'left' },
-        { title: '1-PASS (MTR)', w: 80, align: 'right' },
-        { title: '2-PASS (MTR)', w: 80, align: 'right' },
-        { title: 'DAY SHIFT (MTR)', w: 80, align: 'right' },
-        { title: 'NIGHT SHIFT (MTR)', w: 80, align: 'right' },
-        { title: 'TOTAL PRINTED', w: 90, align: 'right' }
-      ];
-
-      let curMachX = ML;
-      doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
-      machCols.forEach(col => {
-        doc.fillColor('#334155').fontSize(6.5).font('Helvetica-Bold')
-          .text(col.title, curMachX + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
-        curMachX += col.w;
-      });
-      currentY += 13;
-
-      const machRows = [
-        { m: 'GRANDO', p1: grando1Pass.toFixed(2), p2: grando2Pass.toFixed(2), day: grandoDayMtr.toFixed(2), night: grandoNightMtr.toFixed(2), tot: `${grandoTotal.toFixed(2)} m` },
-        { m: 'PRINTDOT', p1: printdot1Pass.toFixed(2), p2: printdot2Pass.toFixed(2), day: printdotDayMtr.toFixed(2), night: printdotNightMtr.toFixed(2), tot: `${printdotTotal.toFixed(2)} m` }
-      ];
-
-      machRows.forEach((r, idx) => {
-        const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
-        doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
-        let x = ML;
-        doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica').text(r.m, x + 2, currentY + 2.5, { width: 125 - 4, lineBreak: false });
-        x += 125;
-        doc.fillColor('#475569').text(r.p1, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
-        x += 80;
-        doc.fillColor('#475569').text(r.p2, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
-        x += 80;
-        doc.fillColor('#0f172a').text(r.day, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
-        x += 80;
-        doc.fillColor('#0f172a').text(r.night, x + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
-        x += 80;
-        doc.fillColor('#1e40af').font('Helvetica-Bold').text(r.tot, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
-        currentY += 12;
-      });
-
-      doc.rect(ML, currentY, contentWidth, 13).fill('#eff6ff').stroke('#bfdbfe');
-      doc.fillColor('#000000').fontSize(6.8).font('Helvetica-Bold').text('TOTAL MACHINE PRINTED', ML + 2, currentY + 2.5, { width: 125 - 4, lineBreak: false });
-      doc.fillColor('#475569').text((grando1Pass + printdot1Pass).toFixed(2), ML + 125 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
-      doc.fillColor('#475569').text((grando2Pass + printdot2Pass).toFixed(2), ML + 125 + 80 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
-      doc.fillColor('#0f172a').text((grandoDayMtr + printdotDayMtr).toFixed(2), ML + 125 + 160 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
-      doc.fillColor('#0f172a').text((grandoNightMtr + printdotNightMtr).toFixed(2), ML + 125 + 240 + 2, currentY + 2.5, { width: 80 - 4, align: 'right', lineBreak: false });
-      doc.fillColor('#1e40af').text(`${totalMachinePrintedMtr.toFixed(2)} mtr`, ML + 125 + 320 + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
-      currentY += 18;
-    };
-
-    if (isMachineOnly) {
-      // ── PRINT MODULE ONLY PAGE 1 SUMMARY ──
-      const printKpiCards = [
-        { label: 'MACHINE PRINTED', val: `${totalMachinePrintedMtr.toFixed(2)} mtr`, sub: `${totalMachineJobCardCount} Job Cards (${(detailedPrintLogsList || []).length} Logs)` },
-        { label: 'SHIFT SPLIT (M / N)', val: `M: ${morningMachinePrintedMtr.toFixed(1)} | N: ${nightMachinePrintedMtr.toFixed(1)}`, sub: 'Morning vs Night Shift Output' },
-        { label: 'WTD PRINTED', val: `${wtdMachinePrintedMtr.toFixed(2)} mtr`, sub: 'Week-To-Date Machine Production' },
-        { label: 'MTD PRINTED', val: `${mtdMachinePrintedMtr.toFixed(2)} mtr`, sub: 'Month-To-Date (Strict Operational)' }
-      ];
-
-      const gapW = 6;
-      const kpiCardW = (contentWidth - 3 * gapW) / 4;
-      let cardX = ML;
-      printKpiCards.forEach((card, idx) => {
-        const isBlue = idx % 2 === 0;
-        const bg = isBlue ? '#eff6ff' : '#f5f3ff';
-        const stroke = isBlue ? '#bfdbfe' : '#ddd6fe';
-        const labelColor = isBlue ? '#1e40af' : '#5b21b6';
-
-        doc.rect(cardX, currentY, kpiCardW, 36).fill(bg).stroke(stroke);
-        doc.fillColor(labelColor).fontSize(6.5).font('Helvetica-Bold')
-          .text(card.label, cardX + 2, currentY + 3.5, { width: kpiCardW - 4, align: 'center', lineBreak: false });
-        doc.fillColor('#0f172a').fontSize(8.2).font('Helvetica-Bold')
-          .text(card.val, cardX + 2, currentY + 14, { width: kpiCardW - 4, align: 'center', lineBreak: false });
-        doc.fillColor('#475569').fontSize(5.5).font('Helvetica')
-          .text(card.sub, cardX + 2, currentY + 25, { width: kpiCardW - 4, align: 'center', lineBreak: false });
-        cardX += kpiCardW + gapW;
-      });
-      currentY += 44;
-
-      drawMachineSummaryBlock('1.');
-
-      // 2. Operator-Wise Breakdown
-      if (operatorSummaryRows.length > 0) {
-        doc.rect(ML, currentY, contentWidth, 14).fill('#ede9fe').stroke('#ddd6fe');
-        doc.fillColor('#5b21b6').fontSize(7.5).font('Helvetica-Bold')
-          .text('2. OPERATOR-WISE PRINTING PERFORMANCE', ML + 6, currentY + 3, { lineBreak: false });
-        currentY += 15;
-
-        const opCols = [
-          { title: 'OPERATOR NAME', w: 165, align: 'left' },
-          { title: 'JOB CARDS', w: 60, align: 'center' },
-          { title: 'LOGS', w: 50, align: 'center' },
-          { title: 'GRANDO (MTR)', w: 85, align: 'right' },
-          { title: 'PRINTDOT (MTR)', w: 85, align: 'right' },
-          { title: 'TOTAL PRINTED', w: 90, align: 'right' }
-        ];
-        const drawOpHeaders = () => {
-          let ox = ML;
-          doc.rect(ML, currentY, contentWidth, 13).fill('#f8fafc').stroke('#cbd5e1');
-          opCols.forEach(col => {
-            doc.fillColor('#334155').fontSize(6.4).font('Helvetica-Bold')
-              .text(col.title, ox + 2, currentY + 3, { width: col.w - 4, align: col.align, lineBreak: false });
-            ox += col.w;
-          });
-          currentY += 13;
-        };
-        drawOpHeaders();
-
-        operatorSummaryRows.forEach((op, idx) => {
-          if (currentY + 14 > maxY) {
-            doc.addPage();
-            drawPageHeader(false);
-            currentY = 68;
-            drawOpHeaders();
-          }
-          const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-          doc.rect(ML, currentY, contentWidth, 12).fill(bg).stroke('#e2e8f0');
-          let x = ML;
-          doc.fillColor('#0f172a').fontSize(6.5).font('Helvetica-Bold').text(op.operatorName, x + 2, currentY + 2.5, { width: 165 - 4, lineBreak: false });
-          x += 165;
-          doc.fillColor('#475569').font('Helvetica').text(String(op.jobCardCount), x + 2, currentY + 2.5, { width: 60 - 4, align: 'center', lineBreak: false });
-          x += 60;
-          doc.fillColor('#475569').text(String(op.logs), x + 2, currentY + 2.5, { width: 50 - 4, align: 'center', lineBreak: false });
-          x += 50;
-          doc.fillColor('#0f172a').text(op.grandoMtr.toFixed(2), x + 2, currentY + 2.5, { width: 85 - 4, align: 'right', lineBreak: false });
-          x += 85;
-          doc.fillColor('#0f172a').text(op.printdotMtr.toFixed(2), x + 2, currentY + 2.5, { width: 85 - 4, align: 'right', lineBreak: false });
-          x += 85;
-          doc.fillColor('#5b21b6').font('Helvetica-Bold').text(`${op.totalMtr.toFixed(2)} m`, x + 2, currentY + 2.5, { width: 90 - 4, align: 'right', lineBreak: false });
-          currentY += 12;
-        });
-        currentY += 16;
-      }
-
-      if (paperPannaRows.length > 0) {
-        drawPaperSummaryBlock('3. PLOTTER PAPER USED & STOCK (PRINT FLOOR)', paperPannaRows, false);
-      }
-
-      drawInkSummaryBlock('4. PRINTING INK SUMMARY (GRANDO & PRINTDOT CONSUMPTION)');
-    } else {
+    drawInkSummaryBlock('4. PRINTING INK SUMMARY (GRANDO & PRINTDOT CONSUMPTION)');
+  } else {
     // ── PAGE 1: COMPLETE DEPARTMENTAL EXECUTIVE SUMMARY ──
 
     // 1. Top Executive KPI Cards (Row of 4 Cards)
@@ -3385,10 +3385,10 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     const displayPaperRows = paperPannaRows.length > 0
       ? paperPannaRows
       : [
-          { grade: 'A++', panna: '58', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 },
-          { grade: 'A++', panna: '44', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 },
-          { grade: 'A+', panna: '58', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 }
-        ];
+        { grade: 'A++', panna: '58', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 },
+        { grade: 'A++', panna: '44', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 },
+        { grade: 'A+', panna: '58', opRolls: 0, inwRolls: 0, outRolls: 0, clRolls: 0, outMtr: 0, clMtr: 0 }
+      ];
     drawPaperSummaryBlock('2. SUBLIMATION / PLOTTER PAPER INVENTORY — PANNA WISE (OPENING, INWARD, USED, CLOSING)', displayPaperRows, true);
 
     // ── TABLE 3: PRINTING INK SUMMARY (GRANDO & PRINTDOT) ──
@@ -3611,489 +3611,489 @@ async function generateCombinedExecutiveReport({ query = {}, outputStream = null
     doc.page.margins.bottom = 10;
     drawPageHeader(false);
     currentY = 70;
-    } // end else (!isMachineOnly)
+  } // end else (!isMachineOnly)
 
-    const checkAddPage = (heightNeeded) => {
-      if (currentY + heightNeeded > maxY) {
-        doc.addPage();
-        doc.page.margins.bottom = 10;
-        drawPageHeader(false);
-        currentY = 70;
-        return true;
-      }
-      return false;
+  const checkAddPage = (heightNeeded) => {
+    if (currentY + heightNeeded > maxY) {
+      doc.addPage();
+      doc.page.margins.bottom = 10;
+      drawPageHeader(false);
+      currentY = 70;
+      return true;
+    }
+    return false;
+  };
+
+  // ── 1. FABRIC CHALLANS DISPATCH OUTWARDS (COMPLETE DATA) ──
+  if (selectedReports.includes('challan')) {
+    checkAddPage(60);
+
+    doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
+    doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
+      .text('1. FABRIC CHALLANS DISPATCH OUTWARDS', ML + 8, currentY + 5, { lineBreak: false });
+    doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
+      .text(`Total: ${challanData.length} Records (${totalChallanMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
+
+    currentY += 24;
+
+    const drawChallanHeaders = () => {
+      doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
+      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+      doc.text('CH. NO', ML + 4, currentY + 5, { width: 44, lineBreak: false });
+      doc.text('DATE', ML + 50, currentY + 5, { width: 42, lineBreak: false });
+      doc.text('PARTY NAME', ML + 94, currentY + 5, { width: 96, lineBreak: false });
+      doc.text('BILLING NAME', ML + 192, currentY + 5, { width: 96, lineBreak: false });
+      doc.text('JOB NO', ML + 290, currentY + 5, { width: 50, lineBreak: false });
+      doc.text('DESIGN NO', ML + 342, currentY + 5, { width: 70, lineBreak: false });
+      doc.text('FABRIC', ML + 414, currentY + 5, { width: 50, lineBreak: false });
+      doc.text('TP', ML + 466, currentY + 5, { width: 20, align: 'center', lineBreak: false });
+      doc.text('METERS', ML + 488, currentY + 5, { width: 43, align: 'right', lineBreak: false });
+      currentY += 18;
     };
 
-    // ── 1. FABRIC CHALLANS DISPATCH OUTWARDS (COMPLETE DATA) ──
-    if (selectedReports.includes('challan')) {
+    drawChallanHeaders();
+
+    challanData.forEach((c, idx) => {
+      if (checkAddPage(20)) {
+        drawChallanHeaders();
+      }
+      const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+      doc.rect(ML, currentY, contentWidth, 18).fill(bg);
+      doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
+
+      const dStr = c.date ? new Date(c.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit' }) : '—';
+      doc.fillColor('#000000').fontSize(7).font('Helvetica');
+      doc.text(`EDP-${c.challanNo || '—'}`, ML + 4, currentY + 4.5, { width: 44, lineBreak: false });
+      doc.text(dStr, ML + 50, currentY + 4.5, { width: 42, lineBreak: false });
+      doc.text(c.partyName || '—', ML + 94, currentY + 4.5, { width: 96, lineBreak: false });
+      doc.text(c.billTo || c.partyName || '—', ML + 192, currentY + 4.5, { width: 96, lineBreak: false });
+      doc.text(c.jobNo || '—', ML + 290, currentY + 4.5, { width: 50, lineBreak: false });
+      doc.text(c.designNo || '—', ML + 342, currentY + 4.5, { width: 70, lineBreak: false });
+      doc.text(c.fabricName || '—', ML + 414, currentY + 4.5, { width: 50, lineBreak: false });
+      doc.text(String(c.totalTp || 0), ML + 466, currentY + 4.5, { width: 20, align: 'center', lineBreak: false });
+      doc.fillColor('#000000').font('Helvetica-Bold');
+      doc.text(`${parseFloat(c.totalMtr || 0).toFixed(2)}`, ML + 488, currentY + 4.5, { width: 43, align: 'right', lineBreak: false });
+      currentY += 18;
+    });
+
+    currentY += 12;
+  }
+
+  // ── 2. FABRIC INWARDS SUMMARY (COMPLETE DATA) ──
+  if (selectedReports.includes('inward')) {
+    checkAddPage(60);
+
+    doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
+    doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
+      .text('2. FABRIC INWARDS SUMMARY', ML + 8, currentY + 5, { lineBreak: false });
+    doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
+      .text(`Total: ${inwardData.length} Receipts (${totalInwardMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
+
+    currentY += 24;
+
+    const drawInwardHeaders = () => {
+      doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
+      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+      doc.text('DATE', ML + 4, currentY + 5, { width: 52, lineBreak: false });
+      doc.text('VENDOR NAME', ML + 60, currentY + 5, { width: 140, lineBreak: false });
+      doc.text('VENDOR CHALLAN', ML + 204, currentY + 5, { width: 100, lineBreak: false });
+      doc.text('FABRIC QUALITY', ML + 308, currentY + 5, { width: 110, lineBreak: false });
+      doc.text('PANNA', ML + 422, currentY + 5, { width: 35, lineBreak: false });
+      doc.text('LOT NO', ML + 460, currentY + 5, { width: 35, lineBreak: false });
+      doc.text('QTY (MTR)', ML + 498, currentY + 5, { width: 33, align: 'right', lineBreak: false });
+      currentY += 18;
+    };
+
+    drawInwardHeaders();
+
+    inwardData.forEach((r, idx) => {
+      if (checkAddPage(20)) {
+        drawInwardHeaders();
+      }
+      const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+      doc.rect(ML, currentY, contentWidth, 18).fill(bg);
+      doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
+
+      const dStr = r.date ? new Date(r.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
+      doc.fillColor('#000000').fontSize(7).font('Helvetica');
+      doc.text(dStr, ML + 4, currentY + 4.5, { width: 52, lineBreak: false });
+      doc.text(r.vendorName || '—', ML + 60, currentY + 4.5, { width: 140, lineBreak: false });
+      doc.text(r.challanNo || '—', ML + 204, currentY + 4.5, { width: 100, lineBreak: false });
+      doc.text(r.fabricQuality || '—', ML + 308, currentY + 4.5, { width: 110, lineBreak: false });
+      doc.text(`${r.panna || '58'}"`, ML + 422, currentY + 4.5, { width: 35, lineBreak: false });
+      doc.text(r.lotNo ? `#${r.lotNo}` : '—', ML + 460, currentY + 4.5, { width: 35, lineBreak: false });
+      doc.fillColor('#047857').font('Helvetica-Bold');
+      doc.text(`${parseFloat(r.qty || 0).toFixed(2)}`, ML + 498, currentY + 4.5, { width: 33, align: 'right', lineBreak: false });
+      currentY += 18;
+    });
+
+    currentY += 12;
+  }
+
+  // ── 3. FABRIC CONSUMPTION SUMMARY (COMPLETE DATA WITH SHORTAGE & BILL TO) ──
+  if (selectedReports.includes('outward')) {
+    checkAddPage(60);
+
+    doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
+    doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
+      .text('3. FABRIC CONSUMPTION SUMMARY', ML + 8, currentY + 5, { lineBreak: false });
+    doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
+      .text(`Total: ${outwardData.length} Dispatches (${totalOutwardMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
+
+    currentY += 24;
+
+    const drawOutwardHeaders = () => {
+      doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
+      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+      doc.text('DATE', ML + 4, currentY + 5, { width: 40, lineBreak: false });
+      doc.text('PARTY NAME', ML + 46, currentY + 5, { width: 90, lineBreak: false });
+      doc.text('BILL TO', ML + 138, currentY + 5, { width: 90, lineBreak: false });
+      doc.text('JOB NO', ML + 230, currentY + 5, { width: 45, lineBreak: false });
+      doc.text('CHALLAN NO', ML + 277, currentY + 5, { width: 55, lineBreak: false });
+      doc.text('FABRIC QUALITY', ML + 334, currentY + 5, { width: 85, lineBreak: false });
+      doc.text('LOT NO', ML + 421, currentY + 5, { width: 35, lineBreak: false });
+      doc.text('SHORTAGE', ML + 458, currentY + 5, { width: 35, align: 'center', lineBreak: false });
+      doc.text('QTY (MTR)', ML + 495, currentY + 5, { width: 36, align: 'right', lineBreak: false });
+      currentY += 18;
+    };
+
+    drawOutwardHeaders();
+
+    outwardData.forEach((r, idx) => {
+      if (checkAddPage(20)) {
+        drawOutwardHeaders();
+      }
+      const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+      doc.rect(ML, currentY, contentWidth, 18).fill(bg);
+      doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
+
+      const dStr = r.date ? new Date(r.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
+      let shortageVal = (r.shortagePct !== undefined && r.shortagePct !== null && r.shortagePct !== '') ? r.shortagePct : null;
+      if (shortageVal === null && r.notes) {
+        const m = String(r.notes).match(/(\d+(?:\.\d+)?)%\s*shortage/i);
+        if (m) shortageVal = m[1];
+      }
+      if (shortageVal === null && r.fabricQuality && (r.fabricQuality.includes('CREPE') || r.fabricQuality.includes('CRAPE') || r.fabricQuality.includes('FRENCH'))) {
+        shortageVal = 2;
+      }
+      const shortageStr = shortageVal != null ? `${shortageVal}%` : '—';
+
+      doc.fillColor('#000000').fontSize(7).font('Helvetica');
+      doc.text(dStr, ML + 4, currentY + 4.5, { width: 40, lineBreak: false });
+      doc.text(r.partyName || '—', ML + 46, currentY + 4.5, { width: 90, lineBreak: false });
+      doc.text(r.billTo || r.partyName || '—', ML + 138, currentY + 4.5, { width: 90, lineBreak: false });
+      doc.text(r.jobNo || '—', ML + 230, currentY + 4.5, { width: 45, lineBreak: false });
+      doc.text(r.challanNo || '—', ML + 277, currentY + 4.5, { width: 55, lineBreak: false });
+      doc.text(r.fabricQuality || '—', ML + 334, currentY + 4.5, { width: 85, lineBreak: false });
+      doc.text(r.lotNo ? `#${r.lotNo}` : '—', ML + 421, currentY + 4.5, { width: 35, lineBreak: false });
+      doc.text(shortageStr, ML + 458, currentY + 4.5, { width: 35, align: 'center', lineBreak: false });
+      doc.fillColor('#b91c1c').font('Helvetica-Bold');
+      doc.text(`${parseFloat(r.qty || 0).toFixed(2)}`, ML + 495, currentY + 4.5, { width: 36, align: 'right', lineBreak: false });
+      currentY += 18;
+    });
+
+    currentY += 12;
+  }
+
+  // ── 4. DETAILS OF PRINTING JOBCARD (PRINT RUN LOGS) ──
+  if (selectedReports.includes('machine') || selectedReports.includes('machine_print') || (typeof detailedPrintLogsList !== 'undefined' && detailedPrintLogsList && detailedPrintLogsList.length > 0)) {
+    if (typeof detailedPrintLogsList !== 'undefined' && detailedPrintLogsList && detailedPrintLogsList.length > 0) {
       checkAddPage(60);
 
       doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
       doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
-        .text('1. FABRIC CHALLANS DISPATCH OUTWARDS', ML + 8, currentY + 5, { lineBreak: false });
+        .text(isMachineOnly ? 'PRINT RUN LOGS (DETAILS OF PRINTING JOBCARD)' : '4. DETAILS OF PRINTING JOBCARD (PRINT RUN LOGS)', ML + 8, currentY + 5, { lineBreak: false });
       doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
-        .text(`Total: ${challanData.length} Records (${totalChallanMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
+        .text(`Total: ${detailedPrintLogsList.length} Logs (${totalMachinePrintedMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
 
       currentY += 24;
 
-      const drawChallanHeaders = () => {
+      const drawDetailHeaders = () => {
         doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
         doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-        doc.text('CH. NO', ML + 4, currentY + 5, { width: 44, lineBreak: false });
-        doc.text('DATE', ML + 50, currentY + 5, { width: 42, lineBreak: false });
-        doc.text('PARTY NAME', ML + 94, currentY + 5, { width: 96, lineBreak: false });
-        doc.text('BILLING NAME', ML + 192, currentY + 5, { width: 96, lineBreak: false });
-        doc.text('JOB NO', ML + 290, currentY + 5, { width: 50, lineBreak: false });
-        doc.text('DESIGN NO', ML + 342, currentY + 5, { width: 70, lineBreak: false });
-        doc.text('FABRIC', ML + 414, currentY + 5, { width: 50, lineBreak: false });
-        doc.text('TP', ML + 466, currentY + 5, { width: 20, align: 'center', lineBreak: false });
-        doc.text('METERS', ML + 488, currentY + 5, { width: 43, align: 'right', lineBreak: false });
+        doc.text('SHIFT', ML + 4, currentY + 5, { width: 35, align: 'center', lineBreak: false });
+        doc.text('JOB CARD #', ML + 41, currentY + 5, { width: 65, lineBreak: false });
+        doc.text('PARTY / CLIENT', ML + 108, currentY + 5, { width: 105, lineBreak: false });
+        doc.text('DESIGN NAME', ML + 215, currentY + 5, { width: 80, lineBreak: false });
+        doc.text('MACHINE', ML + 300, currentY + 5, { width: 45, align: 'center', lineBreak: false });
+        doc.text('PASS', ML + 347, currentY + 5, { width: 35, align: 'center', lineBreak: false });
+        doc.text('METERS PRINTED', ML + 384, currentY + 5, { width: 65, align: 'right', lineBreak: false });
+        doc.text('OPERATOR', ML + 451, currentY + 5, { width: 75, lineBreak: false });
         currentY += 18;
       };
 
-      drawChallanHeaders();
+      drawDetailHeaders();
 
-      challanData.forEach((c, idx) => {
-        if (checkAddPage(20)) {
-          drawChallanHeaders();
-        }
-        const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-        doc.rect(ML, currentY, contentWidth, 18).fill(bg);
-        doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
-
-        const dStr = c.date ? new Date(c.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit' }) : '—';
-        doc.fillColor('#000000').fontSize(7).font('Helvetica');
-        doc.text(`EDP-${c.challanNo || '—'}`, ML + 4, currentY + 4.5, { width: 44, lineBreak: false });
-        doc.text(dStr, ML + 50, currentY + 4.5, { width: 42, lineBreak: false });
-        doc.text(c.partyName || '—', ML + 94, currentY + 4.5, { width: 96, lineBreak: false });
-        doc.text(c.billTo || c.partyName || '—', ML + 192, currentY + 4.5, { width: 96, lineBreak: false });
-        doc.text(c.jobNo || '—', ML + 290, currentY + 4.5, { width: 50, lineBreak: false });
-        doc.text(c.designNo || '—', ML + 342, currentY + 4.5, { width: 70, lineBreak: false });
-        doc.text(c.fabricName || '—', ML + 414, currentY + 4.5, { width: 50, lineBreak: false });
-        doc.text(String(c.totalTp || 0), ML + 466, currentY + 4.5, { width: 20, align: 'center', lineBreak: false });
-        doc.fillColor('#000000').font('Helvetica-Bold');
-        doc.text(`${parseFloat(c.totalMtr || 0).toFixed(2)}`, ML + 488, currentY + 4.5, { width: 43, align: 'right', lineBreak: false });
-        currentY += 18;
-      });
-
-      currentY += 12;
-    }
-
-    // ── 2. FABRIC INWARDS SUMMARY (COMPLETE DATA) ──
-    if (selectedReports.includes('inward')) {
-      checkAddPage(60);
-
-      doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
-      doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
-        .text('2. FABRIC INWARDS SUMMARY', ML + 8, currentY + 5, { lineBreak: false });
-      doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
-        .text(`Total: ${inwardData.length} Receipts (${totalInwardMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
-
-      currentY += 24;
-
-      const drawInwardHeaders = () => {
-        doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
-        doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-        doc.text('DATE', ML + 4, currentY + 5, { width: 52, lineBreak: false });
-        doc.text('VENDOR NAME', ML + 60, currentY + 5, { width: 140, lineBreak: false });
-        doc.text('VENDOR CHALLAN', ML + 204, currentY + 5, { width: 100, lineBreak: false });
-        doc.text('FABRIC QUALITY', ML + 308, currentY + 5, { width: 110, lineBreak: false });
-        doc.text('PANNA', ML + 422, currentY + 5, { width: 35, lineBreak: false });
-        doc.text('LOT NO', ML + 460, currentY + 5, { width: 35, lineBreak: false });
-        doc.text('QTY (MTR)', ML + 498, currentY + 5, { width: 33, align: 'right', lineBreak: false });
-        currentY += 18;
-      };
-
-      drawInwardHeaders();
-
-      inwardData.forEach((r, idx) => {
-        if (checkAddPage(20)) {
-          drawInwardHeaders();
-        }
-        const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-        doc.rect(ML, currentY, contentWidth, 18).fill(bg);
-        doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
-
-        const dStr = r.date ? new Date(r.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
-        doc.fillColor('#000000').fontSize(7).font('Helvetica');
-        doc.text(dStr, ML + 4, currentY + 4.5, { width: 52, lineBreak: false });
-        doc.text(r.vendorName || '—', ML + 60, currentY + 4.5, { width: 140, lineBreak: false });
-        doc.text(r.challanNo || '—', ML + 204, currentY + 4.5, { width: 100, lineBreak: false });
-        doc.text(r.fabricQuality || '—', ML + 308, currentY + 4.5, { width: 110, lineBreak: false });
-        doc.text(`${r.panna || '58'}"`, ML + 422, currentY + 4.5, { width: 35, lineBreak: false });
-        doc.text(r.lotNo ? `#${r.lotNo}` : '—', ML + 460, currentY + 4.5, { width: 35, lineBreak: false });
-        doc.fillColor('#047857').font('Helvetica-Bold');
-        doc.text(`${parseFloat(r.qty || 0).toFixed(2)}`, ML + 498, currentY + 4.5, { width: 33, align: 'right', lineBreak: false });
-        currentY += 18;
-      });
-
-      currentY += 12;
-    }
-
-    // ── 3. FABRIC CONSUMPTION SUMMARY (COMPLETE DATA WITH SHORTAGE & BILL TO) ──
-    if (selectedReports.includes('outward')) {
-      checkAddPage(60);
-
-      doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
-      doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
-        .text('3. FABRIC CONSUMPTION SUMMARY', ML + 8, currentY + 5, { lineBreak: false });
-      doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
-        .text(`Total: ${outwardData.length} Dispatches (${totalOutwardMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
-
-      currentY += 24;
-
-      const drawOutwardHeaders = () => {
-        doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
-        doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-        doc.text('DATE', ML + 4, currentY + 5, { width: 40, lineBreak: false });
-        doc.text('PARTY NAME', ML + 46, currentY + 5, { width: 90, lineBreak: false });
-        doc.text('BILL TO', ML + 138, currentY + 5, { width: 90, lineBreak: false });
-        doc.text('JOB NO', ML + 230, currentY + 5, { width: 45, lineBreak: false });
-        doc.text('CHALLAN NO', ML + 277, currentY + 5, { width: 55, lineBreak: false });
-        doc.text('FABRIC QUALITY', ML + 334, currentY + 5, { width: 85, lineBreak: false });
-        doc.text('LOT NO', ML + 421, currentY + 5, { width: 35, lineBreak: false });
-        doc.text('SHORTAGE', ML + 458, currentY + 5, { width: 35, align: 'center', lineBreak: false });
-        doc.text('QTY (MTR)', ML + 495, currentY + 5, { width: 36, align: 'right', lineBreak: false });
-        currentY += 18;
-      };
-
-      drawOutwardHeaders();
-
-      outwardData.forEach((r, idx) => {
-        if (checkAddPage(20)) {
-          drawOutwardHeaders();
-        }
-        const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-        doc.rect(ML, currentY, contentWidth, 18).fill(bg);
-        doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
-
-        const dStr = r.date ? new Date(r.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
-        let shortageVal = (r.shortagePct !== undefined && r.shortagePct !== null && r.shortagePct !== '') ? r.shortagePct : null;
-        if (shortageVal === null && r.notes) {
-          const m = String(r.notes).match(/(\d+(?:\.\d+)?)%\s*shortage/i);
-          if (m) shortageVal = m[1];
-        }
-        if (shortageVal === null && r.fabricQuality && (r.fabricQuality.includes('CREPE') || r.fabricQuality.includes('CRAPE') || r.fabricQuality.includes('FRENCH'))) {
-          shortageVal = 2;
-        }
-        const shortageStr = shortageVal != null ? `${shortageVal}%` : '—';
-
-        doc.fillColor('#000000').fontSize(7).font('Helvetica');
-        doc.text(dStr, ML + 4, currentY + 4.5, { width: 40, lineBreak: false });
-        doc.text(r.partyName || '—', ML + 46, currentY + 4.5, { width: 90, lineBreak: false });
-        doc.text(r.billTo || r.partyName || '—', ML + 138, currentY + 4.5, { width: 90, lineBreak: false });
-        doc.text(r.jobNo || '—', ML + 230, currentY + 4.5, { width: 45, lineBreak: false });
-        doc.text(r.challanNo || '—', ML + 277, currentY + 4.5, { width: 55, lineBreak: false });
-        doc.text(r.fabricQuality || '—', ML + 334, currentY + 4.5, { width: 85, lineBreak: false });
-        doc.text(r.lotNo ? `#${r.lotNo}` : '—', ML + 421, currentY + 4.5, { width: 35, lineBreak: false });
-        doc.text(shortageStr, ML + 458, currentY + 4.5, { width: 35, align: 'center', lineBreak: false });
-        doc.fillColor('#b91c1c').font('Helvetica-Bold');
-        doc.text(`${parseFloat(r.qty || 0).toFixed(2)}`, ML + 495, currentY + 4.5, { width: 36, align: 'right', lineBreak: false });
-        currentY += 18;
-      });
-
-      currentY += 12;
-    }
-
-    // ── 4. DETAILS OF PRINTING JOBCARD (PRINT RUN LOGS) ──
-    if (selectedReports.includes('machine') || selectedReports.includes('machine_print') || (typeof detailedPrintLogsList !== 'undefined' && detailedPrintLogsList && detailedPrintLogsList.length > 0)) {
-      if (typeof detailedPrintLogsList !== 'undefined' && detailedPrintLogsList && detailedPrintLogsList.length > 0) {
-        checkAddPage(60);
-
-        doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
-        doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
-          .text(isMachineOnly ? 'PRINT RUN LOGS (DETAILS OF PRINTING JOBCARD)' : '4. DETAILS OF PRINTING JOBCARD (PRINT RUN LOGS)', ML + 8, currentY + 5, { lineBreak: false });
-        doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
-          .text(`Total: ${detailedPrintLogsList.length} Logs (${totalMachinePrintedMtr.toFixed(2)} mtr)`, ML + contentWidth - 220, currentY + 5, { width: 210, align: 'right', lineBreak: false });
-
-        currentY += 24;
-
-        const drawDetailHeaders = () => {
-          doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
-          doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-          doc.text('SHIFT', ML + 4, currentY + 5, { width: 35, align: 'center', lineBreak: false });
-          doc.text('JOB CARD #', ML + 41, currentY + 5, { width: 65, lineBreak: false });
-          doc.text('PARTY / CLIENT', ML + 108, currentY + 5, { width: 105, lineBreak: false });
-          doc.text('DESIGN NAME', ML + 215, currentY + 5, { width: 80, lineBreak: false });
-          doc.text('MACHINE', ML + 300, currentY + 5, { width: 45, align: 'center', lineBreak: false });
-          doc.text('PASS', ML + 347, currentY + 5, { width: 35, align: 'center', lineBreak: false });
-          doc.text('METERS PRINTED', ML + 384, currentY + 5, { width: 65, align: 'right', lineBreak: false });
-          doc.text('OPERATOR', ML + 451, currentY + 5, { width: 75, lineBreak: false });
-          currentY += 18;
-        };
-
-        drawDetailHeaders();
-
-        let subtotalMtr = 0;
-        detailedPrintLogsList.forEach((log, idx) => {
-          if (checkAddPage(18)) {
-            drawDetailHeaders();
-          }
-          const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-          doc.rect(ML, currentY, contentWidth, 18).fill(bg);
-          doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
-
-          const cleanJobNo = String(log.jobNo || '').replace(/[^\d]/g, '') || log.jobNo || '—';
-          const shiftShort = String(log.shift || '').toLowerCase().includes('morn') ? 'M' :
-                            String(log.shift || '').toLowerCase().includes('night') ? 'N' :
-                            (log.shift ? log.shift.charAt(0).toUpperCase() : '—');
-          const machineShort = String(log.machineName || '').toUpperCase().includes('GRANDO') ? 'G' :
-                               String(log.machineName || '').toUpperCase().includes('PRINTDOT') ? 'P' :
-                               (log.machineName ? log.machineName.charAt(0).toUpperCase() : '—');
-          const passNum = (String(log.pass || '').match(/\d+/) || [log.pass || '1'])[0];
-
-          doc.fillColor('#000000').fontSize(7).font('Helvetica-Bold');
-          doc.text(shiftShort, ML + 4, currentY + 4.5, { width: 35, align: 'center', lineBreak: false });
-
-          doc.fillColor('#5b21b6').font('Helvetica-Bold');
-          doc.text(cleanJobNo, ML + 41, currentY + 4.5, { width: 65, lineBreak: false });
-
-          doc.fillColor('#000000').font('Helvetica');
-          doc.text(log.party || '—', ML + 108, currentY + 4.5, { width: 105, lineBreak: false });
-          doc.text(log.design || '—', ML + 215, currentY + 4.5, { width: 80, lineBreak: false });
-
-          doc.fillColor('#000000').font('Helvetica-Bold');
-          doc.text(machineShort, ML + 300, currentY + 4.5, { width: 45, align: 'center', lineBreak: false });
-          doc.text(passNum, ML + 347, currentY + 4.5, { width: 35, align: 'center', lineBreak: false });
-
-          doc.fillColor('#047857').font('Helvetica-Bold');
-          doc.text(`${Number(log.meters || 0).toFixed(2)}`, ML + 384, currentY + 4.5, { width: 65, align: 'right', lineBreak: false });
-
-          doc.fillColor('#334155').font('Helvetica');
-          doc.text(log.operatorName || '—', ML + 451, currentY + 4.5, { width: 75, lineBreak: false });
-
-          subtotalMtr += (Number(log.meters) || 0);
-          currentY += 18;
-        });
-
-        // Detailed Total Row
-        if (checkAddPage(20)) {
+      let subtotalMtr = 0;
+      detailedPrintLogsList.forEach((log, idx) => {
+        if (checkAddPage(18)) {
           drawDetailHeaders();
         }
-        doc.rect(ML, currentY, contentWidth, 18).fill('#ede9fe').stroke('#ddd6fe');
-        doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-        doc.text(`GRAND TOTAL PRINTED METERS (${detailedPrintLogsList.length} LOGS):`, ML + 4, currentY + 4.5, { width: 370, lineBreak: false });
+        const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+        doc.rect(ML, currentY, contentWidth, 18).fill(bg);
+        doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
+
+        const cleanJobNo = String(log.jobNo || '').replace(/[^\d]/g, '') || log.jobNo || '—';
+        const shiftShort = String(log.shift || '').toLowerCase().includes('morn') ? 'M' :
+          String(log.shift || '').toLowerCase().includes('night') ? 'N' :
+            (log.shift ? log.shift.charAt(0).toUpperCase() : '—');
+        const machineShort = String(log.machineName || '').toUpperCase().includes('GRANDO') ? 'G' :
+          String(log.machineName || '').toUpperCase().includes('PRINTDOT') ? 'P' :
+            (log.machineName ? log.machineName.charAt(0).toUpperCase() : '—');
+        const passNum = (String(log.pass || '').match(/\d+/) || [log.pass || '1'])[0];
+
+        doc.fillColor('#000000').fontSize(7).font('Helvetica-Bold');
+        doc.text(shiftShort, ML + 4, currentY + 4.5, { width: 35, align: 'center', lineBreak: false });
+
         doc.fillColor('#5b21b6').font('Helvetica-Bold');
-        doc.text(`${subtotalMtr.toFixed(2)} mtr`, ML + 384, currentY + 4.5, { width: 65, align: 'right', lineBreak: false });
-        currentY += 18;
-      }
-      currentY += 12;
-    }
+        doc.text(cleanJobNo, ML + 41, currentY + 4.5, { width: 65, lineBreak: false });
 
-    // ── 5. FABRIC CURRENT STOCK SUMMARY (NEW TABLE) ──
-    if (selectedReports.includes('stock') && stockSummaryData.length > 0) {
-      checkAddPage(60);
-
-      const totalStockMtr = stockSummaryData.reduce((s, st) => s + Math.max(0, st.currentStock || 0), 0);
-
-      doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
-      doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
-        .text('5. FABRIC CURRENT STOCK SUMMARY', ML + 8, currentY + 5, { lineBreak: false });
-      doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
-        .text(`Total: ${stockSummaryData.length} Qualities (${totalStockMtr.toFixed(2)} mtr available)`, ML + contentWidth - 250, currentY + 5, { width: 240, align: 'right', lineBreak: false });
-
-      currentY += 24;
-
-      const drawStockHeaders = () => {
-        doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
-        doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-        doc.text('FABRIC QUALITY', ML + 4, currentY + 5, { width: 180, lineBreak: false });
-        doc.text('TOTAL INWARD (MTR)', ML + 188, currentY + 5, { width: 85, align: 'right', lineBreak: false });
-        doc.text('TOTAL OUTWARD (MTR)', ML + 277, currentY + 5, { width: 85, align: 'right', lineBreak: false });
-        doc.text('CURRENT STOCK (MTR)', ML + 366, currentY + 5, { width: 85, align: 'right', lineBreak: false });
-        doc.text('STOCK STATUS', ML + 455, currentY + 5, { width: 73, align: 'center', lineBreak: false });
-        currentY += 18;
-      };
-
-      drawStockHeaders();
-
-      stockSummaryData.forEach((st, idx) => {
-        if (checkAddPage(20)) {
-          drawStockHeaders();
-        }
-        const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-        doc.rect(ML, currentY, contentWidth, 18).fill(bg);
-        doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
-
-        const isLow = st.currentStock <= 50 && st.currentStock > 0;
-        const isEmpty = st.currentStock <= 0;
-        const statusLabel = isEmpty ? 'EMPTY' : isLow ? 'LOW STOCK' : 'SAFE';
-        const statusColor = isEmpty ? '#dc2626' : isLow ? '#d97706' : '#047857';
-
-        doc.fillColor('#000000').fontSize(7).font('Helvetica');
-        doc.text(st.fabricQuality || '—', ML + 4, currentY + 4.5, { width: 180, lineBreak: false });
-        doc.text(`${parseFloat(st.totalInward || 0).toFixed(2)}`, ML + 188, currentY + 4.5, { width: 85, align: 'right', lineBreak: false });
-        doc.text(`${parseFloat(st.totalOutward || 0).toFixed(2)}`, ML + 277, currentY + 4.5, { width: 85, align: 'right', lineBreak: false });
-        doc.fillColor(statusColor).font('Helvetica-Bold');
-        doc.text(`${parseFloat(st.currentStock || 0).toFixed(2)}`, ML + 366, currentY + 4.5, { width: 85, align: 'right', lineBreak: false });
-        doc.text(statusLabel, ML + 455, currentY + 4.5, { width: 73, align: 'center', lineBreak: false });
-        currentY += 18;
-      });
-    }
-
-    // ── 6. EXPENSES & CASH / BANK VOUCHERS REGISTER (COMPLETE DATA) ──
-    if (selectedReports.includes('expense') && periodExpenses.length > 0) {
-      checkAddPage(60);
-
-      const netExp = totalFundsInward - totalFundsUsed;
-      doc.rect(ML, currentY, contentWidth, 20).fill('#f0fdf4').stroke('#bbf7d0');
-      doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
-        .text('6. EXPENSES & CASH / BANK VOUCHERS REGISTER', ML + 8, currentY + 5, { lineBreak: false });
-      doc.fillColor('#166534').fontSize(8.5).font('Helvetica-Bold')
-        .text(`Total: ${periodExpenses.length} Vouchers (In: ${fmtRs(totalFundsInward)} | Out: ${fmtRs(totalFundsUsed)})`, ML + contentWidth - 300, currentY + 5, { width: 290, align: 'right', lineBreak: false });
-
-      currentY += 24;
-
-      const drawExpHeaders = () => {
-        doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
-        doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-        doc.text('VOUCHER NO', ML + 4, currentY + 5, { width: 68, lineBreak: false });
-        doc.text('DATE', ML + 72, currentY + 5, { width: 48, lineBreak: false });
-        doc.text('TYPE', ML + 120, currentY + 5, { width: 32, align: 'center', lineBreak: false });
-        doc.text('CATEGORY', ML + 152, currentY + 5, { width: 95, lineBreak: false });
-        doc.text('PARTICULARS / PAID TO', ML + 247, currentY + 5, { width: 158, lineBreak: false });
-        doc.text('MODE', ML + 405, currentY + 5, { width: 65, lineBreak: false });
-        doc.text('AMOUNT (RS.)', ML + 470, currentY + 5, { width: 61, align: 'right', lineBreak: false });
-        currentY += 18;
-      };
-
-      drawExpHeaders();
-
-      periodExpenses.forEach((e, idx) => {
-        if (checkAddPage(20)) {
-          drawExpHeaders();
-        }
-        const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-        doc.rect(ML, currentY, contentWidth, 18).fill(bg);
-        doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
-
-        const dStr = e.date ? e.date : '—';
-        const isTypeIn = e.type === 'IN';
-        const typeColor = isTypeIn ? '#047857' : '#b91c1c';
-        const particulars = e.paidToOrReceivedFrom ? `${e.title || ''} (${e.paidToOrReceivedFrom})` : (e.title || '—');
-
-        doc.fillColor('#000000').fontSize(7).font('Helvetica');
-        doc.text(e.voucherNo || '—', ML + 4, currentY + 4.5, { width: 68, lineBreak: false });
-        doc.text(dStr, ML + 72, currentY + 4.5, { width: 48, lineBreak: false });
-        doc.fillColor(typeColor).font('Helvetica-Bold');
-        doc.text(e.type || 'OUT', ML + 120, currentY + 4.5, { width: 32, align: 'center', lineBreak: false });
         doc.fillColor('#000000').font('Helvetica');
-        doc.text(e.category || 'Miscellaneous', ML + 152, currentY + 4.5, { width: 95, lineBreak: false });
-        doc.text(particulars, ML + 247, currentY + 4.5, { width: 158, lineBreak: false });
-        doc.text(e.paymentMode || 'Cash', ML + 405, currentY + 4.5, { width: 65, lineBreak: false });
-        doc.fillColor(typeColor).font('Helvetica-Bold');
-        doc.text(fmtRs(e.amount), ML + 470, currentY + 4.5, { width: 61, align: 'right', lineBreak: false });
+        doc.text(log.party || '—', ML + 108, currentY + 4.5, { width: 105, lineBreak: false });
+        doc.text(log.design || '—', ML + 215, currentY + 4.5, { width: 80, lineBreak: false });
+
+        doc.fillColor('#000000').font('Helvetica-Bold');
+        doc.text(machineShort, ML + 300, currentY + 4.5, { width: 45, align: 'center', lineBreak: false });
+        doc.text(passNum, ML + 347, currentY + 4.5, { width: 35, align: 'center', lineBreak: false });
+
+        doc.fillColor('#047857').font('Helvetica-Bold');
+        doc.text(`${Number(log.meters || 0).toFixed(2)}`, ML + 384, currentY + 4.5, { width: 65, align: 'right', lineBreak: false });
+
+        doc.fillColor('#334155').font('Helvetica');
+        doc.text(log.operatorName || '—', ML + 451, currentY + 4.5, { width: 75, lineBreak: false });
+
+        subtotalMtr += (Number(log.meters) || 0);
         currentY += 18;
       });
 
-      // Total Row for Expense Vouchers
+      // Detailed Total Row
+      if (checkAddPage(20)) {
+        drawDetailHeaders();
+      }
+      doc.rect(ML, currentY, contentWidth, 18).fill('#ede9fe').stroke('#ddd6fe');
+      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+      doc.text(`GRAND TOTAL PRINTED METERS (${detailedPrintLogsList.length} LOGS):`, ML + 4, currentY + 4.5, { width: 370, lineBreak: false });
+      doc.fillColor('#5b21b6').font('Helvetica-Bold');
+      doc.text(`${subtotalMtr.toFixed(2)} mtr`, ML + 384, currentY + 4.5, { width: 65, align: 'right', lineBreak: false });
+      currentY += 18;
+    }
+    currentY += 12;
+  }
+
+  // ── 5. FABRIC CURRENT STOCK SUMMARY (NEW TABLE) ──
+  if (selectedReports.includes('stock') && stockSummaryData.length > 0) {
+    checkAddPage(60);
+
+    const totalStockMtr = stockSummaryData.reduce((s, st) => s + Math.max(0, st.currentStock || 0), 0);
+
+    doc.rect(ML, currentY, contentWidth, 20).fill('#ede9fe').stroke('#ddd6fe');
+    doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
+      .text('5. FABRIC CURRENT STOCK SUMMARY', ML + 8, currentY + 5, { lineBreak: false });
+    doc.fillColor('#5b21b6').fontSize(8.5).font('Helvetica-Bold')
+      .text(`Total: ${stockSummaryData.length} Qualities (${totalStockMtr.toFixed(2)} mtr available)`, ML + contentWidth - 250, currentY + 5, { width: 240, align: 'right', lineBreak: false });
+
+    currentY += 24;
+
+    const drawStockHeaders = () => {
+      doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
+      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+      doc.text('FABRIC QUALITY', ML + 4, currentY + 5, { width: 180, lineBreak: false });
+      doc.text('TOTAL INWARD (MTR)', ML + 188, currentY + 5, { width: 85, align: 'right', lineBreak: false });
+      doc.text('TOTAL OUTWARD (MTR)', ML + 277, currentY + 5, { width: 85, align: 'right', lineBreak: false });
+      doc.text('CURRENT STOCK (MTR)', ML + 366, currentY + 5, { width: 85, align: 'right', lineBreak: false });
+      doc.text('STOCK STATUS', ML + 455, currentY + 5, { width: 73, align: 'center', lineBreak: false });
+      currentY += 18;
+    };
+
+    drawStockHeaders();
+
+    stockSummaryData.forEach((st, idx) => {
+      if (checkAddPage(20)) {
+        drawStockHeaders();
+      }
+      const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+      doc.rect(ML, currentY, contentWidth, 18).fill(bg);
+      doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
+
+      const isLow = st.currentStock <= 50 && st.currentStock > 0;
+      const isEmpty = st.currentStock <= 0;
+      const statusLabel = isEmpty ? 'EMPTY' : isLow ? 'LOW STOCK' : 'SAFE';
+      const statusColor = isEmpty ? '#dc2626' : isLow ? '#d97706' : '#047857';
+
+      doc.fillColor('#000000').fontSize(7).font('Helvetica');
+      doc.text(st.fabricQuality || '—', ML + 4, currentY + 4.5, { width: 180, lineBreak: false });
+      doc.text(`${parseFloat(st.totalInward || 0).toFixed(2)}`, ML + 188, currentY + 4.5, { width: 85, align: 'right', lineBreak: false });
+      doc.text(`${parseFloat(st.totalOutward || 0).toFixed(2)}`, ML + 277, currentY + 4.5, { width: 85, align: 'right', lineBreak: false });
+      doc.fillColor(statusColor).font('Helvetica-Bold');
+      doc.text(`${parseFloat(st.currentStock || 0).toFixed(2)}`, ML + 366, currentY + 4.5, { width: 85, align: 'right', lineBreak: false });
+      doc.text(statusLabel, ML + 455, currentY + 4.5, { width: 73, align: 'center', lineBreak: false });
+      currentY += 18;
+    });
+  }
+
+  // ── 6. EXPENSES & CASH / BANK VOUCHERS REGISTER (COMPLETE DATA) ──
+  if (selectedReports.includes('expense') && periodExpenses.length > 0) {
+    checkAddPage(60);
+
+    const netExp = totalFundsInward - totalFundsUsed;
+    doc.rect(ML, currentY, contentWidth, 20).fill('#f0fdf4').stroke('#bbf7d0');
+    doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
+      .text('6. EXPENSES & CASH / BANK VOUCHERS REGISTER', ML + 8, currentY + 5, { lineBreak: false });
+    doc.fillColor('#166534').fontSize(8.5).font('Helvetica-Bold')
+      .text(`Total: ${periodExpenses.length} Vouchers (In: ${fmtRs(totalFundsInward)} | Out: ${fmtRs(totalFundsUsed)})`, ML + contentWidth - 300, currentY + 5, { width: 290, align: 'right', lineBreak: false });
+
+    currentY += 24;
+
+    const drawExpHeaders = () => {
+      doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
+      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+      doc.text('VOUCHER NO', ML + 4, currentY + 5, { width: 68, lineBreak: false });
+      doc.text('DATE', ML + 72, currentY + 5, { width: 48, lineBreak: false });
+      doc.text('TYPE', ML + 120, currentY + 5, { width: 32, align: 'center', lineBreak: false });
+      doc.text('CATEGORY', ML + 152, currentY + 5, { width: 95, lineBreak: false });
+      doc.text('PARTICULARS / PAID TO', ML + 247, currentY + 5, { width: 158, lineBreak: false });
+      doc.text('MODE', ML + 405, currentY + 5, { width: 65, lineBreak: false });
+      doc.text('AMOUNT (RS.)', ML + 470, currentY + 5, { width: 61, align: 'right', lineBreak: false });
+      currentY += 18;
+    };
+
+    drawExpHeaders();
+
+    periodExpenses.forEach((e, idx) => {
       if (checkAddPage(20)) {
         drawExpHeaders();
       }
-      doc.rect(ML, currentY, contentWidth, 18).fill('#f0fdf4').stroke('#bbf7d0');
-      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-      doc.text(`TOTAL EXPENSE TRANSACTIONS (${periodExpenses.length} VOUCHERS):`, ML + 4, currentY + 4.5, { width: 280, lineBreak: false });
-      doc.fillColor('#047857').font('Helvetica-Bold');
-      doc.text(`IN: ${fmtRs(totalFundsInward)}`, ML + 285, currentY + 4.5, { width: 90, align: 'right', lineBreak: false });
-      doc.fillColor('#b91c1c');
-      doc.text(`OUT: ${fmtRs(totalFundsUsed)}`, ML + 375, currentY + 4.5, { width: 85, align: 'right', lineBreak: false });
-      doc.fillColor('#1e40af');
-      doc.text(`NET: ${fmtRs(netExp)}`, ML + 460, currentY + 4.5, { width: 71, align: 'right', lineBreak: false });
+      const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+      doc.rect(ML, currentY, contentWidth, 18).fill(bg);
+      doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
+
+      const dStr = e.date ? e.date : '—';
+      const isTypeIn = e.type === 'IN';
+      const typeColor = isTypeIn ? '#047857' : '#b91c1c';
+      const particulars = e.paidToOrReceivedFrom ? `${e.title || ''} (${e.paidToOrReceivedFrom})` : (e.title || '—');
+
+      doc.fillColor('#000000').fontSize(7).font('Helvetica');
+      doc.text(e.voucherNo || '—', ML + 4, currentY + 4.5, { width: 68, lineBreak: false });
+      doc.text(dStr, ML + 72, currentY + 4.5, { width: 48, lineBreak: false });
+      doc.fillColor(typeColor).font('Helvetica-Bold');
+      doc.text(e.type || 'OUT', ML + 120, currentY + 4.5, { width: 32, align: 'center', lineBreak: false });
+      doc.fillColor('#000000').font('Helvetica');
+      doc.text(e.category || 'Miscellaneous', ML + 152, currentY + 4.5, { width: 95, lineBreak: false });
+      doc.text(particulars, ML + 247, currentY + 4.5, { width: 158, lineBreak: false });
+      doc.text(e.paymentMode || 'Cash', ML + 405, currentY + 4.5, { width: 65, lineBreak: false });
+      doc.fillColor(typeColor).font('Helvetica-Bold');
+      doc.text(fmtRs(e.amount), ML + 470, currentY + 4.5, { width: 61, align: 'right', lineBreak: false });
       currentY += 18;
+    });
 
-      currentY += 12;
+    // Total Row for Expense Vouchers
+    if (checkAddPage(20)) {
+      drawExpHeaders();
     }
+    doc.rect(ML, currentY, contentWidth, 18).fill('#f0fdf4').stroke('#bbf7d0');
+    doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+    doc.text(`TOTAL EXPENSE TRANSACTIONS (${periodExpenses.length} VOUCHERS):`, ML + 4, currentY + 4.5, { width: 280, lineBreak: false });
+    doc.fillColor('#047857').font('Helvetica-Bold');
+    doc.text(`IN: ${fmtRs(totalFundsInward)}`, ML + 285, currentY + 4.5, { width: 90, align: 'right', lineBreak: false });
+    doc.fillColor('#b91c1c');
+    doc.text(`OUT: ${fmtRs(totalFundsUsed)}`, ML + 375, currentY + 4.5, { width: 85, align: 'right', lineBreak: false });
+    doc.fillColor('#1e40af');
+    doc.text(`NET: ${fmtRs(netExp)}`, ML + 460, currentY + 4.5, { width: 71, align: 'right', lineBreak: false });
+    currentY += 18;
 
-    // ── 7. SALES & BILLING INVOICES REGISTER (COMPLETE DATA) ──
-    if (selectedReports.includes('invoice') && periodInvoices.length > 0) {
-      checkAddPage(60);
+    currentY += 12;
+  }
 
-      doc.rect(ML, currentY, contentWidth, 20).fill('#fef3c7').stroke('#fde68a');
-      doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
-        .text('7. SALES & BILLING INVOICES REGISTER', ML + 8, currentY + 5, { lineBreak: false });
-      doc.fillColor('#92400e').fontSize(8.5).font('Helvetica-Bold')
-        .text(`Total: ${periodInvoices.length} Invoices (Billed: ${fmtRs(totalInvBilled)} | Due: ${fmtRs(totalInvDue)})`, ML + contentWidth - 320, currentY + 5, { width: 310, align: 'right', lineBreak: false });
+  // ── 7. SALES & BILLING INVOICES REGISTER (COMPLETE DATA) ──
+  if (selectedReports.includes('invoice') && periodInvoices.length > 0) {
+    checkAddPage(60);
 
-      currentY += 24;
+    doc.rect(ML, currentY, contentWidth, 20).fill('#fef3c7').stroke('#fde68a');
+    doc.fillColor('#000000').fontSize(9).font('Helvetica-Bold')
+      .text('7. SALES & BILLING INVOICES REGISTER', ML + 8, currentY + 5, { lineBreak: false });
+    doc.fillColor('#92400e').fontSize(8.5).font('Helvetica-Bold')
+      .text(`Total: ${periodInvoices.length} Invoices (Billed: ${fmtRs(totalInvBilled)} | Due: ${fmtRs(totalInvDue)})`, ML + contentWidth - 320, currentY + 5, { width: 310, align: 'right', lineBreak: false });
 
-      const drawInvoiceHeaders = () => {
-        doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
-        doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-        doc.text('INVOICE NO', ML + 4, currentY + 5, { width: 72, lineBreak: false });
-        doc.text('DATE', ML + 76, currentY + 5, { width: 46, lineBreak: false });
-        doc.text('CUSTOMER / PARTY NAME', ML + 122, currentY + 5, { width: 147, lineBreak: false });
-        doc.text('TAXABLE (RS.)', ML + 269, currentY + 5, { width: 60, align: 'right', lineBreak: false });
-        doc.text('GST (RS.)', ML + 329, currentY + 5, { width: 45, align: 'right', lineBreak: false });
-        doc.text('TOTAL (RS.)', ML + 374, currentY + 5, { width: 56, align: 'right', lineBreak: false });
-        doc.text('PAID (RS.)', ML + 430, currentY + 5, { width: 50, align: 'right', lineBreak: false });
-        doc.text('DUE (RS.)', ML + 480, currentY + 5, { width: 51, align: 'right', lineBreak: false });
-        currentY += 18;
-      };
+    currentY += 24;
 
-      drawInvoiceHeaders();
+    const drawInvoiceHeaders = () => {
+      doc.rect(ML, currentY, contentWidth, 18).fill('#f8fafc').stroke('#cbd5e1');
+      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+      doc.text('INVOICE NO', ML + 4, currentY + 5, { width: 72, lineBreak: false });
+      doc.text('DATE', ML + 76, currentY + 5, { width: 46, lineBreak: false });
+      doc.text('CUSTOMER / PARTY NAME', ML + 122, currentY + 5, { width: 147, lineBreak: false });
+      doc.text('TAXABLE (RS.)', ML + 269, currentY + 5, { width: 60, align: 'right', lineBreak: false });
+      doc.text('GST (RS.)', ML + 329, currentY + 5, { width: 45, align: 'right', lineBreak: false });
+      doc.text('TOTAL (RS.)', ML + 374, currentY + 5, { width: 56, align: 'right', lineBreak: false });
+      doc.text('PAID (RS.)', ML + 430, currentY + 5, { width: 50, align: 'right', lineBreak: false });
+      doc.text('DUE (RS.)', ML + 480, currentY + 5, { width: 51, align: 'right', lineBreak: false });
+      currentY += 18;
+    };
 
-      periodInvoices.forEach((inv, idx) => {
-        if (checkAddPage(20)) {
-          drawInvoiceHeaders();
-        }
-        const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
-        doc.rect(ML, currentY, contentWidth, 18).fill(bg);
-        doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
+    drawInvoiceHeaders();
 
-        const dStr = inv.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit' }) : '—';
-        const partyName = (inv.customer?.businessName || inv.customer?.name || '—').trim();
-        const dueVal = Number(inv.balanceDue) || 0;
-        const dueColor = dueVal > 0 ? '#b91c1c' : '#047857';
-
-        doc.fillColor('#000000').fontSize(7).font('Helvetica');
-        doc.text(inv.invoiceNo || '—', ML + 4, currentY + 4.5, { width: 72, lineBreak: false });
-        doc.text(dStr, ML + 76, currentY + 4.5, { width: 46, lineBreak: false });
-        doc.text(partyName, ML + 122, currentY + 4.5, { width: 147, lineBreak: false });
-        doc.text(`${Number(inv.subtotal || 0).toFixed(0)}`, ML + 269, currentY + 4.5, { width: 60, align: 'right', lineBreak: false });
-        doc.text(`${Number(inv.totalTax || 0).toFixed(0)}`, ML + 329, currentY + 4.5, { width: 45, align: 'right', lineBreak: false });
-        doc.fillColor('#0f172a').font('Helvetica-Bold');
-        doc.text(`${Number(inv.grandTotal || 0).toFixed(0)}`, ML + 374, currentY + 4.5, { width: 56, align: 'right', lineBreak: false });
-        doc.fillColor('#047857').font('Helvetica');
-        doc.text(`${Number(inv.paidAmount || 0).toFixed(0)}`, ML + 430, currentY + 4.5, { width: 50, align: 'right', lineBreak: false });
-        doc.fillColor(dueColor).font('Helvetica-Bold');
-        doc.text(`${dueVal.toFixed(0)}`, ML + 480, currentY + 4.5, { width: 51, align: 'right', lineBreak: false });
-        currentY += 18;
-      });
-
-      // Total Row for Invoices
+    periodInvoices.forEach((inv, idx) => {
       if (checkAddPage(20)) {
         drawInvoiceHeaders();
       }
-      doc.rect(ML, currentY, contentWidth, 18).fill('#fef3c7').stroke('#fde68a');
-      doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
-      doc.text(`TOTAL BILLED REVENUE (${periodInvoices.length} INVOICES):`, ML + 4, currentY + 4.5, { width: 265, lineBreak: false });
-      doc.text(`${totalInvTaxable.toFixed(0)}`, ML + 269, currentY + 4.5, { width: 60, align: 'right', lineBreak: false });
-      doc.text(`${totalInvTax.toFixed(0)}`, ML + 329, currentY + 4.5, { width: 45, align: 'right', lineBreak: false });
-      doc.fillColor('#0f172a');
-      doc.text(`${totalInvBilled.toFixed(0)}`, ML + 374, currentY + 4.5, { width: 56, align: 'right', lineBreak: false });
-      doc.fillColor('#047857');
-      doc.text(`${totalInvPaid.toFixed(0)}`, ML + 430, currentY + 4.5, { width: 50, align: 'right', lineBreak: false });
-      doc.fillColor('#b91c1c');
-      doc.text(`${totalInvDue.toFixed(0)}`, ML + 480, currentY + 4.5, { width: 51, align: 'right', lineBreak: false });
+      const bg = idx % 2 === 0 ? '#ffffff' : '#fcfaff';
+      doc.rect(ML, currentY, contentWidth, 18).fill(bg);
+      doc.strokeColor('#f1f5f9').lineWidth(0.5).rect(ML, currentY, contentWidth, 18).stroke();
+
+      const dStr = inv.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit' }) : '—';
+      const partyName = (inv.customer?.businessName || inv.customer?.name || '—').trim();
+      const dueVal = Number(inv.balanceDue) || 0;
+      const dueColor = dueVal > 0 ? '#b91c1c' : '#047857';
+
+      doc.fillColor('#000000').fontSize(7).font('Helvetica');
+      doc.text(inv.invoiceNo || '—', ML + 4, currentY + 4.5, { width: 72, lineBreak: false });
+      doc.text(dStr, ML + 76, currentY + 4.5, { width: 46, lineBreak: false });
+      doc.text(partyName, ML + 122, currentY + 4.5, { width: 147, lineBreak: false });
+      doc.text(`${Number(inv.subtotal || 0).toFixed(0)}`, ML + 269, currentY + 4.5, { width: 60, align: 'right', lineBreak: false });
+      doc.text(`${Number(inv.totalTax || 0).toFixed(0)}`, ML + 329, currentY + 4.5, { width: 45, align: 'right', lineBreak: false });
+      doc.fillColor('#0f172a').font('Helvetica-Bold');
+      doc.text(`${Number(inv.grandTotal || 0).toFixed(0)}`, ML + 374, currentY + 4.5, { width: 56, align: 'right', lineBreak: false });
+      doc.fillColor('#047857').font('Helvetica');
+      doc.text(`${Number(inv.paidAmount || 0).toFixed(0)}`, ML + 430, currentY + 4.5, { width: 50, align: 'right', lineBreak: false });
+      doc.fillColor(dueColor).font('Helvetica-Bold');
+      doc.text(`${dueVal.toFixed(0)}`, ML + 480, currentY + 4.5, { width: 51, align: 'right', lineBreak: false });
       currentY += 18;
+    });
 
-      currentY += 12;
+    // Total Row for Invoices
+    if (checkAddPage(20)) {
+      drawInvoiceHeaders();
     }
+    doc.rect(ML, currentY, contentWidth, 18).fill('#fef3c7').stroke('#fde68a');
+    doc.fillColor('#000000').fontSize(7.2).font('Helvetica-Bold');
+    doc.text(`TOTAL BILLED REVENUE (${periodInvoices.length} INVOICES):`, ML + 4, currentY + 4.5, { width: 265, lineBreak: false });
+    doc.text(`${totalInvTaxable.toFixed(0)}`, ML + 269, currentY + 4.5, { width: 60, align: 'right', lineBreak: false });
+    doc.text(`${totalInvTax.toFixed(0)}`, ML + 329, currentY + 4.5, { width: 45, align: 'right', lineBreak: false });
+    doc.fillColor('#0f172a');
+    doc.text(`${totalInvBilled.toFixed(0)}`, ML + 374, currentY + 4.5, { width: 56, align: 'right', lineBreak: false });
+    doc.fillColor('#047857');
+    doc.text(`${totalInvPaid.toFixed(0)}`, ML + 430, currentY + 4.5, { width: 50, align: 'right', lineBreak: false });
+    doc.fillColor('#b91c1c');
+    doc.text(`${totalInvDue.toFixed(0)}`, ML + 480, currentY + 4.5, { width: 51, align: 'right', lineBreak: false });
+    currentY += 18;
 
-    // Dynamic Footer Page Stamping on All Pages
-    const pageRange = doc.bufferedPageRange();
-    for (let i = pageRange.start; i < pageRange.start + pageRange.count; i++) {
-      doc.switchToPage(i);
-      doc.fillColor('#6b21a8').fontSize(8).font('Helvetica')
-        .text(`Page ${i + 1} of ${pageRange.count} — Elite Digital Prints ${isMachineOnly ? 'Print Module Report' : '1 Page Report'}`, ML, 795, { width: contentWidth, align: 'center', lineBreak: false });
-    }
+    currentY += 12;
+  }
 
-    doc.end();
-    if (pdfDonePromise) {
-      const pdfBuffer = await pdfDonePromise;
-      return { pdfBuffer, summary: reportSummary };
-    }
-    return { pdfBuffer: null, summary: reportSummary };
+  // Dynamic Footer Page Stamping on All Pages
+  const pageRange = doc.bufferedPageRange();
+  for (let i = pageRange.start; i < pageRange.start + pageRange.count; i++) {
+    doc.switchToPage(i);
+    doc.fillColor('#6b21a8').fontSize(8).font('Helvetica')
+      .text(`Page ${i + 1} of ${pageRange.count} — Elite Digital Prints ${isMachineOnly ? 'Print Module Report' : '1 Page Report'}`, ML, 795, { width: contentWidth, align: 'center', lineBreak: false });
+  }
+
+  doc.end();
+  if (pdfDonePromise) {
+    const pdfBuffer = await pdfDonePromise;
+    return { pdfBuffer, summary: reportSummary };
+  }
+  return { pdfBuffer: null, summary: reportSummary };
 }
 
 const downloadFabricCombinedReportPdf = async (req, res) => {
@@ -4147,7 +4147,7 @@ const createStockAdjustment = async (req, res) => {
       if (u.includes('SUDAR')) return 'SUD';
       if (u.includes('SUMM')) return 'SUM';
       if (u.includes('RAYON') || u.includes('REYON')) return 'RY';
-      
+
       const words = u.split(/\s+/).filter(Boolean);
       if (words.length >= 2) {
         return words.map(w => w[0]).join('').substring(0, 3);
@@ -4550,8 +4550,8 @@ const downloadStockAdjustmentPdf = async (req, res) => {
       doc.font('Helvetica').text(
         saDoc.adjustmentType === 'RETURN_REJECTED' ? 'Return / Rejected Outward'
           : saDoc.adjustmentType === 'STOCK_DEDUCTION' ? 'Stock Deduction'
-          : saDoc.adjustmentType === 'STOCK_ADDITION' ? 'Stock Addition'
-          : saDoc.adjustmentType,
+            : saDoc.adjustmentType === 'STOCK_ADDITION' ? 'Stock Addition'
+              : saDoc.adjustmentType,
         ML + 400, y + 8, { width: 125, lineBreak: false }
       );
 
@@ -4701,9 +4701,9 @@ const createLotTransfer = async (req, res) => {
 
     // Inherit panna, vendor, and department from existing source or destination lot if available
     const existingSource = await FabricTransaction.findOne({ lotNo: sourceLot, type: 'INWARD' }).lean() ||
-                           await FabricTransaction.findOne({ lotNo: sourceLot }).lean();
+      await FabricTransaction.findOne({ lotNo: sourceLot }).lean();
     const existingDest = await FabricTransaction.findOne({ lotNo: destLot, type: 'INWARD' }).lean() ||
-                         await FabricTransaction.findOne({ lotNo: destLot }).lean();
+      await FabricTransaction.findOne({ lotNo: destLot }).lean();
 
     const effectivePanna = panna || existingSource?.panna || existingDest?.panna || '58';
     const effectiveVendor = existingSource?.vendorName || existingDest?.vendorName || '';
@@ -5201,7 +5201,7 @@ const createWhiteFabricLog = async (req, res) => {
       inFlightWhiteFabricQALocks.delete(lockKey);
     }
     if (acquiredRedisLock && redisClient && redisLockKey) {
-      try { await redisClient.del(redisLockKey); } catch (e) {}
+      try { await redisClient.del(redisLockKey); } catch (e) { }
     }
     res.status(500).json({ success: false, error: err.message });
   }

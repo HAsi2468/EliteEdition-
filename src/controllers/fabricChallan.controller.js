@@ -1,6 +1,14 @@
 const FabricChallan = require('../db/models/fabricChallan.model');
 const FabricTransaction = require('../db/models/fabricTransaction.model');
 const JobCard = require('../db/models/jobCard.model');
+const {
+  stripJobPrefix,
+  extractJobDigits,
+  parseJobNoTokens,
+  jobsMatch,
+  getJobCardBenchmarkMtr,
+  computeChallanContributionForJob,
+} = require('../utils/challanMultiJobAllocation');
 const path = require('path');
 const fs = require('fs');
 const axios = require('axios');
@@ -173,59 +181,136 @@ function computeTotals(tpDetails = []) {
   return { totalMtr: parseFloat(totalMtr.toFixed(3)), totalTp };
 }
 
+// ── Helper: normalize per-TP jobNo / designNo metadata cleanly ─────────────
+async function enrichTpDetailsWithJobs(details = [], headerJobNo = '') {
+  const safeDetails = Array.isArray(details) ? details : [];
+  const headerTokens = parseJobNoTokens(headerJobNo);
+  const allTokens = [...headerTokens];
+  safeDetails.forEach((tp) => {
+    if (tp?.jobNo) {
+      parseJobNoTokens(tp.jobNo).forEach((t) => {
+        if (!allTokens.some((ex) => jobsMatch(ex, t))) allTokens.push(t);
+      });
+    }
+  });
+
+  if (allTokens.length === 0) return safeDetails;
+
+  const jobLookupOr = [];
+  for (const tok of allTokens) {
+    const clean = stripJobPrefix(tok);
+    const digits = extractJobDigits(tok);
+    jobLookupOr.push({ jobNo: tok });
+    if (clean) jobLookupOr.push({ jobNo: new RegExp('^' + clean.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&') + '$', 'i') });
+    if (digits) jobLookupOr.push({ jobNo: new RegExp('(?:^|\\D)' + digits + '$', 'i') });
+  }
+  const matchedCards = jobLookupOr.length > 0
+    ? await JobCard.find({ $or: jobLookupOr }).select('jobNo designNo designName').lean()
+    : [];
+
+  const findCardForToken = (tok) => matchedCards.find((jc) => jobsMatch(jc.jobNo, tok));
+  const singleDefaultCard = headerTokens.length === 1 ? findCardForToken(headerTokens[0]) : null;
+  const singleDefaultJobNo = singleDefaultCard ? singleDefaultCard.jobNo : (headerTokens.length === 1 ? headerTokens[0] : '');
+
+  return safeDetails.map((tp) => {
+    const copy = typeof tp?.toObject === 'function' ? tp.toObject() : { ...tp };
+    const rawTpJob = String(copy.jobNo || '').trim();
+    if (rawTpJob) {
+      const card = findCardForToken(rawTpJob);
+      if (card) {
+        copy.jobNo = card.jobNo;
+        if (!copy.designNo && (card.designNo || card.designName)) {
+          copy.designNo = card.designNo || card.designName;
+        }
+      }
+    } else if (singleDefaultJobNo) {
+      copy.jobNo = singleDefaultJobNo;
+      if (!copy.designNo && singleDefaultCard && (singleDefaultCard.designNo || singleDefaultCard.designName)) {
+        copy.designNo = singleDefaultCard.designNo || singleDefaultCard.designName;
+      }
+    }
+    return copy;
+  });
+}
+
 // ── Helper: sync JobCard deliveredMtr and deliveryStatus from active FabricChallans ──
 async function syncJobCardDeliveryTotals(jobNo) {
   if (!jobNo) return;
   try {
-    const rawJobTokens = String(jobNo).split(',').map(s => s.trim().replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, '')).filter(Boolean);
+    const rawJobTokens = parseJobNoTokens(jobNo);
+    const seenJobIds = new Set();
+
     for (const tok of rawJobTokens) {
-      const cleanNo = tok.replace(/\D/g, '');
+      const cleanNo = extractJobDigits(tok);
       const jCards = await JobCard.find({
         $or: [
           { jobNo: tok },
-          { jobNo: new RegExp('^' + tok + '$', 'i') },
-          ...(cleanNo ? [{ jobNo: new RegExp(cleanNo + '$', 'i') }] : [])
+          { jobNo: new RegExp('^' + tok.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&') + '$', 'i') },
+          ...(cleanNo ? [{ jobNo: new RegExp('(?:^|\\D)' + cleanNo + '$', 'i') }] : [])
         ]
       });
 
       for (const jCard of jCards) {
-        const jClean = jCard.jobNo.replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, '').trim();
-        const jDigits = jClean.match(/\d+/)?.[0];
+        const idKey = String(jCard._id);
+        if (seenJobIds.has(idKey)) continue;
+        seenJobIds.add(idKey);
+
+        const jClean = stripJobPrefix(jCard.jobNo);
+        const jDigits = extractJobDigits(jClean);
+        const escClean = jClean.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+        const chMatchOr = [
+          { jobNo: jCard.jobNo },
+          { jobNo: new RegExp('\\b' + escClean + '\\b', 'i') },
+          { 'tpDetails.jobNo': jCard.jobNo },
+          { 'tpDetails.jobNo': new RegExp('\\b' + escClean + '\\b', 'i') },
+        ];
+        if (jDigits) {
+          chMatchOr.push({ jobNo: new RegExp('\\b' + jDigits + '\\b', 'i') });
+          chMatchOr.push({ 'tpDetails.jobNo': new RegExp('\\b' + jDigits + '\\b', 'i') });
+        }
+
         const challans = await FabricChallan.find({
-          $or: [
-            { jobNo: jCard.jobNo },
-            { jobNo: new RegExp('\\b' + jClean.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&') + '\\b', 'i') },
-            ...(jDigits ? [{ jobNo: new RegExp('\\b' + jDigits + '\\b', 'i') }] : [])
-          ]
+          status: { $ne: 'CANCELLED' },
+          $or: chMatchOr,
+        }).lean();
+
+        // Collect all sibling job tokens across linked multi-job challans so proportional untagged split uses true capacities
+        const siblingTokens = new Set();
+        challans.forEach((ch) => {
+          parseJobNoTokens(ch.jobNo).forEach((t) => siblingTokens.add(t));
+          (ch.tpDetails || []).forEach((tp) => {
+            if (tp?.jobNo) parseJobNoTokens(tp.jobNo).forEach((t) => siblingTokens.add(t));
+          });
         });
+
+        const capacityMap = new Map();
+        capacityMap.set(jCard.jobNo, getJobCardBenchmarkMtr(jCard));
+
+        if (siblingTokens.size > 1) {
+          const sibOr = [];
+          for (const st of siblingTokens) {
+            const sDigits = extractJobDigits(st);
+            sibOr.push({ jobNo: st });
+            sibOr.push({ jobNo: new RegExp('^' + stripJobPrefix(st).replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&') + '$', 'i') });
+            if (sDigits) sibOr.push({ jobNo: new RegExp('(?:^|\\D)' + sDigits + '$', 'i') });
+          }
+          if (sibOr.length > 0) {
+            const sibCards = await JobCard.find({ $or: sibOr })
+              .select('jobNo freshMtr fusingMtr totalMtr consumption')
+              .lean();
+            sibCards.forEach((sc) => {
+              capacityMap.set(sc.jobNo, getJobCardBenchmarkMtr(sc));
+            });
+          }
+        }
 
         let totalDeliveredMtr = 0;
         for (const ch of challans) {
-          const chTokens = String(ch.jobNo || '').split(',').map(s => s.trim().replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, '')).filter(Boolean);
-          const isMulti = chTokens.length > 1;
-          if (isMulti && Array.isArray(ch.tpDetails) && ch.tpDetails.length > 0) {
-            const matchedTps = ch.tpDetails.filter(tp => {
-              if (!tp.jobNo) return false;
-              const tpClean = String(tp.jobNo).replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, '').trim();
-              const tpDigits = tpClean.match(/\d+/)?.[0];
-              return tpClean.toUpperCase() === jClean.toUpperCase() || (jDigits && tpDigits === jDigits);
-            });
-            if (matchedTps.length > 0) {
-              const tpSum = matchedTps.reduce((s, tp) => s + (parseFloat(tp.tpMeter) || ((parseFloat(tp.freshMtr) || 0) + (parseFloat(tp.westMtr) || 0))), 0);
-              totalDeliveredMtr += tpSum;
-            } else {
-              // If not tagged per-TP, divide evenly among the linked jobs
-              totalDeliveredMtr += ((Number(ch.totalMtr) || 0) / chTokens.length);
-            }
-          } else {
-            totalDeliveredMtr += (Number(ch.totalMtr) || 0);
-          }
+          totalDeliveredMtr += computeChallanContributionForJob(ch, jCard.jobNo, capacityMap);
         }
         jCard.deliveredMtr = Math.round(totalDeliveredMtr * 100) / 100;
 
-        const freshMtr = parseFloat(String(jCard.freshMtr || 0).replace(/[^\d.]/g, '')) || 0;
-        const targetMtr = parseFloat(String(jCard.totalMtr || jCard.consumption || 0).replace(/[^\d.]/g, '')) || 0;
-        const benchmarkMtr = freshMtr > 0 ? freshMtr : targetMtr;
+        const benchmarkMtr = getJobCardBenchmarkMtr(jCard);
 
         if (benchmarkMtr > 0 && totalDeliveredMtr >= (benchmarkMtr - 1.0)) {
           jCard.deliveryStatus = 'Delivery Done';
@@ -343,25 +428,24 @@ function parseLotNo(lotStr) {
 // ── Helper: compute total fusing fresh & wastage across linked job card(s) ──
 async function getLinkedJobFusingMetrics(jobNoStr) {
   if (!jobNoStr) return { totalFresh: 0, totalWaste: 0 };
-  const rawJobTokens = String(jobNoStr)
-    .split(/[,\s&]+/)
-    .map(s => s.trim().replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, ''))
-    .filter(Boolean);
+  const rawJobTokens = parseJobNoTokens(jobNoStr);
 
   let totalFresh = 0;
   let totalWaste = 0;
+  const seenIds = new Set();
 
   for (const tok of rawJobTokens) {
-    const cleanNo = tok.replace(/\D/g, '');
+    const cleanNo = extractJobDigits(tok);
     const jCard = await JobCard.findOne({
       $or: [
         { jobNo: tok },
-        { jobNo: new RegExp('^' + tok + '$', 'i') },
-        ...(cleanNo ? [{ jobNo: new RegExp(cleanNo + '$', 'i') }] : [])
+        { jobNo: new RegExp('^' + tok.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&') + '$', 'i') },
+        ...(cleanNo ? [{ jobNo: new RegExp('(?:^|\\D)' + cleanNo + '$', 'i') }] : [])
       ]
     }).lean();
 
-    if (jCard) {
+    if (jCard && !seenIds.has(String(jCard._id))) {
+      seenIds.add(String(jCard._id));
       const fresh = parseFloat(jCard.freshMtr || 0);
       const waste = parseFloat(
         jCard.totalWastageMtr ||
@@ -776,7 +860,8 @@ const createChallan = async (req, res) => {
 
     const normFabric = normalizeFabric(fabricName || '');
     const normP = normalizePanna(panna || '', normFabric);
-    const details = Array.isArray(tpDetails) ? tpDetails : [];
+    const rawDetails = Array.isArray(tpDetails) ? tpDetails : [];
+    const details = await enrichTpDetailsWithJobs(rawDetails, jobNo || '');
 
     const initialTotals = computeTotals(details);
     const effectiveTotalMtrPre = initialTotals.totalMtr > 0 ? initialTotals.totalMtr : (parseFloat(req.body.totalMtr) || parseFloat(req.body.pcs) || 0);
@@ -927,18 +1012,22 @@ const createChallan = async (req, res) => {
     }
 
     if (jobNo && !hasAdminOverride) {
-      const rawJobTokens = String(jobNo).split(',').map(s => s.trim().replace(/^#?JOB\s*NO\.?\s*[-:]?\s*/i, '')).filter(Boolean);
+      const rawJobTokens = parseJobNoTokens(jobNo);
       const matchedJobs = [];
+      const seenMatchIds = new Set();
       for (const tok of rawJobTokens) {
-        const cleanNo = tok.replace(/\D/g, '');
+        const cleanNo = extractJobDigits(tok);
         const jCard = await JobCard.findOne({
           $or: [
             { jobNo: tok },
-            { jobNo: new RegExp('^' + tok + '$', 'i') },
-            ...(cleanNo ? [{ jobNo: new RegExp(cleanNo + '$', 'i') }] : [])
+            { jobNo: new RegExp('^' + tok.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&') + '$', 'i') },
+            ...(cleanNo ? [{ jobNo: new RegExp('(?:^|\\D)' + cleanNo + '$', 'i') }] : [])
           ]
         });
-        if (jCard) matchedJobs.push(jCard);
+        if (jCard && !seenMatchIds.has(String(jCard._id))) {
+          seenMatchIds.add(String(jCard._id));
+          matchedJobs.push(jCard);
+        }
       }
 
       if (matchedJobs.length > 0) {
@@ -1359,7 +1448,8 @@ const updateChallan = async (req, res) => {
       challan.createdBy = req.user?.fullName || req.user?.name;
     }
 
-    const details = tpDetails !== undefined ? (Array.isArray(tpDetails) ? tpDetails : []) : challan.tpDetails;
+    const rawDetails = tpDetails !== undefined ? (Array.isArray(tpDetails) ? tpDetails : []) : challan.tpDetails;
+    const details = await enrichTpDetailsWithJobs(rawDetails, challan.jobNo || '');
     const rawLotStr = lotNo !== undefined ? String(lotNo) : challan.lotNo;
     const effShortage = challan.shortagePct != null ? challan.shortagePct : (challan.shortageMtr && challan.totalMtr > 0 ? (challan.shortageMtr / challan.totalMtr) * 100 : 0);
 
@@ -1533,12 +1623,12 @@ const updateChallan = async (req, res) => {
       console.error('Warning: Failed to sync fabric outward transactions on update:', txErr.message);
     }
 
-    // ── Resync linked Job Card delivered metrics ──
-    if (oldJobNo) {
-      await syncJobCardDeliveryTotals(oldJobNo);
-    }
-    if (challan.jobNo && challan.jobNo !== oldJobNo) {
-      await syncJobCardDeliveryTotals(challan.jobNo);
+    // ── Resync linked Job Card delivered metrics (both previous and updated job lists) ──
+    const combinedSyncTokens = [oldJobNo, challan.jobNo]
+      .filter(Boolean)
+      .join(',');
+    if (combinedSyncTokens) {
+      await syncJobCardDeliveryTotals(combinedSyncTokens);
     }
 
     res.json({ success: true, data: challan });

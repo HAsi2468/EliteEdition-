@@ -2170,186 +2170,186 @@ export default function JobPrintingLog() {
             }}
           />
           <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem', borderLeft: '4px solid #f59e0b' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.8rem' }}>
-            <div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Zap size={18} /> Digital Print Batch Queue & Roll Optimization
-              </div>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Batch identical fabrics together to prevent roll change downtime. Use Quick Complete for fast 1-click execution.
-              </p>
-            </div>
-
-            {/* Queue Filter Controls */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <div style={{ position: 'relative', width: 220 }}>
-                <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-                <input
-                  type="text"
-                  value={queueSearch}
-                  onChange={e => setQueueSearch(e.target.value)}
-                  placeholder="Filter queue by job/party..."
-                  style={{ paddingLeft: 30, width: '100%', fontSize: '0.82rem', borderRadius: 6 }}
-                />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.8rem' }}>
+              <div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Zap size={18} /> Digital Print Batch Queue & Roll Optimization
+                </div>
+                <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Batch identical fabrics together to prevent roll change downtime. Use Quick Complete for fast 1-click execution.
+                </p>
               </div>
 
-              <select
-                value={queueFabricFilter}
-                onChange={e => setQueueFabricFilter(e.target.value)}
-                style={{ padding: '0.45rem 0.75rem', fontSize: '0.82rem', background: 'var(--bg-input)', border: '1px solid var(--border-light)', borderRadius: 6, color: 'var(--text-primary)' }}
-              >
-                <option value="All">All Fabrics ({printQueueJobs.length})</option>
-                {queueFabricsList.map(fab => (
-                  <option key={fab} value={fab}>{fab}</option>
-                ))}
-              </select>
-            </div>
-          </div>
+              {/* Queue Filter Controls */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative', width: 220 }}>
+                  <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                  <input
+                    type="text"
+                    value={queueSearch}
+                    onChange={e => setQueueSearch(e.target.value)}
+                    placeholder="Filter queue by job/party..."
+                    style={{ paddingLeft: 30, width: '100%', fontSize: '0.82rem', borderRadius: 6 }}
+                  />
+                </div>
 
-          {/* Queue Table */}
-          <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid var(--border-light)' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-              <thead>
-                <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '1px solid var(--border-light)' }}>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Priority</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Job No.</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Party</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Design</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Fabric (Batching)</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Panna & Pass</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 700, color: 'var(--text-muted)' }}>Target</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 700, color: 'var(--text-muted)' }}>Printed</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 700, color: 'var(--text-muted)' }}>Remaining</th>
-                  <th style={{ padding: '0.65rem 0.85rem', textAlign: 'center', fontWeight: 700, color: 'var(--text-muted)' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {printQueueJobs.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      🎉 Great job! No pending printing jobs in this queue filter.
-                    </td>
+                <select
+                  value={queueFabricFilter}
+                  onChange={e => setQueueFabricFilter(e.target.value)}
+                  style={{ padding: '0.45rem 0.75rem', fontSize: '0.82rem', background: 'var(--bg-input)', border: '1px solid var(--border-light)', borderRadius: 6, color: 'var(--text-primary)' }}
+                >
+                  <option value="All">All Fabrics ({printQueueJobs.length})</option>
+                  {queueFabricsList.map(fab => (
+                    <option key={fab} value={fab}>{fab}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Queue Table */}
+            <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid var(--border-light)' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                <thead>
+                  <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '1px solid var(--border-light)' }}>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Priority</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Job No.</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Party</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Design</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Fabric (Batching)</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-muted)' }}>Panna & Pass</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 700, color: 'var(--text-muted)' }}>Target</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 700, color: 'var(--text-muted)' }}>Printed</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 700, color: 'var(--text-muted)' }}>Remaining</th>
+                    <th style={{ padding: '0.65rem 0.85rem', textAlign: 'center', fontWeight: 700, color: 'var(--text-muted)' }}>Actions</th>
                   </tr>
-                ) : (
-                  printQueueJobs.map(job => {
-                    const targetStr = job.totalMtr || job.consumption || '0';
-                    const targetMatch = String(targetStr).match(/[\d.]+/);
-                    const targetMtr = targetMatch ? parseFloat(targetMatch[0]) : 0;
-                    const printedMtr = parseFloat(String(job.printMtr || '0').replace(/[^\d.]/g, '')) || 0;
-                    const remainingMtr = Math.max(0, targetMtr - printedMtr);
-                    const isClientOrder = String(job.createdBy || job.createdByName || '').toLowerCase().includes('client');
+                </thead>
+                <tbody>
+                  {printQueueJobs.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        🎉 Great job! No pending printing jobs in this queue filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    printQueueJobs.map(job => {
+                      const targetStr = job.totalMtr || job.consumption || '0';
+                      const targetMatch = String(targetStr).match(/[\d.]+/);
+                      const targetMtr = targetMatch ? parseFloat(targetMatch[0]) : 0;
+                      const printedMtr = parseFloat(String(job.printMtr || '0').replace(/[^\d.]/g, '')) || 0;
+                      const remainingMtr = Math.max(0, targetMtr - printedMtr);
+                      const isClientOrder = String(job.createdBy || job.createdByName || '').toLowerCase().includes('client');
 
-                    return (
-                      <tr key={job._id} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                        {/* Priority Badge */}
-                        <td style={{ padding: '0.65rem 0.85rem' }}>
-                          {isClientOrder ? (
-                            <span style={{ padding: '0.15rem 0.45rem', borderRadius: 4, background: 'rgba(239,68,68,0.15)', color: '#f87171', border: '1px solid rgba(239,68,68,0.3)', fontSize: '0.72rem', fontWeight: 800 }}>
-                              ⚡ Online Urgent
+                      return (
+                        <tr key={job._id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                          {/* Priority Badge */}
+                          <td style={{ padding: '0.65rem 0.85rem' }}>
+                            {isClientOrder ? (
+                              <span style={{ padding: '0.15rem 0.45rem', borderRadius: 4, background: 'rgba(239,68,68,0.15)', color: '#f87171', border: '1px solid rgba(239,68,68,0.3)', fontSize: '0.72rem', fontWeight: 800 }}>
+                                ⚡ Online Urgent
+                              </span>
+                            ) : (
+                              <span style={{ padding: '0.15rem 0.45rem', borderRadius: 4, background: 'rgba(148,163,184,0.12)', color: '#94a3b8', fontSize: '0.72rem' }}>
+                                Normal
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Job No */}
+                          <td style={{ padding: '0.65rem 0.85rem', fontWeight: 800, color: '#38bdf8' }}>
+                            #{job.jobNo}
+                          </td>
+
+                          {/* Party */}
+                          <td style={{ padding: '0.65rem 0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                            {job.party || 'Standard Client'}
+                          </td>
+
+                          {/* Design */}
+                          <td style={{ padding: '0.65rem 0.85rem' }}>
+                            <span style={{ fontWeight: 700, color: 'var(--primary)' }}>
+                              {cleanDesignNameString(job.designName || job.designNo || '—')}
                             </span>
-                          ) : (
-                            <span style={{ padding: '0.15rem 0.45rem', borderRadius: 4, background: 'rgba(148,163,184,0.12)', color: '#94a3b8', fontSize: '0.72rem' }}>
-                              Normal
+                          </td>
+
+                          {/* Fabric (Batch tag) */}
+                          <td style={{ padding: '0.65rem 0.85rem' }}>
+                            <span style={{ padding: '0.2rem 0.55rem', borderRadius: 6, background: 'rgba(139,92,246,0.12)', color: '#a78bfa', border: '1px solid rgba(139,92,246,0.25)', fontWeight: 700, fontSize: '0.76rem' }}>
+                              {job.fabric || 'FRENCH CREP'}
                             </span>
-                          )}
-                        </td>
+                          </td>
 
-                        {/* Job No */}
-                        <td style={{ padding: '0.65rem 0.85rem', fontWeight: 800, color: '#38bdf8' }}>
-                          #{job.jobNo}
-                        </td>
+                          {/* Panna & Pass */}
+                          <td style={{ padding: '0.65rem 0.85rem', color: 'var(--text-muted)' }}>
+                            {job.panna || '58"'} • {job.pass || '4 PASS'}
+                          </td>
 
-                        {/* Party */}
-                        <td style={{ padding: '0.65rem 0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {job.party || 'Standard Client'}
-                        </td>
+                          {/* Target Mtr */}
+                          <td style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 600 }}>
+                            {targetMtr.toFixed(1)}m
+                          </td>
 
-                        {/* Design */}
-                        <td style={{ padding: '0.65rem 0.85rem' }}>
-                          <span style={{ fontWeight: 700, color: 'var(--primary)' }}>
-                            {cleanDesignNameString(job.designName || job.designNo || '—')}
-                          </span>
-                        </td>
+                          {/* Printed Mtr */}
+                          <td style={{ padding: '0.65rem 0.85rem', textAlign: 'right', color: '#38bdf8' }}>
+                            {printedMtr.toFixed(1)}m
+                          </td>
 
-                        {/* Fabric (Batch tag) */}
-                        <td style={{ padding: '0.65rem 0.85rem' }}>
-                          <span style={{ padding: '0.2rem 0.55rem', borderRadius: 6, background: 'rgba(139,92,246,0.12)', color: '#a78bfa', border: '1px solid rgba(139,92,246,0.25)', fontWeight: 700, fontSize: '0.76rem' }}>
-                            {job.fabric || 'FRENCH CREP'}
-                          </span>
-                        </td>
+                          {/* Remaining Mtr */}
+                          <td style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 800, color: remainingMtr > 0 ? '#ef4444' : '#10b981' }}>
+                            {remainingMtr.toFixed(1)}m
+                          </td>
 
-                        {/* Panna & Pass */}
-                        <td style={{ padding: '0.65rem 0.85rem', color: 'var(--text-muted)' }}>
-                          {job.panna || '58"'} • {job.pass || '4 PASS'}
-                        </td>
+                          {/* Actions */}
+                          <td style={{ padding: '0.65rem 0.85rem', textAlign: 'center' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickLogJob(job)}
+                                disabled={submitting}
+                                style={{
+                                  padding: '0.3rem 0.65rem',
+                                  borderRadius: 6,
+                                  background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  cursor: 'pointer',
+                                  boxShadow: '0 2px 6px rgba(16,185,129,0.25)'
+                                }}
+                                title="Quick Log full remaining meters as printed"
+                              >
+                                <Zap size={13} /> Quick Done
+                              </button>
 
-                        {/* Target Mtr */}
-                        <td style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 600 }}>
-                          {targetMtr.toFixed(1)}m
-                        </td>
-
-                        {/* Printed Mtr */}
-                        <td style={{ padding: '0.65rem 0.85rem', textAlign: 'right', color: '#38bdf8' }}>
-                          {printedMtr.toFixed(1)}m
-                        </td>
-
-                        {/* Remaining Mtr */}
-                        <td style={{ padding: '0.65rem 0.85rem', textAlign: 'right', fontWeight: 800, color: remainingMtr > 0 ? '#ef4444' : '#10b981' }}>
-                          {remainingMtr.toFixed(1)}m
-                        </td>
-
-                        {/* Actions */}
-                        <td style={{ padding: '0.65rem 0.85rem', textAlign: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleQuickLogJob(job)}
-                              disabled={submitting}
-                              style={{
-                                padding: '0.3rem 0.65rem',
-                                borderRadius: 6,
-                                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                                color: '#ffffff',
-                                border: 'none',
-                                fontSize: '0.74rem',
-                                fontWeight: 700,
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                cursor: 'pointer',
-                                boxShadow: '0 2px 6px rgba(16,185,129,0.25)'
-                              }}
-                              title="Quick Log full remaining meters as printed"
-                            >
-                              <Zap size={13} /> Quick Done
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleSelectJobForForm(job)}
-                              style={{
-                                padding: '0.3rem 0.6rem',
-                                borderRadius: 6,
-                                background: 'rgba(56,189,248,0.1)',
-                                color: '#38bdf8',
-                                border: '1px solid rgba(56,189,248,0.25)',
-                                fontSize: '0.74rem',
-                                fontWeight: 600,
-                                cursor: 'pointer'
-                              }}
-                              title="Load job into custom print run form"
-                            >
-                              Custom
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectJobForForm(job)}
+                                style={{
+                                  padding: '0.3rem 0.6rem',
+                                  borderRadius: 6,
+                                  background: 'rgba(56,189,248,0.1)',
+                                  color: '#38bdf8',
+                                  border: '1px solid rgba(56,189,248,0.25)',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 600,
+                                  cursor: 'pointer'
+                                }}
+                                title="Load job into custom print run form"
+                              >
+                                Custom
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -2357,1187 +2357,1187 @@ export default function JobPrintingLog() {
       {/* ── 2. NEW PRINTING ENTRY FORM (Visible when activeView === 'log') ── */}
       {activeView === 'log' && (
         <>
-        <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr)' : (selectedJob ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)'), gap: isMobileScreen ? '0.9rem' : '1.25rem' }}>
+          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr)' : (selectedJob ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)'), gap: isMobileScreen ? '0.9rem' : '1.25rem' }}>
 
-        {/* Entry Form */}
-        <div className="glass-panel" style={{ padding: isMobileScreen ? '0.9rem' : '1.25rem', minWidth: 0, borderLeft: `4px solid ${editingLogId ? '#f59e0b' : '#38bdf8'}` }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 800, color: editingLogId ? '#f59e0b' : '#38bdf8', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              {editingLogId ? <Edit2 size={16} /> : <PlusCircle size={16} />}
-              {editingLogId ? 'Edit Printing Log' : 'New Printing Entry'}
-            </div>
-
-            {/* Right-aligned Buttons in Form Header */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-              {/* Consolidated Reports & Actions Dropdown */}
-              <div ref={reportsDropdownRef} style={{ position: 'relative' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowReportsDropdown(prev => !prev)}
-                  className="btn-primary"
-                  style={{
-                    padding: '0.4rem 0.85rem',
-                    fontSize: '0.78rem',
-                    fontWeight: 700,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    background: 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '6px',
-                    boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
-                    cursor: 'pointer'
-                  }}
-                  title="Reports & Actions"
-                >
-                  <FileText size={14} />
-                  <span>Reports & Actions</span>
-                  <ChevronDown size={13} style={{ transform: showReportsDropdown ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-                </button>
-
-                {showReportsDropdown && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      right: 0,
-                      top: 'calc(100% + 4px)',
-                      background: '#ffffff',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: '8px',
-                      boxShadow: '0 10px 25px -5px rgba(0,0,0,0.15)',
-                      zIndex: 100,
-                      minWidth: '220px',
-                      padding: '4px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '2px'
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowReportsDropdown(false);
-                        setShowRawMaterialModal(true);
-                      }}
-                      style={{
-                        padding: '8px 12px',
-                        background: 'transparent',
-                        border: 'none',
-                        borderRadius: '6px',
-                        color: '#059669',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        textAlign: 'left'
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = '#f0fdf4'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-                    >
-                      <Sparkles size={14} /> Generate Consumption Report
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowReportsDropdown(false);
-                        setActiveView('reports');
-                        fetchArchiveLogs(archiveDateStart, archiveDateEnd);
-                      }}
-                      style={{
-                        padding: '8px 12px',
-                        background: 'transparent',
-                        border: 'none',
-                        borderRadius: '6px',
-                        color: '#7c3aed',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        textAlign: 'left'
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = '#f5f3ff'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-                    >
-                      <History size={14} /> Previous Reports & Archives
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowReportsDropdown(false);
-                        setReportStartDate(dateStart);
-                        setReportEndDate(dateEnd);
-                        setShowReportModal(true);
-                      }}
-                      style={{
-                        padding: '8px 12px',
-                        background: 'transparent',
-                        border: 'none',
-                        borderRadius: '6px',
-                        color: '#2563eb',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        textAlign: 'left'
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = '#eff6ff'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-                    >
-                      <Download size={14} /> Download Operator Report
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Form Collapse / Expand Toggle */}
-              <button
-                type="button"
-                onClick={() => setIsFormCollapsed(prev => !prev)}
-                className="btn-secondary"
-                style={{
-                  padding: '0.4rem 0.65rem',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  borderRadius: '6px',
-                  cursor: 'pointer'
-                }}
-                title={isFormCollapsed ? 'Expand Form' : 'Collapse Form'}
-              >
-                {isFormCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                <span>{isFormCollapsed ? 'Expand Entry Form' : 'Collapse'}</span>
-              </button>
-            </div>
-          </div>
-
-          {!isFormCollapsed && (
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-
-            {/* ── LINE 1: DATE, SHIFT, JOB TYPE ── */}
-            <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr 1fr 2.2fr', gap: '0.75rem' }}>
-
-              {/* Date */}
-              <div style={{ minWidth: 0 }}>
-                <label style={labelStyle}>DATE <span style={{ color: '#ef4444' }}>*</span></label>
-                <input
-                  type="date"
-                  value={form.date}
-                  onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
-                  style={inputStyle}
-                  required
-                />
-              </div>
-
-              {/* Shift */}
-              <div style={{ minWidth: 0 }}>
-                <label style={labelStyle}>SHIFT <span style={{ color: '#ef4444' }}>*</span></label>
-                <select value={form.shift} onChange={e => setForm(f => ({ ...f, shift: e.target.value }))} style={inputStyle}>
-                  <option value="Morning">Morning</option>
-                  <option value="Night">Night</option>
-                </select>
-              </div>
-
-              {/* Jobcard Type / Selection (QR Scan + Live Suggestions Dropdown) */}
-              <div style={{ position: 'relative', minWidth: 0, gridColumn: isMobileScreen ? '1 / -1' : undefined }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.3rem', gap: '6px', flexWrap: 'wrap' }}>
-                  <label style={{ ...labelStyle, marginBottom: 0 }}>JOB TYPE / JOBCARD NO. <span style={{ color: '#ef4444' }}>*</span></label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                    {!isMobileScreen && (
-                      <span style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 700 }}>USB/QR Ready</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => window.dispatchEvent(new CustomEvent('elite-open-smart-qr-scanner', { detail: { preferredModule: 'printing_log' } }))}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        minHeight: isMobileScreen ? '44px' : undefined,
-                        padding: isMobileScreen ? '6px 12px' : '2px 8px',
-                        borderRadius: '6px',
-                        border: '1px solid rgba(56, 189, 248, 0.45)',
-                        background: 'rgba(14, 165, 233, 0.14)',
-                        color: '#38bdf8',
-                        fontSize: '0.72rem',
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap'
-                      }}
-                      title="Scan Job Card QR via Camera or Scanner"
-                    >
-                      <QrCode size={12} aria-hidden="true" /> Scan QR
-                    </button>
-                  </div>
+            {/* Entry Form */}
+            <div className="glass-panel" style={{ padding: isMobileScreen ? '0.9rem' : '1.25rem', minWidth: 0, borderLeft: `4px solid ${editingLogId ? '#f59e0b' : '#38bdf8'}` }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div style={{ fontSize: '0.9rem', fontWeight: 800, color: editingLogId ? '#f59e0b' : '#38bdf8', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {editingLogId ? <Edit2 size={16} /> : <PlusCircle size={16} />}
+                  {editingLogId ? 'Edit Printing Log' : 'New Printing Entry'}
                 </div>
 
-                <input
-                  ref={jobNoInputRef}
-                  type="text"
-                  placeholder="Scan QR or type Job No, Party, Design (Enter to select)..."
-                  value={form.jobNo}
-                  onFocus={() => setShowJobSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowJobSuggestions(false), 200)}
-                  onChange={e => {
-                    handleJobSelect(e.target.value);
-                    setShowJobSuggestions(true);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && form.jobNo) {
-                      e.preventDefault();
-                      setShowJobSuggestions(false);
-                      handleExpressQrResolve(form.jobNo);
-                    }
-                  }}
-                  style={{ ...inputStyle, width: '100%', fontWeight: 700, fontSize: '0.9rem' }}
-                  required
-                />
+                {/* Right-aligned Buttons in Form Header */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {/* Consolidated Reports & Actions Dropdown */}
+                  <div ref={reportsDropdownRef} style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowReportsDropdown(prev => !prev)}
+                      className="btn-primary"
+                      style={{
+                        padding: '0.4rem 0.85rem',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '6px',
+                        boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
+                        cursor: 'pointer'
+                      }}
+                      title="Reports & Actions"
+                    >
+                      <FileText size={14} />
+                      <span>Reports & Actions</span>
+                      <ChevronDown size={13} style={{ transform: showReportsDropdown ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+                    </button>
 
-                {/* Custom Interactive Floating Auto-complete Dropdown */}
-                {showJobSuggestions && filteredJobSuggestions.length > 0 && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: '100%',
-                      left: 0,
-                      right: 0,
-                      maxHeight: '230px',
-                      overflowY: 'auto',
-                      background: '#ffffff',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
-                      zIndex: 1000,
-                      marginTop: '4px'
-                    }}
-                  >
-                    <div style={{ padding: '6px 12px', fontSize: '0.68rem', fontWeight: 800, color: '#64748b', background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                      SELECT FROM ACTIVE JOBCARDS ({filteredJobSuggestions.length}):
-                    </div>
-                    {filteredJobSuggestions.map(c => {
-                      const stats = getJobProgressStats(c);
-                      const partyDisplay = c.party || c.partyName || '';
-                      return (
-                        <div
-                          key={c._id || c.jobNo}
-                          onMouseDown={() => {
-                            handleJobSelect(c.jobNo, true);
-                            setShowJobSuggestions(false);
-                            setTimeout(() => metersInputRef.current?.focus(), 80);
+                    {showReportsDropdown && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          right: 0,
+                          top: 'calc(100% + 4px)',
+                          background: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '8px',
+                          boxShadow: '0 10px 25px -5px rgba(0,0,0,0.15)',
+                          zIndex: 100,
+                          minWidth: '220px',
+                          padding: '4px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '2px'
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowReportsDropdown(false);
+                            setShowRawMaterialModal(true);
                           }}
                           style={{
                             padding: '8px 12px',
-                            borderBottom: '1px solid #f1f5f9',
-                            cursor: 'pointer',
+                            background: 'transparent',
+                            border: 'none',
+                            borderRadius: '6px',
+                            color: '#059669',
                             display: 'flex',
-                            justifyContent: 'space-between',
                             alignItems: 'center',
-                            transition: 'background 0.15s ease'
+                            gap: '8px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            textAlign: 'left'
                           }}
-                          onMouseEnter={e => e.currentTarget.style.background = '#eff6ff'}
-                          onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = '#f0fdf4'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                         >
-                          <div>
-                            <div style={{ fontWeight: 800, color: '#0284c7', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span>JobCard #{c.jobNo}</span>
-                              {partyDisplay && <span style={{ color: '#64748b', fontWeight: 500, fontSize: '0.78rem' }}>({partyDisplay})</span>}
-                            </div>
-                            {c.designName && (
-                              <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: 1 }}>
-                                Design: {c.designName}
-                              </div>
-                            )}
-                          </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: '0.75rem', fontWeight: 800, color: stats.statusColor }}>
-                              {stats.printedMtr}/{stats.targetMtr} mtr
-                            </div>
-                            <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>
-                              {c.machineName || 'Any Machine'}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
+                          <Sparkles size={14} /> Generate Consumption Report
+                        </button>
 
-            {/* ── WRONG-STAGE GUARD BANNER ── */}
-            {selectedJob && resolveJobCardStageInfo(selectedJob).isPrintDone && !editingLogId && (
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.75rem',
-                flexWrap: 'wrap',
-                padding: '0.6rem 0.9rem',
-                borderRadius: '10px',
-                background: 'rgba(245, 158, 11, 0.12)',
-                border: '1px solid rgba(245, 158, 11, 0.45)',
-                color: '#fbbf24'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700 }}>
-                  <Flame size={16} color="#fbbf24" />
-                  <span>
-                    Job #{selectedJob.jobNo} already has <strong>Printing Done</strong> ({parseFloat(String(selectedJob.printMtr || selectedJobStats?.printedMtr || 0).replace(/[^\d.]/g, '')) || 0} mtr). Ready for Fusing!
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    dispatchErpDeepLink({
-                      tab: 'jobcards_fusing_log',
-                      department: 'digital_print',
-                      companyEntity: 'Elite Digital Prints',
-                      moduleKey: 'fusing_log',
-                      action: 'prefill_job',
-                      jobNo: selectedJob.jobNo,
-                      recordRef: selectedJob.jobNo,
-                      docId: selectedJob._id,
-                      doc: selectedJob
-                    });
-                    window.location.hash = `#fusing?qrJob=${encodeURIComponent(selectedJob.jobNo)}`;
-                  }}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '5px 12px',
-                    borderRadius: '7px',
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                    color: '#ffffff',
-                    fontSize: '0.76rem',
-                    fontWeight: 800,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Switch to Fusing <ArrowRight size={13} />
-                </button>
-              </div>
-            )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowReportsDropdown(false);
+                            setActiveView('reports');
+                            fetchArchiveLogs(archiveDateStart, archiveDateEnd);
+                          }}
+                          style={{
+                            padding: '8px 12px',
+                            background: 'transparent',
+                            border: 'none',
+                            borderRadius: '6px',
+                            color: '#7c3aed',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            textAlign: 'left'
+                          }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = '#f5f3ff'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                        >
+                          <History size={14} /> Previous Reports & Archives
+                        </button>
 
-            {/* ── LINE 2: PRINTING MACHINE, PASS, METERS PRINTED ── */}
-            <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'repeat(auto-fit, minmax(135px, 1fr))' : '1fr 1fr 1.2fr', gap: '0.75rem' }}>
-              <div style={{ minWidth: 0 }}>
-                <label style={labelStyle}>PRINTING MACHINE <span style={{ color: '#ef4444' }}>*</span></label>
-                <select
-                  value={form.machineName}
-                  onChange={e => {
-                    const val = e.target.value;
-                    setForm(f => ({ ...f, machineName: val }));
-                    savePrintingStationPrefs({ machineName: val });
-                  }}
-                  style={inputStyle}
-                  required
-                >
-                  <option value="">-- Select Machine --</option>
-                  {Array.from(new Set([...machinesList, form.machineName, 'GRANDO', 'PRINTDOT'])).filter(Boolean).map(m => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div style={{ minWidth: 0 }}>
-                <label style={labelStyle}>PASS</label>
-                <select
-                  value={form.pass}
-                  onChange={e => {
-                    const val = e.target.value;
-                    setForm(f => ({ ...f, pass: val }));
-                    savePrintingStationPrefs({ pass: val });
-                  }}
-                  style={inputStyle}
-                >
-                  {PASS_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
-                </select>
-              </div>
-
-              <div style={{ minWidth: 0, gridColumn: isMobileScreen ? '1 / -1' : undefined }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', gap: '4px', flexWrap: 'wrap' }}>
-                  <label style={{ ...labelStyle, marginBottom: 0 }}>METERS PRINTED (MTR) <span style={{ color: '#ef4444' }}>*</span></label>
-                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                    {selectedJobStats && selectedJobStats.remainingMtr > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setForm(f => ({ ...f, meters: String(Number(selectedJobStats.remainingMtr.toFixed(2))) }))}
-                        style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.45)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 8px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 800, color: '#34d399', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                        title="Fill remaining target meters"
-                      >
-                        Rem: {Number(selectedJobStats.remainingMtr.toFixed(2))}m
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowReportsDropdown(false);
+                            setReportStartDate(dateStart);
+                            setReportEndDate(dateEnd);
+                            setShowReportModal(true);
+                          }}
+                          style={{
+                            padding: '8px 12px',
+                            background: 'transparent',
+                            border: 'none',
+                            borderRadius: '6px',
+                            color: '#2563eb',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            textAlign: 'left'
+                          }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = '#eff6ff'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                        >
+                          <Download size={14} /> Download Operator Report
+                        </button>
+                      </div>
                     )}
-                    {selectedJobStats && selectedJobStats.targetMtr > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setForm(f => ({ ...f, meters: String(Number(selectedJobStats.targetMtr.toFixed(2))) }))}
-                        style={{ background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(56,189,248,0.4)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 8px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 800, color: '#38bdf8', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                        title="Fill full target meters"
-                      >
-                        Full: {Number(selectedJobStats.targetMtr.toFixed(2))}m
-                      </button>
-                    )}
-                    {[25, 50, 100].map(inc => (
-                      <button
-                        key={inc}
-                        type="button"
-                        onClick={() => setForm(f => ({ ...f, meters: String(Number(((parseFloat(f.meters) || 0) + inc).toFixed(2))) }))}
-                        style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border-light)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 7px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                      >
-                        +{inc}m
-                      </button>
-                    ))}
                   </div>
+
+                  {/* Form Collapse / Expand Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setIsFormCollapsed(prev => !prev)}
+                    className="btn-secondary"
+                    style={{
+                      padding: '0.4rem 0.65rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      borderRadius: '6px',
+                      cursor: 'pointer'
+                    }}
+                    title={isFormCollapsed ? 'Expand Form' : 'Collapse Form'}
+                  >
+                    {isFormCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                    <span>{isFormCollapsed ? 'Expand Entry Form' : 'Collapse'}</span>
+                  </button>
                 </div>
-                <input
-                  ref={metersInputRef}
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0.01"
-                  value={form.meters}
-                  onChange={e => setForm(f => ({ ...f, meters: e.target.value }))}
-                  placeholder="e.g. 150.50 (Enter to save)"
-                  style={{ ...inputStyle, fontSize: '0.95rem', fontWeight: 800, color: '#38bdf8' }}
-                  required
-                />
-              </div>
-            </div>
-
-            {/* ── LINE 3: OPERATOR NAME & REMARKS ── */}
-            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr)' : '1fr 2fr', gap: '0.75rem' }}>
-              <div style={{ minWidth: 0 }}>
-                <label style={labelStyle}>OPERATOR NAME</label>
-                <input
-                  type="text"
-                  list="print-operators-list"
-                  value={form.operatorName}
-                  onChange={e => setForm(f => ({ ...f, operatorName: e.target.value }))}
-                  placeholder="Select or Type Operator Name..."
-                  style={{ ...inputStyle, fontWeight: 600 }}
-                />
-                <datalist id="print-operators-list">
-                  {operatorsList.map(op => (
-                    <option key={op} value={op} />
-                  ))}
-                </datalist>
               </div>
 
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', flexWrap: 'wrap', gap: '4px' }}>
-                  <label style={labelStyle}>REMARKS / NOTES</label>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {['Nozzle Banding', 'Head Strike', 'Paper Wrinkle', 'Ink Drop', 'Color Mismatch'].map(tag => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => setForm(f => ({ ...f, notes: f.notes ? `${f.notes}, [${tag}]` : `[${tag}]` }))}
-                        style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-light)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 7px', minHeight: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
-                      >
-                        +{tag}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  value={form.notes}
-                  onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-                  placeholder="Optional notes e.g. Roll #2..."
-                  style={inputStyle}
-                />
-              </div>
-            </div>
+              {!isFormCollapsed && (
+                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
 
-            {/* Submit Button */}
-            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.4rem', flexWrap: 'wrap' }}>
-              <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.65rem 1.15rem', minHeight: '44px', maxWidth: '100%', fontSize: 'clamp(0.78rem, 3.6vw, 0.88rem)', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap', textAlign: 'center', lineHeight: 1.25, background: editingLogId ? 'linear-gradient(135deg, #f59e0b, #d97706)' : undefined }}>
-                {editingLogId ? <Edit2 size={16} /> : <PlusCircle size={16} />}
-                {submitting ? (editingLogId ? 'Updating Entry...' : 'Saving Entry...') : (editingLogId ? 'Update Print Log Entry' : 'Submit Print Entry Log')}
-              </button>
+                  {/* ── LINE 1: DATE, SHIFT, JOB TYPE ── */}
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr 1fr 2.2fr', gap: '0.75rem' }}>
 
-              {editingLogId && (
-                <button
-                  type="button"
-                  onClick={handleCancelEdit}
-                  className="btn-secondary"
-                  style={{ padding: '0.65rem 1rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <X size={15} /> Cancel Edit
-                </button>
-              )}
+                    {/* Date */}
+                    <div style={{ minWidth: 0 }}>
+                      <label style={labelStyle}>DATE <span style={{ color: '#ef4444' }}>*</span></label>
+                      <input
+                        type="date"
+                        value={form.date}
+                        onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
+                        style={inputStyle}
+                        required
+                      />
+                    </div>
 
-              {selectedJob && !editingLogId && (
-                <button
-                  type="button"
-                  onClick={() => loadJobCardHistory(selectedJob.jobNo)}
-                  className="btn-secondary"
-                  style={{ padding: '0.65rem 1rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Eye size={15} /> View All Runs for Job #{selectedJob.jobNo}
-                </button>
-              )}
-            </div>
+                    {/* Shift */}
+                    <div style={{ minWidth: 0 }}>
+                      <label style={labelStyle}>SHIFT <span style={{ color: '#ef4444' }}>*</span></label>
+                      <select value={form.shift} onChange={e => setForm(f => ({ ...f, shift: e.target.value }))} style={inputStyle}>
+                        <option value="Morning">Morning</option>
+                        <option value="Night">Night</option>
+                      </select>
+                    </div>
 
-          </form>
-          )}
-
-          {isFormCollapsed && (
-            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '0.5rem 0' }}>
-              Form collapsed. Click <strong style={{ color: 'var(--text-primary)' }}>Expand Entry Form</strong> above to record a new print run.
-            </div>
-          )}
-        </div>
-
-        {/* Selected Job Card Status Card (Completion & Pending Indicator) */}
-        {selectedJob && selectedJobStats && (
-          <div className="glass-panel" style={{ padding: isMobileScreen ? '0.9rem' : '1.25rem', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.85rem', background: 'rgba(56,189,248,0.02)', borderLeft: `4px solid ${selectedJobStats.statusColor}` }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
-              <div style={{ fontSize: '0.85rem', fontWeight: 800, color: selectedJobStats.statusColor, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Activity size={16} aria-hidden="true" /> Completion Status
-              </div>
-              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                #{String(selectedJob.jobNo || '').replace(/^#?\s*(?:JOB\s*NO\.?\s*[-:]?\s*)/i, '')}
-              </span>
-            </div>
-
-            {/* Large Progress Indicator Badge */}
-            <div style={{ padding: '0.85rem 1rem', background: 'rgba(255,255,255,0.03)', borderRadius: 8, border: '1px solid var(--border-light)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px', fontSize: '0.78rem', marginBottom: '0.4rem', fontWeight: 700 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Progress: <strong style={{ color: 'var(--text-primary)' }}>{selectedJobStats?.progressPct || 0}%</strong></span>
-                <span style={{ color: selectedJobStats?.statusColor || 'var(--text-primary)' }}>{selectedJobStats?.statusText || ''}</span>
-              </div>
-
-              {/* Progress Line */}
-              <div style={{ width: '100%', height: 10, borderRadius: 5, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    width: `${selectedJobStats?.progressPct || 0}%`,
-                    height: '100%',
-                    background: selectedJobStats?.statusColor || '#38bdf8',
-                    borderRadius: 5,
-                    transition: 'width 0.3s ease'
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Field Details */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.5rem', fontSize: '0.82rem', overflowWrap: 'anywhere' }}>
-              <div><span style={{ color: 'var(--text-muted)' }}>Party:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.party || 'Standard Client'}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Fabric:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.fabric || '—'}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Design:</span> <strong style={{ color: 'var(--primary)' }}>{cleanDesignNameString(selectedJob?.designName || selectedJob?.designNo || '') || '—'}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Panna:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.panna || '—'}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Target Mtr:</span> <strong style={{ color: '#f59e0b', whiteSpace: 'nowrap' }}>{(selectedJobStats?.targetMtr || 0).toFixed(2)} mtr</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Total Printed:</span> <strong style={{ color: '#38bdf8', whiteSpace: 'nowrap' }}>{(selectedJobStats?.printedMtr || 0).toFixed(2)} mtr</strong></div>
-              <div style={{ gridColumn: '1 / -1' }}><span style={{ color: 'var(--text-muted)' }}>Pending Remaining:</span> <strong style={{ color: (selectedJobStats?.remainingMtr || 0) > 0 ? '#ef4444' : '#10b981', whiteSpace: 'nowrap' }}>{(selectedJobStats?.remainingMtr || 0).toFixed(2)} mtr</strong></div>
-            </div>
-
-            {/* Action button */}
-            <button
-              onClick={() => loadJobCardHistory(selectedJob.jobNo)}
-              className="btn-secondary"
-              style={{ marginTop: 'auto', width: '100%', padding: '0.55rem', fontSize: '0.8rem', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <Eye size={14} /> Inspect Full Multi-Run History
-            </button>
-          </div>
-        )}
-
-      </div>
-
-      {/* ── 3. PRINT RUNS AUDIT LOG TABLE & FILTERS ── */}
-      <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-
-        {/* Filter controls */}
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', flex: '1 1 200px' }}>
-            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              type="text"
-              value={searchJob}
-              onChange={e => setSearchJob(e.target.value)}
-              placeholder="Search Job No..."
-              style={{ paddingLeft: 32, width: '100%', fontSize: '0.85rem' }}
-            />
-          </div>
-
-          <UnifiedFilterPopover
-            categories={printFilterCategories}
-            activeFilters={printFilters}
-            onChange={setPrintFilters}
-            placeholder="Filters"
-          />
-
-          <DateRangePicker
-            preset={datePreset}
-            onChange={({ preset: p, dateStart: ds, dateEnd: de }) => {
-              setDatePreset(p);
-              setDateStart(ds);
-              setDateEnd(de);
-            }}
-            customStart={customDateStart}
-            customEnd={customDateEnd}
-            onCustomChange={(s, e) => {
-              setCustomDateStart(s);
-              setCustomDateEnd(e);
-            }}
-          />
-        </div>
-
-        {/* Logs Table (Desktop) or Card List (Mobile) */}
-        {isMobileScreen ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {logs.length === 0 ? (
-              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                No machine print logs found for the selected date range.
-              </div>
-            ) : (
-              logs
-                .filter(log => matchSearchQuery(log, searchJob, ['jobNo', 'machineName', 'pass', 'operatorName', 'notes', 'shift']))
-                .map(log => {
-                  const jc = jobCards.find(c => String(c.jobNo) === String(log.jobNo));
-                  const isReadyFusing = jc && (jc.printStatus === 'Printing Done' || jc.fusingStatus === 'Fusing Pending');
-                  return (
-                    <div
-                      key={log._id}
-                      style={{
-                        background: 'rgba(255, 255, 255, 0.03)',
-                        border: '1px solid var(--border-light)',
-                        borderRadius: '8px',
-                        padding: '0.85rem',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '0.5rem'
-                      }}
-                    >
-                      {/* Card Header: Job No, Ready badge, Action buttons */}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <button
-                            onClick={() => loadJobCardHistory(log.jobNo)}
-                            style={{ background: 'none', border: 'none', color: '#38bdf8', fontWeight: 800, fontSize: '0.95rem', cursor: 'pointer', textDecoration: 'underline', padding: '4px 0', minHeight: '44px' }}
-                          >
-                            #{String(log.jobNo || '').replace(/^#?\s*(?:JOB\s*NO\.?\s*[-:]?\s*)/i, '')}
-                          </button>
-                          {isReadyFusing && (
-                            <span style={{ fontSize: '0.62rem', fontWeight: 800, padding: '1px 5px', borderRadius: 4, background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
-                              🔥 Ready for Fusing
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ display: 'flex', gap: '0.4rem' }}>
-                          {!isOlderThan36Hours(log.created_date_time || log.createdAt || log.date) && (
-                            <button
-                              onClick={() => handleOpenEditModal(log)}
-                              style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.3)', color: '#38bdf8', borderRadius: 6, cursor: 'pointer' }}
-                              title="Edit"
-                            >
-                              <Edit2 size={15} />
-                            </button>
+                    {/* Jobcard Type / Selection (QR Scan + Live Suggestions Dropdown) */}
+                    <div style={{ position: 'relative', minWidth: 0, gridColumn: isMobileScreen ? '1 / -1' : undefined }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.3rem', gap: '6px', flexWrap: 'wrap' }}>
+                        <label style={{ ...labelStyle, marginBottom: 0 }}>JOB TYPE / JOBCARD NO. <span style={{ color: '#ef4444' }}>*</span></label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                          {!isMobileScreen && (
+                            <span style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 700 }}>USB/QR Ready</span>
                           )}
                           <button
-                            onClick={() => loadJobCardHistory(log.jobNo)}
-                            style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-light)', color: 'var(--text-primary)', borderRadius: 6, cursor: 'pointer' }}
-                            title="History"
+                            type="button"
+                            onClick={() => window.dispatchEvent(new CustomEvent('elite-open-smart-qr-scanner', { detail: { preferredModule: 'printing_log' } }))}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              minHeight: isMobileScreen ? '44px' : undefined,
+                              padding: isMobileScreen ? '6px 12px' : '2px 8px',
+                              borderRadius: '6px',
+                              border: '1px solid rgba(56, 189, 248, 0.45)',
+                              background: 'rgba(14, 165, 233, 0.14)',
+                              color: '#38bdf8',
+                              fontSize: '0.72rem',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap'
+                            }}
+                            title="Scan Job Card QR via Camera or Scanner"
                           >
-                            <Eye size={15} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteLog(log._id, log.jobNo)}
-                            style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', color: '#f87171', borderRadius: 6, cursor: 'pointer' }}
-                            title="Delete"
-                          >
-                            <Trash2 size={15} />
+                            <QrCode size={12} aria-hidden="true" /> Scan QR
                           </button>
                         </div>
                       </div>
 
-                      {/* Card Meta: Date & Shift */}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        <span>{formatDateTimeDDMMYYYY(log.date || log.created_date_time)}</span>
-                        <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: log.shift === 'Morning' ? 'rgba(56,189,248,0.1)' : 'rgba(167,139,250,0.1)', color: log.shift === 'Morning' ? '#38bdf8' : '#a78bfa' }}>
-                          {log.shift || 'Morning'}
+                      <input
+                        ref={jobNoInputRef}
+                        type="text"
+                        placeholder="Scan QR or type Job No, Party, Design (Enter to select)..."
+                        value={form.jobNo}
+                        onFocus={() => setShowJobSuggestions(true)}
+                        onBlur={() => setTimeout(() => setShowJobSuggestions(false), 200)}
+                        onChange={e => {
+                          handleJobSelect(e.target.value);
+                          setShowJobSuggestions(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && form.jobNo) {
+                            e.preventDefault();
+                            setShowJobSuggestions(false);
+                            handleExpressQrResolve(form.jobNo);
+                          }
+                        }}
+                        style={{ ...inputStyle, width: '100%', fontWeight: 700, fontSize: '0.9rem' }}
+                        required
+                      />
+
+                      {/* Custom Interactive Floating Auto-complete Dropdown */}
+                      {showJobSuggestions && filteredJobSuggestions.length > 0 && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: '100%',
+                            left: 0,
+                            right: 0,
+                            maxHeight: '230px',
+                            overflowY: 'auto',
+                            background: '#ffffff',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '8px',
+                            boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                            zIndex: 1000,
+                            marginTop: '4px'
+                          }}
+                        >
+                          <div style={{ padding: '6px 12px', fontSize: '0.68rem', fontWeight: 800, color: '#64748b', background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                            SELECT FROM ACTIVE JOBCARDS ({filteredJobSuggestions.length}):
+                          </div>
+                          {filteredJobSuggestions.map(c => {
+                            const stats = getJobProgressStats(c);
+                            const partyDisplay = c.party || c.partyName || '';
+                            return (
+                              <div
+                                key={c._id || c.jobNo}
+                                onMouseDown={() => {
+                                  handleJobSelect(c.jobNo, true);
+                                  setShowJobSuggestions(false);
+                                  setTimeout(() => metersInputRef.current?.focus(), 80);
+                                }}
+                                style={{
+                                  padding: '8px 12px',
+                                  borderBottom: '1px solid #f1f5f9',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  transition: 'background 0.15s ease'
+                                }}
+                                onMouseEnter={e => e.currentTarget.style.background = '#eff6ff'}
+                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                              >
+                                <div>
+                                  <div style={{ fontWeight: 800, color: '#0284c7', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span>JobCard #{c.jobNo}</span>
+                                    {partyDisplay && <span style={{ color: '#64748b', fontWeight: 500, fontSize: '0.78rem' }}>({partyDisplay})</span>}
+                                  </div>
+                                  {c.designName && (
+                                    <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: 1 }}>
+                                      Design: {c.designName}
+                                    </div>
+                                  )}
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                  <div style={{ fontSize: '0.75rem', fontWeight: 800, color: stats.statusColor }}>
+                                    {stats.printedMtr}/{stats.targetMtr} mtr
+                                  </div>
+                                  <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>
+                                    {c.machineName || 'Any Machine'}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* ── WRONG-STAGE GUARD BANNER ── */}
+                  {selectedJob && resolveJobCardStageInfo(selectedJob).isPrintDone && !editingLogId && (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.75rem',
+                      flexWrap: 'wrap',
+                      padding: '0.6rem 0.9rem',
+                      borderRadius: '10px',
+                      background: 'rgba(245, 158, 11, 0.12)',
+                      border: '1px solid rgba(245, 158, 11, 0.45)',
+                      color: '#fbbf24'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700 }}>
+                        <Flame size={16} color="#fbbf24" />
+                        <span>
+                          Job #{selectedJob.jobNo} already has <strong>Printing Done</strong> ({parseFloat(String(selectedJob.printMtr || selectedJobStats?.printedMtr || 0).replace(/[^\d.]/g, '')) || 0} mtr). Ready for Fusing!
                         </span>
                       </div>
-
-                      {/* Card Details: Machine, Pass, Meters, Operator */}
-                      <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', background: 'rgba(0,0,0,0.1)', padding: '0.5rem', borderRadius: '6px', fontSize: '0.8rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Machine / Pass</div>
-                          <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{log.machineName} <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>({log.pass})</span></div>
-                        </div>
-                        <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Meters Printed</div>
-                          <div style={{ fontWeight: 900, color: '#34d399', fontSize: '0.92rem' }}>{Number(log.meters).toFixed(2)} mtr</div>
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Operator</div>
-                          <div style={{ color: 'var(--text-primary)' }}>{log.operatorName || '—'}</div>
-                        </div>
-                        {log.notes && (
-                          <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Remarks</div>
-                            <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{log.notes}</div>
-                          </div>
-                        )}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dispatchErpDeepLink({
+                            tab: 'jobcards_fusing_log',
+                            department: 'digital_print',
+                            companyEntity: 'Elite Digital Prints',
+                            moduleKey: 'fusing_log',
+                            action: 'prefill_job',
+                            jobNo: selectedJob.jobNo,
+                            recordRef: selectedJob.jobNo,
+                            docId: selectedJob._id,
+                            doc: selectedJob
+                          });
+                          window.location.hash = `#fusing?qrJob=${encodeURIComponent(selectedJob.jobNo)}`;
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '5px 12px',
+                          borderRadius: '7px',
+                          border: 'none',
+                          background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                          color: '#ffffff',
+                          fontSize: '0.76rem',
+                          fontWeight: 800,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Switch to Fusing <ArrowRight size={13} />
+                      </button>
                     </div>
-                  );
-                })
+                  )}
+
+                  {/* ── LINE 2: PRINTING MACHINE, PASS, METERS PRINTED ── */}
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'repeat(auto-fit, minmax(135px, 1fr))' : '1fr 1fr 1.2fr', gap: '0.75rem' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <label style={labelStyle}>PRINTING MACHINE <span style={{ color: '#ef4444' }}>*</span></label>
+                      <select
+                        value={form.machineName}
+                        onChange={e => {
+                          const val = e.target.value;
+                          setForm(f => ({ ...f, machineName: val }));
+                          savePrintingStationPrefs({ machineName: val });
+                        }}
+                        style={inputStyle}
+                        required
+                      >
+                        <option value="">-- Select Machine --</option>
+                        {Array.from(new Set([...machinesList, form.machineName, 'GRANDO', 'PRINTDOT'])).filter(Boolean).map(m => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div style={{ minWidth: 0 }}>
+                      <label style={labelStyle}>PASS</label>
+                      <select
+                        value={form.pass}
+                        onChange={e => {
+                          const val = e.target.value;
+                          setForm(f => ({ ...f, pass: val }));
+                          savePrintingStationPrefs({ pass: val });
+                        }}
+                        style={inputStyle}
+                      >
+                        {PASS_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    </div>
+
+                    <div style={{ minWidth: 0, gridColumn: isMobileScreen ? '1 / -1' : undefined }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', gap: '4px', flexWrap: 'wrap' }}>
+                        <label style={{ ...labelStyle, marginBottom: 0 }}>METERS PRINTED (MTR) <span style={{ color: '#ef4444' }}>*</span></label>
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                          {selectedJobStats && selectedJobStats.remainingMtr > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setForm(f => ({ ...f, meters: String(Number(selectedJobStats.remainingMtr.toFixed(2))) }))}
+                              style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.45)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 8px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 800, color: '#34d399', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                              title="Fill remaining target meters"
+                            >
+                              Rem: {Number(selectedJobStats.remainingMtr.toFixed(2))}m
+                            </button>
+                          )}
+                          {selectedJobStats && selectedJobStats.targetMtr > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setForm(f => ({ ...f, meters: String(Number(selectedJobStats.targetMtr.toFixed(2))) }))}
+                              style={{ background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(56,189,248,0.4)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 8px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 800, color: '#38bdf8', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                              title="Fill full target meters"
+                            >
+                              Full: {Number(selectedJobStats.targetMtr.toFixed(2))}m
+                            </button>
+                          )}
+                          {[25, 50, 100].map(inc => (
+                            <button
+                              key={inc}
+                              type="button"
+                              onClick={() => setForm(f => ({ ...f, meters: String(Number(((parseFloat(f.meters) || 0) + inc).toFixed(2))) }))}
+                              style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border-light)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 7px', minHeight: isMobileScreen ? '44px' : undefined, minWidth: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                            >
+                              +{inc}m
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        ref={metersInputRef}
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min="0.01"
+                        value={form.meters}
+                        onChange={e => setForm(f => ({ ...f, meters: e.target.value }))}
+                        placeholder="e.g. 150.50 (Enter to save)"
+                        style={{ ...inputStyle, fontSize: '0.95rem', fontWeight: 800, color: '#38bdf8' }}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {/* ── LINE 3: OPERATOR NAME & REMARKS ── */}
+                  <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? 'minmax(0, 1fr)' : '1fr 2fr', gap: '0.75rem' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <label style={labelStyle}>OPERATOR NAME</label>
+                      <input
+                        type="text"
+                        list="print-operators-list"
+                        value={form.operatorName}
+                        onChange={e => setForm(f => ({ ...f, operatorName: e.target.value }))}
+                        placeholder="Select or Type Operator Name..."
+                        style={{ ...inputStyle, fontWeight: 600 }}
+                      />
+                      <datalist id="print-operators-list">
+                        {operatorsList.map(op => (
+                          <option key={op} value={op} />
+                        ))}
+                      </datalist>
+                    </div>
+
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', flexWrap: 'wrap', gap: '4px' }}>
+                        <label style={labelStyle}>REMARKS / NOTES</label>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          {['Nozzle Banding', 'Head Strike', 'Paper Wrinkle', 'Ink Drop', 'Color Mismatch'].map(tag => (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => setForm(f => ({ ...f, notes: f.notes ? `${f.notes}, [${tag}]` : `[${tag}]` }))}
+                              style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-light)', borderRadius: '6px', padding: isMobileScreen ? '6px 10px' : '2px 7px', minHeight: isMobileScreen ? '44px' : undefined, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              +{tag}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={form.notes}
+                        onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                        placeholder="Optional notes e.g. Roll #2..."
+                        style={inputStyle}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Submit Button */}
+                  <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.4rem', flexWrap: 'wrap' }}>
+                    <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.65rem 1.15rem', minHeight: '44px', maxWidth: '100%', fontSize: 'clamp(0.78rem, 3.6vw, 0.88rem)', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap', textAlign: 'center', lineHeight: 1.25, background: editingLogId ? 'linear-gradient(135deg, #f59e0b, #d97706)' : undefined }}>
+                      {editingLogId ? <Edit2 size={16} /> : <PlusCircle size={16} />}
+                      {submitting ? (editingLogId ? 'Updating Entry...' : 'Saving Entry...') : (editingLogId ? 'Update Print Log Entry' : 'Submit Print Entry Log')}
+                    </button>
+
+                    {editingLogId && (
+                      <button
+                        type="button"
+                        onClick={handleCancelEdit}
+                        className="btn-secondary"
+                        style={{ padding: '0.65rem 1rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                      >
+                        <X size={15} /> Cancel Edit
+                      </button>
+                    )}
+
+                    {selectedJob && !editingLogId && (
+                      <button
+                        type="button"
+                        onClick={() => loadJobCardHistory(selectedJob.jobNo)}
+                        className="btn-secondary"
+                        style={{ padding: '0.65rem 1rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                      >
+                        <Eye size={15} /> View All Runs for Job #{selectedJob.jobNo}
+                      </button>
+                    )}
+                  </div>
+
+                </form>
+              )}
+
+              {isFormCollapsed && (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '0.5rem 0' }}>
+                  Form collapsed. Click <strong style={{ color: 'var(--text-primary)' }}>Expand Entry Form</strong> above to record a new print run.
+                </div>
+              )}
+            </div>
+
+            {/* Selected Job Card Status Card (Completion & Pending Indicator) */}
+            {selectedJob && selectedJobStats && (
+              <div className="glass-panel" style={{ padding: isMobileScreen ? '0.9rem' : '1.25rem', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.85rem', background: 'rgba(56,189,248,0.02)', borderLeft: `4px solid ${selectedJobStats.statusColor}` }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 800, color: selectedJobStats.statusColor, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Activity size={16} aria-hidden="true" /> Completion Status
+                  </div>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    #{String(selectedJob.jobNo || '').replace(/^#?\s*(?:JOB\s*NO\.?\s*[-:]?\s*)/i, '')}
+                  </span>
+                </div>
+
+                {/* Large Progress Indicator Badge */}
+                <div style={{ padding: '0.85rem 1rem', background: 'rgba(255,255,255,0.03)', borderRadius: 8, border: '1px solid var(--border-light)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px', fontSize: '0.78rem', marginBottom: '0.4rem', fontWeight: 700 }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Progress: <strong style={{ color: 'var(--text-primary)' }}>{selectedJobStats?.progressPct || 0}%</strong></span>
+                    <span style={{ color: selectedJobStats?.statusColor || 'var(--text-primary)' }}>{selectedJobStats?.statusText || ''}</span>
+                  </div>
+
+                  {/* Progress Line */}
+                  <div style={{ width: '100%', height: 10, borderRadius: 5, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        width: `${selectedJobStats?.progressPct || 0}%`,
+                        height: '100%',
+                        background: selectedJobStats?.statusColor || '#38bdf8',
+                        borderRadius: 5,
+                        transition: 'width 0.3s ease'
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Field Details */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.5rem', fontSize: '0.82rem', overflowWrap: 'anywhere' }}>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Party:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.party || 'Standard Client'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Fabric:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.fabric || '—'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Design:</span> <strong style={{ color: 'var(--primary)' }}>{cleanDesignNameString(selectedJob?.designName || selectedJob?.designNo || '') || '—'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Panna:</span> <strong style={{ color: 'var(--text-primary)' }}>{selectedJob?.panna || '—'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Target Mtr:</span> <strong style={{ color: '#f59e0b', whiteSpace: 'nowrap' }}>{(selectedJobStats?.targetMtr || 0).toFixed(2)} mtr</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Total Printed:</span> <strong style={{ color: '#38bdf8', whiteSpace: 'nowrap' }}>{(selectedJobStats?.printedMtr || 0).toFixed(2)} mtr</strong></div>
+                  <div style={{ gridColumn: '1 / -1' }}><span style={{ color: 'var(--text-muted)' }}>Pending Remaining:</span> <strong style={{ color: (selectedJobStats?.remainingMtr || 0) > 0 ? '#ef4444' : '#10b981', whiteSpace: 'nowrap' }}>{(selectedJobStats?.remainingMtr || 0).toFixed(2)} mtr</strong></div>
+                </div>
+
+                {/* Action button */}
+                <button
+                  onClick={() => loadJobCardHistory(selectedJob.jobNo)}
+                  className="btn-secondary"
+                  style={{ marginTop: 'auto', width: '100%', padding: '0.55rem', fontSize: '0.8rem', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Eye size={14} /> Inspect Full Multi-Run History
+                </button>
+              </div>
             )}
+
           </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.83rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-light)', background: 'rgba(255,255,255,0.02)' }}>
-                  {renderSortHeader('Date & Time', 'date')}
-                  {renderSortHeader('Job No', 'jobNo')}
-                  {renderSortHeader('Machine Name', 'machineName')}
-                  <th style={thStyle}>Pass</th>
-                  {renderSortHeader('Meters Printed', 'meters')}
-                  {renderSortHeader('Operator', 'operatorName')}
-                  {renderSortHeader('Shift', 'shift')}
-                  <th style={thStyle}>Remarks</th>
-                  <th style={{ ...thStyle, textAlign: 'center' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+
+          {/* ── 3. PRINT RUNS AUDIT LOG TABLE & FILTERS ── */}
+          <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+
+            {/* Filter controls */}
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative', flex: '1 1 200px' }}>
+                <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                <input
+                  type="text"
+                  value={searchJob}
+                  onChange={e => setSearchJob(e.target.value)}
+                  placeholder="Search Job No..."
+                  style={{ paddingLeft: 32, width: '100%', fontSize: '0.85rem' }}
+                />
+              </div>
+
+              <UnifiedFilterPopover
+                categories={printFilterCategories}
+                activeFilters={printFilters}
+                onChange={setPrintFilters}
+                placeholder="Filters"
+              />
+
+              <DateRangePicker
+                preset={datePreset}
+                onChange={({ preset: p, dateStart: ds, dateEnd: de }) => {
+                  setDatePreset(p);
+                  setDateStart(ds);
+                  setDateEnd(de);
+                }}
+                customStart={customDateStart}
+                customEnd={customDateEnd}
+                onCustomChange={(s, e) => {
+                  setCustomDateStart(s);
+                  setCustomDateEnd(e);
+                }}
+              />
+            </div>
+
+            {/* Logs Table (Desktop) or Card List (Mobile) */}
+            {isMobileScreen ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {logs.length === 0 ? (
-                  <tr>
-                    <td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      No machine print logs found for the selected date range.
-                    </td>
-                  </tr>
+                  <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    No machine print logs found for the selected date range.
+                  </div>
                 ) : (
                   logs
                     .filter(log => matchSearchQuery(log, searchJob, ['jobNo', 'machineName', 'pass', 'operatorName', 'notes', 'shift']))
-                    .map(log => (
-                      <tr key={log._id} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                        <td style={tdStyle}>{formatDateTimeDDMMYYYY(log.date || log.created_date_time)}</td>
-                        <td style={{ ...tdStyle, fontWeight: 800, color: 'var(--text-primary)' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <button
-                              onClick={() => loadJobCardHistory(log.jobNo)}
-                              style={{ background: 'none', border: 'none', color: '#38bdf8', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
-                            >
-                              #{log.jobNo}
-                            </button>
-                            {(() => {
-                              const jc = jobCards.find(c => String(c.jobNo) === String(log.jobNo));
-                              if (jc && (jc.printStatus === 'Printing Done' || jc.fusingStatus === 'Fusing Pending')) {
-                                return (
-                                  <span style={{ fontSize: '0.65rem', fontWeight: 800, padding: '1px 5px', borderRadius: 4, background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }} title="Completed printing - ready for heat press">
-                                    🔥 Ready for Fusing
-                                  </span>
-                                );
-                              }
-                              return null;
-                            })()}
-                          </div>
-                        </td>
-                        <td style={{ ...tdStyle, fontWeight: 700 }}>{log.machineName}</td>
-                        <td style={tdStyle}>{log.pass}</td>
-                        <td style={{ ...tdStyle, fontWeight: 900, color: '#34d399' }}>{Number(log.meters).toFixed(2)} mtr</td>
-                        <td style={tdStyle}>{log.operatorName || '—'}</td>
-                        <td style={tdStyle}>
-                          <span style={{ fontSize: '0.7rem', fontWeight: 800, padding: '2px 6px', borderRadius: 4, background: log.shift === 'Morning' ? 'rgba(56,189,248,0.1)' : 'rgba(167,139,250,0.1)', color: log.shift === 'Morning' ? '#38bdf8' : '#a78bfa' }}>
-                            {log.shift || 'Morning'}
-                          </span>
-                        </td>
-                        <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{log.notes || '—'}</td>
-                        <td style={{ ...tdStyle, textAlign: 'center' }}>
-                          <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
-                            {!isOlderThan36Hours(log.created_date_time || log.createdAt || log.date) && (
+                    .map(log => {
+                      const jc = jobCards.find(c => String(c.jobNo) === String(log.jobNo));
+                      const isReadyFusing = jc && (jc.printStatus === 'Printing Done' || jc.fusingStatus === 'Fusing Pending');
+                      return (
+                        <div
+                          key={log._id}
+                          style={{
+                            background: 'rgba(255, 255, 255, 0.03)',
+                            border: '1px solid var(--border-light)',
+                            borderRadius: '8px',
+                            padding: '0.85rem',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.5rem'
+                          }}
+                        >
+                          {/* Card Header: Job No, Ready badge, Action buttons */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                               <button
-                                onClick={() => handleOpenEditModal(log)}
-                                style={{ padding: '0.3rem', background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.3)', color: '#38bdf8', borderRadius: 4, cursor: 'pointer' }}
-                                title="Edit Print Log Entry"
+                                onClick={() => loadJobCardHistory(log.jobNo)}
+                                style={{ background: 'none', border: 'none', color: '#38bdf8', fontWeight: 800, fontSize: '0.95rem', cursor: 'pointer', textDecoration: 'underline', padding: '4px 0', minHeight: '44px' }}
                               >
-                                <Edit2 size={14} />
+                                #{String(log.jobNo || '').replace(/^#?\s*(?:JOB\s*NO\.?\s*[-:]?\s*)/i, '')}
                               </button>
-                            )}
-                            <button
-                              onClick={() => loadJobCardHistory(log.jobNo)}
-                              className="btn-icon"
-                              title="View Job Card Run History"
-                              style={{ padding: '0.3rem' }}
-                            >
-                              <Eye size={14} />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteLog(log._id, log.jobNo)}
-                              style={{ padding: '0.3rem', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', color: '#f87171', borderRadius: 4, cursor: 'pointer' }}
-                              title="Delete Log Entry"
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                              {isReadyFusing && (
+                                <span style={{ fontSize: '0.62rem', fontWeight: 800, padding: '1px 5px', borderRadius: 4, background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
+                                  🔥 Ready for Fusing
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.4rem' }}>
+                              {!isOlderThan36Hours(log.created_date_time || log.createdAt || log.date) && (
+                                <button
+                                  onClick={() => handleOpenEditModal(log)}
+                                  style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.3)', color: '#38bdf8', borderRadius: 6, cursor: 'pointer' }}
+                                  title="Edit"
+                                >
+                                  <Edit2 size={15} />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => loadJobCardHistory(log.jobNo)}
+                                style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-light)', color: 'var(--text-primary)', borderRadius: 6, cursor: 'pointer' }}
+                                title="History"
+                              >
+                                <Eye size={15} />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteLog(log._id, log.jobNo)}
+                                style={{ minWidth: '44px', minHeight: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', color: '#f87171', borderRadius: 6, cursor: 'pointer' }}
+                                title="Delete"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
                           </div>
+
+                          {/* Card Meta: Date & Shift */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            <span>{formatDateTimeDDMMYYYY(log.date || log.created_date_time)}</span>
+                            <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: log.shift === 'Morning' ? 'rgba(56,189,248,0.1)' : 'rgba(167,139,250,0.1)', color: log.shift === 'Morning' ? '#38bdf8' : '#a78bfa' }}>
+                              {log.shift || 'Morning'}
+                            </span>
+                          </div>
+
+                          {/* Card Details: Machine, Pass, Meters, Operator */}
+                          <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', background: 'rgba(0,0,0,0.1)', padding: '0.5rem', borderRadius: '6px', fontSize: '0.8rem' }}>
+                            <div>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Machine / Pass</div>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{log.machineName} <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>({log.pass})</span></div>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Meters Printed</div>
+                              <div style={{ fontWeight: 900, color: '#34d399', fontSize: '0.92rem' }}>{Number(log.meters).toFixed(2)} mtr</div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Operator</div>
+                              <div style={{ color: 'var(--text-primary)' }}>{log.operatorName || '—'}</div>
+                            </div>
+                            {log.notes && (
+                              <div style={{ textAlign: 'right' }}>
+                                <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Remarks</div>
+                                <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{log.notes}</div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                )}
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.83rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--border-light)', background: 'rgba(255,255,255,0.02)' }}>
+                      {renderSortHeader('Date & Time', 'date')}
+                      {renderSortHeader('Job No', 'jobNo')}
+                      {renderSortHeader('Machine Name', 'machineName')}
+                      <th style={thStyle}>Pass</th>
+                      {renderSortHeader('Meters Printed', 'meters')}
+                      {renderSortHeader('Operator', 'operatorName')}
+                      {renderSortHeader('Shift', 'shift')}
+                      <th style={thStyle}>Remarks</th>
+                      <th style={{ ...thStyle, textAlign: 'center' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logs.length === 0 ? (
+                      <tr>
+                        <td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No machine print logs found for the selected date range.
                         </td>
                       </tr>
-                    ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Pagination Controls (D-P1 Fix) */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '0.75rem',
-          paddingTop: '0.75rem',
-          borderTop: '1px solid var(--border-light)',
-          fontSize: '0.8rem',
-          color: 'var(--text-muted)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span>
-              Showing {totalCount > 0 ? (currentPage - 1) * pageSize + 1 : (logs.length > 0 ? 1 : 0)} - {Math.min(currentPage * pageSize, totalCount || logs.length)} of {totalCount || logs.length} logs
-            </span>
-            {serverKpis && serverKpis.totalMeters > 0 && (
-              <span style={{ fontWeight: 800, color: '#34d399', background: 'rgba(52,211,153,0.1)', padding: '2px 8px', borderRadius: 4 }}>
-                Total: {serverKpis.totalMeters.toFixed(2)} mtr
-              </span>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <label style={{ fontSize: '0.75rem' }}>Per Page:</label>
-              <select
-                value={pageSize}
-                onChange={e => {
-                  setPageSize(Number(e.target.value));
-                  setCurrentPage(1);
-                }}
-                style={{
-                  padding: '0.25rem 0.5rem',
-                  fontSize: '0.75rem',
-                  background: 'var(--bg-input, #1e293b)',
-                  border: '1px solid var(--border-light)',
-                  borderRadius: 4,
-                  color: 'var(--text-primary)'
-                }}
-              >
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-                <option value={200}>200</option>
-              </select>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
-              <button
-                onClick={() => setCurrentPage(1)}
-                disabled={currentPage <= 1 || loading}
-                style={{
-                  minWidth: '44px',
-                  minHeight: '44px',
-                  padding: '0.3rem 0.65rem',
-                  fontSize: '0.8rem',
-                  borderRadius: 6,
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid var(--border-light)',
-                  color: currentPage <= 1 ? 'var(--text-muted)' : 'var(--text-primary)',
-                  cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-                title="First Page"
-              >
-                «
-              </button>
-              <button
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                disabled={currentPage <= 1 || loading}
-                style={{
-                  minWidth: '44px',
-                  minHeight: '44px',
-                  padding: '0.3rem 0.75rem',
-                  fontSize: '0.8rem',
-                  borderRadius: 6,
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid var(--border-light)',
-                  color: currentPage <= 1 ? 'var(--text-muted)' : 'var(--text-primary)',
-                  cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '3px'
-                }}
-                title="Previous Page"
-              >
-                <ChevronLeft size={14} /> Prev
-              </button>
-
-              <span style={{ padding: '0 0.5rem', fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.78rem' }}>
-                Page {currentPage} of {Math.max(1, totalPages)}
-              </span>
-
-              <button
-                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                disabled={currentPage >= totalPages || loading}
-                style={{
-                  minWidth: '44px',
-                  minHeight: '44px',
-                  padding: '0.3rem 0.75rem',
-                  fontSize: '0.8rem',
-                  borderRadius: 6,
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid var(--border-light)',
-                  color: currentPage >= totalPages ? 'var(--text-muted)' : 'var(--text-primary)',
-                  cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '3px'
-                }}
-                title="Next Page"
-              >
-                Next <ChevronRight size={14} />
-              </button>
-              <button
-                onClick={() => setCurrentPage(totalPages)}
-                disabled={currentPage >= totalPages || loading}
-                style={{
-                  minWidth: '44px',
-                  minHeight: '44px',
-                  padding: '0.3rem 0.65rem',
-                  fontSize: '0.8rem',
-                  borderRadius: 6,
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid var(--border-light)',
-                  color: currentPage >= totalPages ? 'var(--text-muted)' : 'var(--text-primary)',
-                  cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-                title="Last Page"
-              >
-                »
-              </button>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      {/* ── 3B. RAW MATERIAL SUMMARY CARD (READ-ONLY DISPLAY TABLE ON SCREEN) ── */}
-      <div className="glass-panel" style={{ padding: '1.25rem', borderLeft: rawEntryType === 'INWARD' ? '4px solid #10b981' : '4px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 800, color: rawEntryType === 'INWARD' ? '#34d399' : '#f59e0b', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Sparkles size={16} /> Raw Material {rawEntryType === 'INWARD' ? 'Inward (Stock Received)' : 'Outward (Usage)'} Summary
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.35rem', background: 'rgba(255,255,255,0.04)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border-light)' }}>
-              <button
-                type="button"
-                onClick={() => setRawEntryType('OUTWARD')}
-                style={{
-                  padding: '0.3rem 0.65rem',
-                  fontSize: '0.72rem',
-                  fontWeight: 800,
-                  borderRadius: '5px',
-                  border: 'none',
-                  background: rawEntryType === 'OUTWARD' ? '#f59e0b' : 'transparent',
-                  color: rawEntryType === 'OUTWARD' ? '#ffffff' : 'var(--text-muted)',
-                  cursor: 'pointer'
-                }}
-              >
-                📤 Outward (Usage)
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRawEntryType('INWARD')}
-                style={{
-                  padding: '0.3rem 0.65rem',
-                  fontSize: '0.72rem',
-                  fontWeight: 800,
-                  borderRadius: '5px',
-                  border: 'none',
-                  background: rawEntryType === 'INWARD' ? '#10b981' : 'transparent',
-                  color: rawEntryType === 'INWARD' ? '#ffffff' : 'var(--text-muted)',
-                  cursor: 'pointer'
-                }}
-              >
-                📥 Inward (Stock IN)
-              </button>
-            </div>
-          </div>
-
-          {!isOlderThan36Hours(dateEnd || dateStart) && (
-            <button
-              type="button"
-              onClick={() => setShowRawMaterialModal(true)}
-              className="btn-primary"
-              style={{
-                padding: '0.55rem 0.95rem',
-                minHeight: '44px',
-                maxWidth: '100%',
-                fontSize: 'clamp(0.75rem, 3.4vw, 0.84rem)',
-                fontWeight: 800,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                flexWrap: 'wrap',
-                textAlign: 'center',
-                lineHeight: 1.25,
-                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                boxShadow: '0 3px 10px rgba(16, 185, 129, 0.3)',
-                cursor: 'pointer'
-              }}
-            >
-              <Edit size={14} style={{ flexShrink: 0 }} /> <span>Open Raw Material Entry Modal</span>
-            </button>
-          )}
-        </div>
-
-        {(() => {
-          const curSummary = rawEntryType === 'INWARD' ? rawMaterialSummary.inward : rawMaterialSummary.outward;
-          const isOutward = rawEntryType === 'OUTWARD';
-          const gInk = curSummary.grando || { C: 0, M: 0, Y: 0, K: 0 };
-          const pInk = curSummary.printdot || { C: 0, M: 0, Y: 0, K: 0 };
-          const dayG = curSummary.dayGrando || gInk;
-          const dayP = curSummary.dayPrintdot || pInk;
-          const nightG = curSummary.nightGrando || { C: 0, M: 0, Y: 0, K: 0 };
-          const nightP = curSummary.nightPrintdot || { C: 0, M: 0, Y: 0, K: 0 };
-          const paperList = curSummary.paper || [];
-
-          const inkRows = isOutward ? [
-            { label: 'GRANDO (DAY SHIFT)', color: '#38bdf8', data: dayG },
-            { label: 'PRINTDOT (DAY SHIFT)', color: '#f87171', data: dayP },
-            { label: 'GRANDO (NIGHT SHIFT)', color: '#818cf8', data: nightG },
-            { label: 'PRINTDOT (NIGHT SHIFT)', color: '#fb7185', data: nightP },
-          ] : [
-            { label: 'GRANDO (INWARD)', color: '#38bdf8', data: gInk },
-            { label: 'PRINTDOT (INWARD)', color: '#f87171', data: pInk },
-          ];
-
-          return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-
-              {/* ── Table 1: INK CONSUMPTION ── */}
-              <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#38bdf8', letterSpacing: '0.04em', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                  <span>💧 {isOutward ? 'INK CONSUMPTION SUMMARY (LITERS)' : 'INK INWARD STOCK RECEIVED (LITERS)'}</span>
-                  {isMobileScreen && (
-                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#94a3b8' }}>← Swipe table →</span>
-                  )}
-                </div>
-                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
-                  <table style={{ width: '100%', minWidth: isMobileScreen ? '460px' : undefined, borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                    <thead>
-                      <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '1.5px solid var(--border-light)' }}>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.96)' : undefined, whiteSpace: 'nowrap' }}>MACHINE / SHIFT</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#0284c7', width: 90, whiteSpace: 'nowrap' }}>C</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#ec4899', width: 90, whiteSpace: 'nowrap' }}>M</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#eab308', width: 90, whiteSpace: 'nowrap' }}>Y</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#94a3b8', width: 90, whiteSpace: 'nowrap' }}>K</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {inkRows.map((row, rIdx) => (
-                        <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                          <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: row.color, fontSize: '0.78rem', position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.94)' : undefined, whiteSpace: 'nowrap' }}>{row.label}</td>
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#38bdf8', whiteSpace: 'nowrap' }}>
-                            {Number(row.data.C) > 0 ? `${Number(row.data.C).toFixed(2)} L` : '—'}
-                          </td>
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#f472b6', whiteSpace: 'nowrap' }}>
-                            {Number(row.data.M) > 0 ? `${Number(row.data.M).toFixed(2)} L` : '—'}
-                          </td>
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#facc15', whiteSpace: 'nowrap' }}>
-                            {Number(row.data.Y) > 0 ? `${Number(row.data.Y).toFixed(2)} L` : '—'}
-                          </td>
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#94a3b8', whiteSpace: 'nowrap' }}>
-                            {Number(row.data.K) > 0 ? `${Number(row.data.K).toFixed(2)} L` : '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* ── Table 2: PAPER CONSUMPTION ── */}
-              <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#a78bfa', letterSpacing: '0.04em', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                  <span>📜 {isOutward ? 'PAPER CONSUMPTION SUMMARY (ROLLS & METERS)' : 'PAPER INWARD STOCK RECEIVED (ROLLS & METERS)'}</span>
-                  {isMobileScreen && (
-                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#94a3b8' }}>← Swipe table →</span>
-                  )}
-                </div>
-                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
-                  <table style={{ width: '100%', minWidth: isMobileScreen ? '480px' : undefined, borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                    <thead>
-                      <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '1.5px solid var(--border-light)' }}>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, width: 52, whiteSpace: 'nowrap' }}>#</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.96)' : undefined, whiteSpace: 'nowrap' }}>PAPER TYPE</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, whiteSpace: 'nowrap' }}>PANNA</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, width: 120, whiteSpace: 'nowrap' }}>ROLLS QTY</th>
-                        <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, width: 130, whiteSpace: 'nowrap' }}>METERS (MTR)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paperList.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} style={{ padding: '0.8rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                            No paper entries recorded for this date range.
-                          </td>
-                        </tr>
-                      ) : (
-                        paperList.map((entry, idx) => (
-                          <tr key={entry.id || idx} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: '#a78bfa', whiteSpace: 'nowrap' }}>#{idx + 1}</td>
-                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)', position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.94)' : undefined, whiteSpace: 'nowrap' }}>
-                              {entry.paperType || 'A++'}
+                    ) : (
+                      logs
+                        .filter(log => matchSearchQuery(log, searchJob, ['jobNo', 'machineName', 'pass', 'operatorName', 'notes', 'shift']))
+                        .map(log => (
+                          <tr key={log._id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                            <td style={tdStyle}>{formatDateTimeDDMMYYYY(log.date || log.created_date_time)}</td>
+                            <td style={{ ...tdStyle, fontWeight: 800, color: 'var(--text-primary)' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <button
+                                  onClick={() => loadJobCardHistory(log.jobNo)}
+                                  style={{ background: 'none', border: 'none', color: '#38bdf8', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
+                                >
+                                  #{log.jobNo}
+                                </button>
+                                {(() => {
+                                  const jc = jobCards.find(c => String(c.jobNo) === String(log.jobNo));
+                                  if (jc && (jc.printStatus === 'Printing Done' || jc.fusingStatus === 'Fusing Pending')) {
+                                    return (
+                                      <span style={{ fontSize: '0.65rem', fontWeight: 800, padding: '1px 5px', borderRadius: 4, background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }} title="Completed printing - ready for heat press">
+                                        🔥 Ready for Fusing
+                                      </span>
+                                    );
+                                  }
+                                  return null;
+                                })()}
+                              </div>
                             </td>
-                            <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
-                              {entry.paperPanna === 'Custom' ? (entry.paperCustomPanna || '—') : (entry.paperPanna || '—')}
+                            <td style={{ ...tdStyle, fontWeight: 700 }}>{log.machineName}</td>
+                            <td style={tdStyle}>{log.pass}</td>
+                            <td style={{ ...tdStyle, fontWeight: 900, color: '#34d399' }}>{Number(log.meters).toFixed(2)} mtr</td>
+                            <td style={tdStyle}>{log.operatorName || '—'}</td>
+                            <td style={tdStyle}>
+                              <span style={{ fontSize: '0.7rem', fontWeight: 800, padding: '2px 6px', borderRadius: 4, background: log.shift === 'Morning' ? 'rgba(56,189,248,0.1)' : 'rgba(167,139,250,0.1)', color: log.shift === 'Morning' ? '#38bdf8' : '#a78bfa' }}>
+                                {log.shift || 'Morning'}
+                              </span>
                             </td>
-                            <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, color: isOutward ? '#34d399' : '#10b981', whiteSpace: 'nowrap' }}>
-                              {entry.paperRollsQty ? `${entry.paperRollsQty} Rolls` : '—'}
-                            </td>
-                            <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#38bdf8', whiteSpace: 'nowrap' }}>
-                              {entry.paperMtrQty ? `${entry.paperMtrQty} m` : '—'}
+                            <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{log.notes || '—'}</td>
+                            <td style={{ ...tdStyle, textAlign: 'center' }}>
+                              <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
+                                {!isOlderThan36Hours(log.created_date_time || log.createdAt || log.date) && (
+                                  <button
+                                    onClick={() => handleOpenEditModal(log)}
+                                    style={{ padding: '0.3rem', background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.3)', color: '#38bdf8', borderRadius: 4, cursor: 'pointer' }}
+                                    title="Edit Print Log Entry"
+                                  >
+                                    <Edit2 size={14} />
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => loadJobCardHistory(log.jobNo)}
+                                  className="btn-icon"
+                                  title="View Job Card Run History"
+                                  style={{ padding: '0.3rem' }}
+                                >
+                                  <Eye size={14} />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteLog(log._id, log.jobNo)}
+                                  style={{ padding: '0.3rem', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', color: '#f87171', borderRadius: 4, cursor: 'pointer' }}
+                                  title="Delete Log Entry"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))
-                      )}
-                    </tbody>
-                  </table>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Pagination Controls (D-P1 Fix) */}
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+              paddingTop: '0.75rem',
+              borderTop: '1px solid var(--border-light)',
+              fontSize: '0.8rem',
+              color: 'var(--text-muted)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span>
+                  Showing {totalCount > 0 ? (currentPage - 1) * pageSize + 1 : (logs.length > 0 ? 1 : 0)} - {Math.min(currentPage * pageSize, totalCount || logs.length)} of {totalCount || logs.length} logs
+                </span>
+                {serverKpis && serverKpis.totalMeters > 0 && (
+                  <span style={{ fontWeight: 800, color: '#34d399', background: 'rgba(52,211,153,0.1)', padding: '2px 8px', borderRadius: 4 }}>
+                    Total: {serverKpis.totalMeters.toFixed(2)} mtr
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <label style={{ fontSize: '0.75rem' }}>Per Page:</label>
+                  <select
+                    value={pageSize}
+                    onChange={e => {
+                      setPageSize(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    style={{
+                      padding: '0.25rem 0.5rem',
+                      fontSize: '0.75rem',
+                      background: 'var(--bg-input, #1e293b)',
+                      border: '1px solid var(--border-light)',
+                      borderRadius: 4,
+                      color: 'var(--text-primary)'
+                    }}
+                  >
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                    <option value={200}>200</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => setCurrentPage(1)}
+                    disabled={currentPage <= 1 || loading}
+                    style={{
+                      minWidth: '44px',
+                      minHeight: '44px',
+                      padding: '0.3rem 0.65rem',
+                      fontSize: '0.8rem',
+                      borderRadius: 6,
+                      background: 'rgba(255,255,255,0.05)',
+                      border: '1px solid var(--border-light)',
+                      color: currentPage <= 1 ? 'var(--text-muted)' : 'var(--text-primary)',
+                      cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                    title="First Page"
+                  >
+                    «
+                  </button>
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                    disabled={currentPage <= 1 || loading}
+                    style={{
+                      minWidth: '44px',
+                      minHeight: '44px',
+                      padding: '0.3rem 0.75rem',
+                      fontSize: '0.8rem',
+                      borderRadius: 6,
+                      background: 'rgba(255,255,255,0.05)',
+                      border: '1px solid var(--border-light)',
+                      color: currentPage <= 1 ? 'var(--text-muted)' : 'var(--text-primary)',
+                      cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '3px'
+                    }}
+                    title="Previous Page"
+                  >
+                    <ChevronLeft size={14} /> Prev
+                  </button>
+
+                  <span style={{ padding: '0 0.5rem', fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.78rem' }}>
+                    Page {currentPage} of {Math.max(1, totalPages)}
+                  </span>
+
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                    disabled={currentPage >= totalPages || loading}
+                    style={{
+                      minWidth: '44px',
+                      minHeight: '44px',
+                      padding: '0.3rem 0.75rem',
+                      fontSize: '0.8rem',
+                      borderRadius: 6,
+                      background: 'rgba(255,255,255,0.05)',
+                      border: '1px solid var(--border-light)',
+                      color: currentPage >= totalPages ? 'var(--text-muted)' : 'var(--text-primary)',
+                      cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '3px'
+                    }}
+                    title="Next Page"
+                  >
+                    Next <ChevronRight size={14} />
+                  </button>
+                  <button
+                    onClick={() => setCurrentPage(totalPages)}
+                    disabled={currentPage >= totalPages || loading}
+                    style={{
+                      minWidth: '44px',
+                      minHeight: '44px',
+                      padding: '0.3rem 0.65rem',
+                      fontSize: '0.8rem',
+                      borderRadius: 6,
+                      background: 'rgba(255,255,255,0.05)',
+                      border: '1px solid var(--border-light)',
+                      color: currentPage >= totalPages ? 'var(--text-muted)' : 'var(--text-primary)',
+                      cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                    title="Last Page"
+                  >
+                    »
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          {/* ── 3B. RAW MATERIAL SUMMARY CARD (READ-ONLY DISPLAY TABLE ON SCREEN) ── */}
+          <div className="glass-panel" style={{ padding: '1.25rem', borderLeft: rawEntryType === 'INWARD' ? '4px solid #10b981' : '4px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                <div style={{ fontSize: '0.9rem', fontWeight: 800, color: rawEntryType === 'INWARD' ? '#34d399' : '#f59e0b', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Sparkles size={16} /> Raw Material {rawEntryType === 'INWARD' ? 'Inward (Stock Received)' : 'Outward (Usage)'} Summary
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.35rem', background: 'rgba(255,255,255,0.04)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border-light)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setRawEntryType('OUTWARD')}
+                    style={{
+                      padding: '0.3rem 0.65rem',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      borderRadius: '5px',
+                      border: 'none',
+                      background: rawEntryType === 'OUTWARD' ? '#f59e0b' : 'transparent',
+                      color: rawEntryType === 'OUTWARD' ? '#ffffff' : 'var(--text-muted)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    📤 Outward (Usage)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRawEntryType('INWARD')}
+                    style={{
+                      padding: '0.3rem 0.65rem',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      borderRadius: '5px',
+                      border: 'none',
+                      background: rawEntryType === 'INWARD' ? '#10b981' : 'transparent',
+                      color: rawEntryType === 'INWARD' ? '#ffffff' : 'var(--text-muted)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    📥 Inward (Stock IN)
+                  </button>
                 </div>
               </div>
 
-        </div>
-        );
-      })()}
-      </div>
-      </>
+              {!isOlderThan36Hours(dateEnd || dateStart) && (
+                <button
+                  type="button"
+                  onClick={() => setShowRawMaterialModal(true)}
+                  className="btn-primary"
+                  style={{
+                    padding: '0.55rem 0.95rem',
+                    minHeight: '44px',
+                    maxWidth: '100%',
+                    fontSize: 'clamp(0.75rem, 3.4vw, 0.84rem)',
+                    fontWeight: 800,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    flexWrap: 'wrap',
+                    textAlign: 'center',
+                    lineHeight: 1.25,
+                    background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    boxShadow: '0 3px 10px rgba(16, 185, 129, 0.3)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Edit size={14} style={{ flexShrink: 0 }} /> <span>Open Raw Material Entry Modal</span>
+                </button>
+              )}
+            </div>
+
+            {(() => {
+              const curSummary = rawEntryType === 'INWARD' ? rawMaterialSummary.inward : rawMaterialSummary.outward;
+              const isOutward = rawEntryType === 'OUTWARD';
+              const gInk = curSummary.grando || { C: 0, M: 0, Y: 0, K: 0 };
+              const pInk = curSummary.printdot || { C: 0, M: 0, Y: 0, K: 0 };
+              const dayG = curSummary.dayGrando || gInk;
+              const dayP = curSummary.dayPrintdot || pInk;
+              const nightG = curSummary.nightGrando || { C: 0, M: 0, Y: 0, K: 0 };
+              const nightP = curSummary.nightPrintdot || { C: 0, M: 0, Y: 0, K: 0 };
+              const paperList = curSummary.paper || [];
+
+              const inkRows = isOutward ? [
+                { label: 'GRANDO (DAY SHIFT)', color: '#38bdf8', data: dayG },
+                { label: 'PRINTDOT (DAY SHIFT)', color: '#f87171', data: dayP },
+                { label: 'GRANDO (NIGHT SHIFT)', color: '#818cf8', data: nightG },
+                { label: 'PRINTDOT (NIGHT SHIFT)', color: '#fb7185', data: nightP },
+              ] : [
+                { label: 'GRANDO (INWARD)', color: '#38bdf8', data: gInk },
+                { label: 'PRINTDOT (INWARD)', color: '#f87171', data: pInk },
+              ];
+
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+
+                  {/* ── Table 1: INK CONSUMPTION ── */}
+                  <div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#38bdf8', letterSpacing: '0.04em', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                      <span>💧 {isOutward ? 'INK CONSUMPTION SUMMARY (LITERS)' : 'INK INWARD STOCK RECEIVED (LITERS)'}</span>
+                      {isMobileScreen && (
+                        <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#94a3b8' }}>← Swipe table →</span>
+                      )}
+                    </div>
+                    <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
+                      <table style={{ width: '100%', minWidth: isMobileScreen ? '460px' : undefined, borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                        <thead>
+                          <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '1.5px solid var(--border-light)' }}>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.96)' : undefined, whiteSpace: 'nowrap' }}>MACHINE / SHIFT</th>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#0284c7', width: 90, whiteSpace: 'nowrap' }}>C</th>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#ec4899', width: 90, whiteSpace: 'nowrap' }}>M</th>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#eab308', width: 90, whiteSpace: 'nowrap' }}>Y</th>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#94a3b8', width: 90, whiteSpace: 'nowrap' }}>K</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {inkRows.map((row, rIdx) => (
+                            <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                              <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: row.color, fontSize: '0.78rem', position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.94)' : undefined, whiteSpace: 'nowrap' }}>{row.label}</td>
+                              <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#38bdf8', whiteSpace: 'nowrap' }}>
+                                {Number(row.data.C) > 0 ? `${Number(row.data.C).toFixed(2)} L` : '—'}
+                              </td>
+                              <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#f472b6', whiteSpace: 'nowrap' }}>
+                                {Number(row.data.M) > 0 ? `${Number(row.data.M).toFixed(2)} L` : '—'}
+                              </td>
+                              <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#facc15', whiteSpace: 'nowrap' }}>
+                                {Number(row.data.Y) > 0 ? `${Number(row.data.Y).toFixed(2)} L` : '—'}
+                              </td>
+                              <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                                {Number(row.data.K) > 0 ? `${Number(row.data.K).toFixed(2)} L` : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* ── Table 2: PAPER CONSUMPTION ── */}
+                  <div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#a78bfa', letterSpacing: '0.04em', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                      <span>📜 {isOutward ? 'PAPER CONSUMPTION SUMMARY (ROLLS & METERS)' : 'PAPER INWARD STOCK RECEIVED (ROLLS & METERS)'}</span>
+                      {isMobileScreen && (
+                        <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#94a3b8' }}>← Swipe table →</span>
+                      )}
+                    </div>
+                    <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
+                      <table style={{ width: '100%', minWidth: isMobileScreen ? '480px' : undefined, borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                        <thead>
+                          <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '1.5px solid var(--border-light)' }}>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, width: 52, whiteSpace: 'nowrap' }}>#</th>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.96)' : undefined, whiteSpace: 'nowrap' }}>PAPER TYPE</th>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontWeight: 800, whiteSpace: 'nowrap' }}>PANNA</th>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, width: 120, whiteSpace: 'nowrap' }}>ROLLS QTY</th>
+                            <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 800, width: 130, whiteSpace: 'nowrap' }}>METERS (MTR)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {paperList.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} style={{ padding: '0.8rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                No paper entries recorded for this date range.
+                              </td>
+                            </tr>
+                          ) : (
+                            paperList.map((entry, idx) => (
+                              <tr key={entry.id || idx} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                                <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: '#a78bfa', whiteSpace: 'nowrap' }}>#{idx + 1}</td>
+                                <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)', position: isMobileScreen ? 'sticky' : undefined, left: 0, background: isMobileScreen ? 'rgba(11, 17, 32, 0.94)' : undefined, whiteSpace: 'nowrap' }}>
+                                  {entry.paperType || 'A++'}
+                                </td>
+                                <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                                  {entry.paperPanna === 'Custom' ? (entry.paperCustomPanna || '—') : (entry.paperPanna || '—')}
+                                </td>
+                                <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, color: isOutward ? '#34d399' : '#10b981', whiteSpace: 'nowrap' }}>
+                                  {entry.paperRollsQty ? `${entry.paperRollsQty} Rolls` : '—'}
+                                </td>
+                                <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#38bdf8', whiteSpace: 'nowrap' }}>
+                                  {entry.paperMtrQty ? `${entry.paperMtrQty} m` : '—'}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                </div>
+              );
+            })()}
+          </div>
+        </>
       )}
 
       {/* ── 3. PREVIOUS REPORTS ARCHIVE VIEW (When activeView === 'reports') ── */}

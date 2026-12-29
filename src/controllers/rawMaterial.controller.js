@@ -11,9 +11,9 @@ const formatMaterialDetails = (t) => {
   if (!t.materialName) return '-';
   const nameLower = t.materialName.toLowerCase();
   const isPaper = ['a++', 'a+', 'a'].includes(nameLower) ||
-                  nameLower.includes('sublimation') ||
-                  nameLower.includes('paper') ||
-                  nameLower.includes('butter');
+    nameLower.includes('sublimation') ||
+    nameLower.includes('paper') ||
+    nameLower.includes('butter');
   if (isPaper) {
     const details = [];
     if (t.panna) details.push(`Panna: ${t.panna}`);
@@ -154,9 +154,9 @@ const checkRawMaterialStockSufficiency = async (companyEntity, items) => {
     const matName = (t.materialName || '').trim();
     const isInk = matName.toLowerCase().includes('ink');
     const isPaper = ['a++', 'a+', 'a'].includes(matName.toLowerCase()) ||
-                    matName.toLowerCase().includes('paper') ||
-                    matName.toLowerCase().includes('sublimation') ||
-                    matName.toLowerCase().includes('butter');
+      matName.toLowerCase().includes('paper') ||
+      matName.toLowerCase().includes('sublimation') ||
+      matName.toLowerCase().includes('butter');
 
     let normPanna = '';
     if (isPaper || t.panna) {
@@ -211,9 +211,9 @@ const checkRawMaterialStockSufficiency = async (companyEntity, items) => {
     const matName = (item.materialName || '').trim();
     const isInk = matName.toLowerCase().includes('ink');
     const isPaper = ['a++', 'a+', 'a'].includes(matName.toLowerCase()) ||
-                    matName.toLowerCase().includes('paper') ||
-                    matName.toLowerCase().includes('sublimation') ||
-                    matName.toLowerCase().includes('butter');
+      matName.toLowerCase().includes('paper') ||
+      matName.toLowerCase().includes('sublimation') ||
+      matName.toLowerCase().includes('butter');
 
     let normPanna = '';
     if (isPaper || item.panna) {
@@ -491,9 +491,9 @@ const getStockOverview = async (req, res) => {
       const matName = (t.materialName || '').trim();
       const isInk = matName.toLowerCase().includes('ink');
       const isPaper = ['a++', 'a+', 'a'].includes(matName.toLowerCase()) ||
-                      matName.toLowerCase().includes('paper') ||
-                      matName.toLowerCase().includes('sublimation') ||
-                      matName.toLowerCase().includes('butter');
+        matName.toLowerCase().includes('paper') ||
+        matName.toLowerCase().includes('sublimation') ||
+        matName.toLowerCase().includes('butter');
 
       let normPanna = '';
       if (isPaper || t.panna) {
@@ -549,13 +549,13 @@ const getStockOverview = async (req, res) => {
 
       const itemCategory = t.category || (
         isInk ? 'Inks & Consumables' :
-        isPaper ? 'Paper & Films' :
-        /thread|yarn|dori|cord/i.test(matName) ? 'Trims & Thread' :
-        /button|zipper|chain|hook|eyelet|snap/i.test(matName) ? 'Buttons & Fasteners' :
-        /elastic|lace|tape|ribbon|piping/i.test(matName) ? 'Elastics & Laces' :
-        /fusing|interlining|buckram/i.test(matName) ? 'Interlining & Fusing' :
-        /label|tag|barcode|sticker/i.test(matName) ? 'Labels & Tags' :
-        /bag|carton|box|packing|poly/i.test(matName) ? 'Packing Material' : 'Fabric'
+          isPaper ? 'Paper & Films' :
+            /thread|yarn|dori|cord/i.test(matName) ? 'Trims & Thread' :
+              /button|zipper|chain|hook|eyelet|snap/i.test(matName) ? 'Buttons & Fasteners' :
+                /elastic|lace|tape|ribbon|piping/i.test(matName) ? 'Elastics & Laces' :
+                  /fusing|interlining|buckram/i.test(matName) ? 'Interlining & Fusing' :
+                    /label|tag|barcode|sticker/i.test(matName) ? 'Labels & Tags' :
+                      /bag|carton|box|packing|poly/i.test(matName) ? 'Packing Material' : 'Fabric'
       );
 
       // Group key: Inks group by brand + color, Papers by materialName + panna, General garment by materialName + unit + panna
@@ -639,9 +639,9 @@ const getStockOverview = async (req, res) => {
           const cMatName = (ct.materialName || '').trim();
           const cIsInk = cMatName.toLowerCase().includes('ink');
           const cIsPaper = ['a++', 'a+', 'a'].includes(cMatName.toLowerCase()) ||
-                          cMatName.toLowerCase().includes('paper') ||
-                          cMatName.toLowerCase().includes('sublimation') ||
-                          cMatName.toLowerCase().includes('butter');
+            cMatName.toLowerCase().includes('paper') ||
+            cMatName.toLowerCase().includes('sublimation') ||
+            cMatName.toLowerCase().includes('butter');
           let cNormPanna = '';
           if (cIsPaper || ct.panna) {
             cNormPanna = normalizePannaStr(ct.panna) || '58" Panna';
