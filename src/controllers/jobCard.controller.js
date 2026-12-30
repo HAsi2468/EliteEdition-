@@ -178,7 +178,8 @@ const getAllJobCards = async (req, res) => {
       });
     }
 
-    const listCacheKey = `${req.user?.role || 'user'}_${page}_${limit}_${status || 'all'}_${printStatus || 'all'}_${fusingStatus || 'all'}_${deliveryStatus || 'all'}_${party || 'all'}_${typeof search === 'string' ? search : ''}_${category || 'all'}_${department || 'all'}_${sortBy || 'default'}_${sortOrder || 'desc'}_${dateStart || ''}_${dateEnd || ''}`;
+    const selectQueryKey = String(req.query.select || req.query.fields || '').trim();
+    const listCacheKey = `${req.user?.role || 'user'}_${page}_${limit}_${status || 'all'}_${printStatus || 'all'}_${fusingStatus || 'all'}_${deliveryStatus || 'all'}_${party || 'all'}_${typeof search === 'string' ? search : ''}_${category || 'all'}_${department || 'all'}_${sortBy || 'default'}_${sortOrder || 'desc'}_${dateStart || ''}_${dateEnd || ''}_${selectQueryKey || 'full'}`;
     const cachedList = jobCardsListCache.get(listCacheKey);
     if (cachedList && (Date.now() - cachedList.time < 10000)) {
       return res.json({ ...cachedList.payload, cached: true });

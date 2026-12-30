@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   TP_JOB_AUTO_SPLIT,
+  stripJobPrefix,
   parseJobNoTokens,
+  jobsMatch,
   formatJobShortLabel,
   resolveTpRowSelectValue,
   resolveTpRowPayloadJobNo,
@@ -69,5 +71,14 @@ describe('challanMultiJobHelper', () => {
       remainingMtr: 703,
       isComplete: false,
     });
+  });
+
+  it('matches older short/prefixed job card numbers accurately without collapsing partial typing', () => {
+    expect(stripJobPrefix('JOB NO.- 3552')).toBe('3552');
+    expect(parseJobNoTokens('JOB NO.- 3552, 3200')).toEqual(['3552', '3200']);
+    expect(parseJobNoTokens('JOB NO.- 3552, 3')).toEqual(['3552', '3']);
+    expect(jobsMatch('JOB NO.- 3552', '3552')).toBe(true);
+    expect(jobsMatch('JOB NO.- 355', '3552')).toBe(false);
+    expect(jobsMatch('3200', 'JOB NO.- 3200')).toBe(true);
   });
 });

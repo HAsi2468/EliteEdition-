@@ -20,6 +20,8 @@ import { matchSearchQuery } from '../utils/searchUtils';
 import { cleanDesignNameString } from '../utils/designUtils';
 import {
   TP_JOB_AUTO_SPLIT,
+  stripJobPrefix,
+  extractJobDigits,
   parseJobNoTokens,
   jobsMatch,
   formatJobShortLabel,
@@ -224,6 +226,12 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
   const [challanLotLoading, setChallanLotLoading] = useState(false);
   const [challanDeleteTarget, setChallanDeleteTarget] = useState(null);
   const [viewChallanModal, setViewChallanModal] = useState(null);
+  const [challanJobSearch, setChallanJobSearch] = useState('');
+  const [challanJobShowAllParties, setChallanJobShowAllParties] = useState(false);
+  const [challanJobIncludeAllStages, setChallanJobIncludeAllStages] = useState(false);
+  const [challanJobSearchLoading, setChallanJobSearchLoading] = useState(false);
+  const fetchedChallanPartyJobsRef = useRef(new Set());
+  const fetchedChallanSearchTermsRef = useRef(new Set());
 
   const [pendingQrChallanJob, setPendingQrChallanJob] = useState('');
 
@@ -884,13 +892,40 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
     });
   }, [isInwardOpen, inwardForm.vendorName, inwardForm.challanNo, inwardForm.fabricQuality, inwardForm.panna, inwardForm.qty, inwardForm.date, transactions, editingTransaction]);
 
+  const CHALLAN_JOB_SELECT_FIELDS = 'jobNo,designNo,designName,colors,colourMatching,panna,fabric,party,billTo,shipTo,printStatus,printMtr,fusingStatus,fusingMtr,freshMtr,deliveredMtr,deliveryStatus,totalMtr,consumption,totalWastageMtr,fabricWastageMtr,fabricFaultMtr,fusingFaultMtr,printFaultMtr,genuineFaultMtr,date,created_date_time';
+
+  const mergeJobCardsIntoState = (incoming = []) => {
+    if (!Array.isArray(incoming) || incoming.length === 0) return;
+    setInProgressJobCards(prev => {
+      const byId = new Map();
+      prev.forEach(item => {
+        if (item?._id) byId.set(String(item._id), item);
+      });
+      let changed = false;
+      incoming.forEach(item => {
+        if (!item?._id) return;
+        const k = String(item._id);
+        byId.set(k, byId.has(k) ? { ...byId.get(k), ...item } : item);
+        changed = true;
+      });
+      if (!changed) return prev;
+      return Array.from(byId.values()).sort((a, b) => {
+        const numA = parseInt(extractJobDigits(a.jobNo), 10) || 0;
+        const numB = parseInt(extractJobDigits(b.jobNo), 10) || 0;
+        if (numB !== numA) return numB - numA;
+        return new Date(b.created_date_time || b.date || 0) - new Date(a.created_date_time || a.date || 0);
+      });
+    });
+  };
+
   const fetchActiveJobCards = async () => {
     try {
       const jRes = await api.getJobCards({
         skipStats: 'true',
-        limit: 300
+        limit: 5000,
+        select: CHALLAN_JOB_SELECT_FIELDS
       });
-      if (jRes && jRes.data) setInProgressJobCards(jRes.data);
+      if (jRes && jRes.data) mergeJobCardsIntoState(jRes.data);
     } catch (e) {
       console.warn('Failed to fetch job cards for fabric dropdown', e);
     }
@@ -1026,26 +1061,16 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
     }
   };
 
-  // Flexible job card lookup helper
+  // Flexible job card lookup helper (prefers exact prefix-stripped match, then digit match)
   const findMatchingJobCard = (val) => {
     if (!val) return null;
-    const cleanVal = String(val).trim().toUpperCase();
-    const numVal = cleanVal.replace(/\D/g, '');
+    const strippedVal = stripJobPrefix(val).toUpperCase();
+    if (!strippedVal) return null;
 
-    return inProgressJobCards.find(j => {
-      if (!j.jobNo) return false;
-      const jStr = String(j.jobNo).trim().toUpperCase();
-      const jNum = jStr.replace(/\D/g, '');
+    const exact = inProgressJobCards.find(j => j?.jobNo && stripJobPrefix(j.jobNo).toUpperCase() === strippedVal);
+    if (exact) return exact;
 
-      return (
-        jStr === cleanVal ||
-        (numVal && jNum === numVal) ||
-        jStr === `JOB-${cleanVal}` ||
-        jStr === `EDP-${cleanVal}` ||
-        `JOB-${jStr}` === cleanVal ||
-        `EDP-${jStr}` === cleanVal
-      );
-    });
+    return inProgressJobCards.find(j => j?.jobNo && jobsMatch(j.jobNo, val)) || null;
   };
 
   // fetch requirement from job cards
@@ -1647,6 +1672,9 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
       tpDetails: emptyTpRows(), notes: '', createdBy: '',
     });
     setAvailableLots([]);
+    setChallanJobSearch('');
+    setChallanJobShowAllParties(false);
+    setChallanJobIncludeAllStages(false);
   };
 
   const fetchChallans = async () => {
@@ -1776,16 +1804,15 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
 
   const handleJobNoChange = async (e) => {
     const val = e.target.value;
-    const rawTokens = String(val || '').split(',').map(s => s.trim()).filter(Boolean);
+    const rawTokens = parseJobNoTokens(val);
     const matchedJobs = rawTokens.map(token => findMatchingJobCard(token)).filter(Boolean);
 
     if (matchedJobs.length > 0) {
       const primaryJob = matchedJobs[0];
-      const combinedJobNo = Array.from(new Set(matchedJobs.map(j => j.jobNo))).join(', ');
 
       setOutwardForm(prev => ({
         ...prev,
-        jobNo: val.includes(',') ? val : (combinedJobNo || val),
+        jobNo: val,
         partyName: primaryJob.party || prev.partyName,
         fabricQuality: primaryJob.fabric || prev.fabricQuality,
         panna: primaryJob.panna || prev.panna,
@@ -1817,8 +1844,9 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
     handleJobNoChange({ target: { value: newVal } });
   };
 
-  // When Job No changes — handles single or multiple comma-separated Job Nos
-  const handleChallanJobChange = async (val) => {
+  // When Job No changes — handles single or multiple comma-separated Job Nos (old or new)
+  const handleChallanJobChange = async (val, options = {}) => {
+    const { fromPicker = false } = options;
     const rawTokens = parseJobNoTokens(val);
     const matchedJobs = [];
     const seenIds = new Set();
@@ -1831,41 +1859,37 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
     }
 
     if (matchedJobs.length > 0) {
-      const combinedJobNo = matchedJobs.map(j => j.jobNo).join(', ');
-      const combinedDesigns = cleanDesignNameString(Array.from(new Set(matchedJobs.map(j => j.designNo).filter(Boolean))).join(', '));
-      const combinedColors = Array.from(new Set(matchedJobs.map(j => j.colors).filter(Boolean))).join(', ');
+      const combinedDesigns = cleanDesignNameString(Array.from(new Set(matchedJobs.map(j => j.designNo || j.designName).filter(Boolean))).join(', '));
+      const combinedColors = Array.from(new Set(matchedJobs.map(j => j.colors || j.colourMatching).filter(Boolean))).join(', ');
       const primaryJob = matchedJobs[0];
 
-      // ── Workflow Pipeline Validation ──
+      // ── Workflow Pipeline Validation (only gate picker clicks; never swallow user typing) ──
       const pStatus = (primaryJob.printStatus || '').toLowerCase();
       const pMtr = parseFloat(primaryJob.printMtr || 0);
       const isPrintDone = pStatus.includes('done') || pMtr > 0;
 
-      const fStatus = (primaryJob.fusingStatus || '').toLowerCase();
       const freshMtr = parseFloat(primaryJob.freshMtr || 0);
       const fusedMtr = parseFloat(primaryJob.fusingMtr || primaryJob.freshMtr || 0);
       const deliveredMtr = parseFloat(primaryJob.deliveredMtr || 0);
       const remainingFresh = Math.max(0, freshMtr - deliveredMtr);
 
-      const currentUser = api.getCurrentUser() || {};
-      const isAdmin = currentUser.role === 'admin' || currentUser.isAdmin === true || currentUser.isMainAdmin === true;
-
-      if (!isPrintDone && !isAdmin) {
-        triggerEliteAlert(
-          'Printing Stage Incomplete',
-          `Cannot link Job #${primaryJob.jobNo}: This Job Card is still in Printing stage (Status: ${primaryJob.printStatus || 'Printing Pending'}). Please complete Printing first.`,
-          'warning'
-        );
-        return;
-      }
-
-      if (freshMtr <= 0 && fusedMtr <= 0 && !isAdmin) {
-        triggerEliteAlert(
-          'Fusing Stage Incomplete',
-          `Cannot link Job #${primaryJob.jobNo}: This Job Card has not completed Fusing yet (0m fresh fused). Only fused goods can be dispatched via Delivery Challan.`,
-          'warning'
-        );
-        return;
+      if (fromPicker && !challanJobIncludeAllStages && !isAdmin) {
+        if (!isPrintDone) {
+          triggerEliteAlert(
+            'Printing Stage Incomplete',
+            `Cannot link Job #${primaryJob.jobNo}: This Job Card is still in Printing stage (Status: ${primaryJob.printStatus || 'Printing Pending'}). Please complete Printing first.`,
+            'warning'
+          );
+          return;
+        }
+        if (freshMtr <= 0 && fusedMtr <= 0) {
+          triggerEliteAlert(
+            'Fusing Stage Incomplete',
+            `Cannot link Job #${primaryJob.jobNo}: This Job Card has not completed Fusing yet (0m fresh fused). Only fused goods can be dispatched via Delivery Challan.`,
+            'warning'
+          );
+          return;
+        }
       }
 
       // If fresh fused quantities available, auto-set TP meter to remaining fresh meters if empty
@@ -1875,25 +1899,30 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
         const prevTp = Array.isArray(prev.tpDetails) ? prev.tpDetails : [];
         const needsTpUpdate = prevTp.length <= 1 && (!prevTp[0]?.tpMeter || prevTp[0]?.tpMeter === '0' || prevTp[0]?.tpMeter === '');
         const syncedTps = prevTp.map((tp) => {
-          // Stamp initial job onto untagged TP rows before adding a second job, and clear stale jobs no longer selected
+          // Stamp initial job onto untagged TP rows before adding a second job, and keep any valid typed/matched token
           if (!tp.jobNo) {
             return { ...tp, jobNo: primaryJob.jobNo, designNo: primaryJob.designNo || '' };
           }
-          if (tp.jobNo !== TP_JOB_AUTO_SPLIT && !matchedJobs.some(mj => jobsMatch(mj.jobNo, tp.jobNo))) {
+          if (
+            tp.jobNo !== TP_JOB_AUTO_SPLIT &&
+            !matchedJobs.some(mj => jobsMatch(mj.jobNo, tp.jobNo)) &&
+            !rawTokens.some(tok => jobsMatch(tok, tp.jobNo))
+          ) {
             return { ...tp, jobNo: primaryJob.jobNo, designNo: primaryJob.designNo || '' };
           }
           return tp;
         });
         return {
           ...prev,
-          jobNo: rawTokens.length > 1 ? (combinedJobNo || val) : (val.includes(',') ? val : (combinedJobNo || val)),
+          // Preserve exact typed text on manual input so old/partial job numbers are never erased
+          jobNo: val,
           designNo: combinedDesigns || prev.designNo,
           colour: combinedColors || prev.colour,
           panna: primaryJob.panna || prev.panna,
           fabricName: primaryJob.fabric || prev.fabricName,
-          partyName: primaryJob.party || prev.partyName,
-          billTo: primaryJob.billTo || prev.billTo || '',
-          shipTo: primaryJob.shipTo || prev.shipTo || '',
+          partyName: prev.partyName || primaryJob.party || '',
+          billTo: prev.billTo || primaryJob.billTo || '',
+          shipTo: prev.shipTo || primaryJob.shipTo || '',
           tpDetails: needsTpUpdate && defaultMtr ? [{
             id: 1,
             tpNo: 1,
@@ -1931,6 +1960,114 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
   };
 
   useEffect(() => {
+    if (!isChallanOpen) return;
+    const pName = String(challanForm.partyName || '').trim();
+    if (!pName) return;
+    const pKey = pName.toUpperCase();
+    if (fetchedChallanPartyJobsRef.current.has(pKey)) return;
+    fetchedChallanPartyJobsRef.current.add(pKey);
+    api.getJobCards({
+      party: pName,
+      skipStats: 'true',
+      limit: 500,
+      select: CHALLAN_JOB_SELECT_FIELDS
+    }).then(res => {
+      if (res?.data?.length) mergeJobCardsIntoState(res.data);
+    }).catch(() => {});
+  }, [isChallanOpen, challanForm.partyName]);
+
+  useEffect(() => {
+    if (!isChallanOpen) return;
+    const queries = [];
+    const sTerm = challanJobSearch.trim();
+    if (sTerm.length >= 2) {
+      queries.push(sTerm);
+    }
+    const typedTokens = parseJobNoTokens(challanForm.jobNo);
+    typedTokens.forEach((tok) => {
+      const cleanTok = stripJobPrefix(tok);
+      if (cleanTok.length >= 2 && !findMatchingJobCard(tok)) {
+        const digits = extractJobDigits(tok);
+        queries.push(digits && digits.length >= 2 ? digits : cleanTok);
+      }
+    });
+
+    const pendingQueries = [...new Set(queries.map(q => q.trim()).filter(Boolean))]
+      .filter(q => !fetchedChallanSearchTermsRef.current.has(q.toUpperCase()))
+      .slice(0, 3);
+
+    if (pendingQueries.length === 0) return;
+
+    const timer = setTimeout(async () => {
+      setChallanJobSearchLoading(true);
+      try {
+        const results = await Promise.all(
+          pendingQueries.map((q) => {
+            fetchedChallanSearchTermsRef.current.add(q.toUpperCase());
+            return api.getJobCards({
+              search: q,
+              skipStats: 'true',
+              limit: 50,
+              select: CHALLAN_JOB_SELECT_FIELDS
+            }).catch(() => null);
+          })
+        );
+        const mergedDocs = results.flatMap(r => (r && Array.isArray(r.data) ? r.data : []));
+        if (mergedDocs.length > 0) {
+          mergeJobCardsIntoState(mergedDocs);
+        }
+      } finally {
+        setChallanJobSearchLoading(false);
+      }
+    }, 220);
+
+    return () => clearTimeout(timer);
+  }, [isChallanOpen, challanJobSearch, challanForm.jobNo, inProgressJobCards.length]);
+
+  useEffect(() => {
+    if (!isChallanOpen || !challanForm.jobNo) return;
+    const tokens = parseJobNoTokens(challanForm.jobNo);
+    if (tokens.length === 0) return;
+    const matched = [];
+    const seen = new Set();
+    tokens.forEach((t) => {
+      const m = findMatchingJobCard(t);
+      if (m && !seen.has(m._id)) {
+        seen.add(m._id);
+        matched.push(m);
+      }
+    });
+    if (matched.length === 0) return;
+    const combinedDesigns = cleanDesignNameString(Array.from(new Set(matched.map(j => j.designNo || j.designName).filter(Boolean))).join(', '));
+    const combinedColors = Array.from(new Set(matched.map(j => j.colors || j.colourMatching).filter(Boolean))).join(', ');
+    const primary = matched[0];
+    setChallanForm((prev) => {
+      const nextDesign = combinedDesigns || prev.designNo;
+      const nextColour = combinedColors || prev.colour;
+      const nextPanna = prev.panna || primary.panna || '';
+      const nextFabric = prev.fabricName || primary.fabric || '';
+      const nextParty = prev.partyName || primary.party || '';
+      if (
+        nextDesign === prev.designNo &&
+        nextColour === prev.colour &&
+        nextPanna === prev.panna &&
+        nextFabric === prev.fabricName &&
+        nextParty === prev.partyName
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        designNo: nextDesign,
+        colour: nextColour,
+        panna: nextPanna,
+        fabricName: nextFabric,
+        partyName: nextParty,
+      };
+    });
+  }, [isChallanOpen, challanForm.jobNo, inProgressJobCards]);
+
+  useEffect(() => {
     if (isChallanOpen && challanForm.fabricName) {
       api.getFabricLotStock({ fabricQuality: challanForm.fabricName, panna: challanForm.panna || undefined })
         .then(res => {
@@ -1939,7 +2076,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
     }
   }, [isChallanOpen, challanForm.fabricName, challanForm.panna]);
 
-  // Toggle job card pill selection for Challan form
+  // Toggle job card pill selection for Challan form (always preserves already-typed old jobs)
   const toggleChallanJobPill = (jobNoToToggle) => {
     const currentTokens = parseJobNoTokens(challanForm.jobNo);
     let updatedTokens;
@@ -1955,7 +2092,7 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
     const newVal = updatedTokens
       .map(tok => findMatchingJobCard(tok)?.jobNo || tok)
       .join(', ');
-    handleChallanJobChange(newVal);
+    handleChallanJobChange(newVal, { fromPicker: true });
   };
 
   // Re-sync all details from current Job Card into Challan form
@@ -6130,69 +6267,142 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
                       )}
                     </div>
                   </div>
-                  <input type="text" list="challan-jobs" value={challanForm.jobNo} onChange={e => handleChallanJobChange(e.target.value)} style={{ width: '100%', padding: '0.5rem 0.75rem', fontSize: '0.85rem', background: 'rgba(11, 17, 32, 0.85)', border: '1px solid rgba(255, 255, 255, 0.14)', borderRadius: '8px', color: '#ffffff', fontWeight: 600, boxSizing: 'border-box' }} placeholder="e.g. JOB-2252, JOB-2253..." />
-                  <datalist id="challan-jobs">
-                    {inProgressJobCards
-                      .filter(j => {
-                        const fStatus = (j.fusingStatus || '').toLowerCase();
-                        const fMtr = parseFloat(j.fusingMtr || j.freshMtr || 0);
-                        return fStatus.includes('done') || fMtr > 0;
-                      })
-                      .map(j => {
-                        const fMtr = parseFloat(j.fusingMtr || j.freshMtr || 0);
-                        const dMtr = parseFloat(j.deliveredMtr || 0);
-                        const avail = Math.max(0, fMtr - dMtr);
-                        return (
-                          <option key={j._id} value={j.jobNo}>
-                            {j.jobNo} [🔥 Fused: {fMtr.toFixed(1)}m{avail > 0 ? `, Avail: ${avail.toFixed(0)}m` : ''}] — {j.party} ({j.designNo || ''})
-                          </option>
-                        );
-                      })}
-                  </datalist>
+                  <input
+                    type="text"
+                    value={challanForm.jobNo}
+                    onChange={e => handleChallanJobChange(e.target.value)}
+                    style={{ width: '100%', padding: '0.5rem 0.75rem', fontSize: '0.85rem', background: 'rgba(11, 17, 32, 0.85)', border: '1px solid rgba(255, 255, 255, 0.14)', borderRadius: '8px', color: '#ffffff', fontWeight: 600, boxSizing: 'border-box' }}
+                    placeholder="Type any old or new Job No(s), e.g. 3552, 3400..."
+                  />
 
-                  {/* Interactive Job Pills - Only show Job Cards that are Done in Fusing */}
-                  <div style={{ marginTop: '0.35rem', display: 'flex', flexWrap: 'wrap', gap: '0.3rem', maxHeight: '85px', overflowY: 'auto' }}>
+                  {/* Job Card Finder Toolbar + Interactive Multi-Select Pills (Old & New) */}
+                  <div style={{ marginTop: '0.45rem', display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <div style={{ position: 'relative', flex: '1 1 150px', minWidth: '140px' }}>
+                      <input
+                        type="text"
+                        value={challanJobSearch}
+                        onChange={e => setChallanJobSearch(e.target.value)}
+                        placeholder="🔍 Find old/new Job # or Design..."
+                        style={{
+                          width: '100%',
+                          padding: '0.3rem 0.55rem',
+                          fontSize: '0.73rem',
+                          background: 'rgba(15, 23, 42, 0.85)',
+                          border: '1px solid rgba(56, 189, 248, 0.28)',
+                          borderRadius: '7px',
+                          color: '#e2e8f0',
+                          boxSizing: 'border-box'
+                        }}
+                      />
+                    </div>
+                    {challanForm.partyName && (
+                      <button
+                        type="button"
+                        onClick={() => setChallanJobShowAllParties(v => !v)}
+                        style={{
+                          padding: '0.26rem 0.5rem',
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          borderRadius: '7px',
+                          border: `1px solid ${challanJobShowAllParties ? 'rgba(56, 189, 248, 0.5)' : 'rgba(148, 163, 184, 0.3)'}`,
+                          background: challanJobShowAllParties ? 'rgba(56, 189, 248, 0.18)' : 'rgba(15, 23, 42, 0.7)',
+                          color: challanJobShowAllParties ? '#7dd3fc' : '#94a3b8',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap'
+                        }}
+                        title="Switch between current Party jobs and All Parties"
+                      >
+                        {challanJobShowAllParties ? '🌐 All Parties' : `👤 ${challanForm.partyName}`}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setChallanJobIncludeAllStages(v => !v)}
+                      style={{
+                        padding: '0.26rem 0.5rem',
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        borderRadius: '7px',
+                        border: `1px solid ${challanJobIncludeAllStages ? 'rgba(245, 158, 11, 0.5)' : 'rgba(148, 163, 184, 0.3)'}`,
+                        background: challanJobIncludeAllStages ? 'rgba(245, 158, 11, 0.16)' : 'rgba(15, 23, 42, 0.7)',
+                        color: challanJobIncludeAllStages ? '#fcd34d' : '#94a3b8',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap'
+                      }}
+                      title="Include older or historical Job Cards whose Fusing status wasn't logged"
+                    >
+                      {challanJobIncludeAllStages ? '📜 All / Old Included' : '🔥 Fused Only'}
+                    </button>
+                  </div>
+
+                  <div style={{ marginTop: '0.35rem', display: 'flex', flexWrap: 'wrap', gap: '0.3rem', maxHeight: '125px', overflowY: 'auto' }}>
                     {(() => {
-                      const fusedJobs = inProgressJobCards.filter(j => {
+                      const searchQuery = challanJobSearch.trim().toLowerCase();
+                      const includeUnfused = challanJobIncludeAllStages || searchQuery.length > 0;
+                      const currentTokens = parseJobNoTokens(challanForm.jobNo);
+
+                      const matchedList = inProgressJobCards.filter(j => {
+                        if (!j?.jobNo) return false;
+                        const isCurrentlySelected = currentTokens.some(t => jobsMatch(t, j.jobNo));
                         const fStatus = (j.fusingStatus || '').toLowerCase();
                         const fMtr = parseFloat(j.fusingMtr || j.freshMtr || 0);
                         const isDone = fStatus.includes('done') || fMtr > 0;
-                        if (!isDone) return false;
-                        if (challanForm.partyName && (!j.party || j.party.toLowerCase().trim() !== challanForm.partyName.toLowerCase().trim())) {
+                        if (!isDone && !includeUnfused && !isCurrentlySelected) return false;
+                        if (
+                          !challanJobShowAllParties &&
+                          challanForm.partyName &&
+                          !isCurrentlySelected &&
+                          (!j.party || j.party.toLowerCase().trim() !== challanForm.partyName.toLowerCase().trim())
+                        ) {
                           return false;
+                        }
+                        if (searchQuery) {
+                          const hay = `${j.jobNo || ''} ${j.designNo || ''} ${j.designName || ''} ${j.party || ''} ${j.colors || ''}`.toLowerCase();
+                          if (!hay.includes(searchQuery)) return false;
                         }
                         return true;
                       });
 
-                      if (fusedJobs.length === 0) {
+                      if (challanJobSearchLoading && matchedList.length === 0) {
                         return (
-                          <div style={{ fontSize: '0.72rem', color: '#64748b', fontStyle: 'italic', padding: '0.2rem 0.3rem' }}>
-                            {challanForm.partyName
-                              ? `No Fusing-completed job cards found for ${challanForm.partyName}.`
-                              : 'No Fusing-completed job cards available.'}
+                          <div style={{ fontSize: '0.72rem', color: '#38bdf8', fontStyle: 'italic', padding: '0.2rem 0.3rem' }}>
+                            Searching older Job Cards on server...
                           </div>
                         );
                       }
 
-                      return fusedJobs.slice(0, 30).map(j => {
-                        const isSelected = parseJobNoTokens(challanForm.jobNo).some(t => jobsMatch(t, j.jobNo));
+                      if (matchedList.length === 0) {
+                        return (
+                          <div style={{ fontSize: '0.72rem', color: '#64748b', fontStyle: 'italic', padding: '0.2rem 0.3rem' }}>
+                            {searchQuery
+                              ? `No Job Cards matching "${challanJobSearch}". You can still type "${challanJobSearch}" directly above.`
+                              : challanForm.partyName
+                                ? `No Fusing-completed job cards found for ${challanForm.partyName}. Click "🔥 Fused Only" to include older jobs.`
+                                : 'No Fusing-completed job cards available.'}
+                          </div>
+                        );
+                      }
+
+                      return matchedList.slice(0, 120).map(j => {
+                        const isSelected = currentTokens.some(t => jobsMatch(t, j.jobNo));
                         const fMtr = parseFloat(j.fusingMtr || j.freshMtr || 0);
                         const dMtr = parseFloat(j.deliveredMtr || 0);
                         const avail = Math.max(0, fMtr - dMtr);
+                        const isDone = (j.fusingStatus || '').toLowerCase().includes('done') || fMtr > 0;
 
                         return (
                           <button
                             key={j._id}
                             type="button"
                             onClick={() => toggleChallanJobPill(j.jobNo)}
-                            title={`Fusing Done: ${fMtr.toFixed(1)}m fused${avail > 0 ? ` (${avail.toFixed(1)}m available)` : ''}`}
+                            title={`${j.jobNo}${j.designNo ? ` • ${j.designNo}` : ''}${j.party ? ` • ${j.party}` : ''} — ${isDone ? `Fused: ${fMtr.toFixed(1)}m${avail > 0 ? ` (${avail.toFixed(1)}m available)` : ''}` : `Stage: ${j.fusingStatus || j.printStatus || 'Old / Pending'}`}`}
                             style={{
                               padding: '0.22rem 0.55rem',
                               fontSize: '0.72rem',
                               borderRadius: '10px',
-                              border: `1px solid ${isSelected ? '#38bdf8' : 'rgba(16, 185, 129, 0.4)'}`,
-                              background: isSelected ? 'rgba(56, 189, 248, 0.25)' : 'rgba(16, 185, 129, 0.14)',
-                              color: isSelected ? '#ffffff' : '#34d399',
+                              border: `1px solid ${isSelected ? '#38bdf8' : (isDone ? 'rgba(16, 185, 129, 0.4)' : 'rgba(245, 158, 11, 0.38)')}`,
+                              background: isSelected ? 'rgba(56, 189, 248, 0.25)' : (isDone ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.1)'),
+                              color: isSelected ? '#ffffff' : (isDone ? '#34d399' : '#fcd34d'),
                               cursor: 'pointer',
                               fontWeight: 700,
                               display: 'inline-flex',
@@ -6202,8 +6412,13 @@ export default function FabricInventoryPanel({ department, onNavigateToBilling, 
                             }}
                           >
                             <span>{isSelected ? '✓ ' : '+ '} {j.jobNo}</span>
+                            {j.designNo && (
+                              <span style={{ fontSize: '0.62rem', opacity: 0.78, fontWeight: 600 }}>
+                                ({j.designNo})
+                              </span>
+                            )}
                             <span style={{ fontSize: '0.62rem', opacity: isSelected ? 0.95 : 0.9, fontWeight: 800 }}>
-                              🔥 {fMtr > 0 ? `${fMtr.toFixed(0)}m` : 'Done'}
+                              {isDone ? `🔥 ${fMtr > 0 ? `${fMtr.toFixed(0)}m` : 'Done'}` : '📜 Old'}
                             </span>
                           </button>
                         );
