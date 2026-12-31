@@ -4903,7 +4903,7 @@ const updateCompanySettings = async (req, res) => {
 
     const PrintConfig = require('../db/models/printConfig.model');
     // Strict Server-Side Anti-Wipe Guard: prevent stale browser tabs from overwriting populated Yamunaji lots/challans with empty or truncated arrays
-    const existingCfg = await PrintConfig.findOne({ companyEntity }).select('grayLots millChallans rfdLots').lean();
+    const existingCfg = await PrintConfig.findOne({ companyEntity }).select('grayLots millChallans rfdLots deletedGrayLotIds').lean();
     if (existingCfg) {
       for (const arrKey of ['grayLots', 'millChallans', 'rfdLots']) {
         const prevLen = Array.isArray(existingCfg[arrKey]) ? existingCfg[arrKey].length : 0;
@@ -4914,6 +4914,26 @@ const updateCompanySettings = async (req, res) => {
             logger.warn(`[AntiWipeGuard] Blocked stale overwrite of ${companyEntity}.${arrKey} (${prevLen} -> ${nextLen})`);
             delete otherFields[arrKey];
           }
+        }
+      }
+
+      // Never leave an active grayLot ID/lotNumber inside deletedGrayLotIds when saving active grayLots
+      if (Array.isArray(otherFields.grayLots) && otherFields.grayLots.length > 0) {
+        const activeGrayKeys = new Set();
+        otherFields.grayLots.forEach((l) => {
+          [l?.id, l?.lotNumber, l?.purchaseNo, l?.purchaseId].forEach((x) => {
+            const k = String(x || '').trim().toUpperCase();
+            if (k) activeGrayKeys.add(k);
+          });
+        });
+        const sourceTombstones = Array.isArray(otherFields.deletedGrayLotIds)
+          ? otherFields.deletedGrayLotIds
+          : (Array.isArray(existingCfg.deletedGrayLotIds) ? existingCfg.deletedGrayLotIds : []);
+        const cleanedTombstones = sourceTombstones.filter(
+          (t) => !activeGrayKeys.has(String(t || '').trim().toUpperCase())
+        );
+        if (cleanedTombstones.length !== sourceTombstones.length || Array.isArray(otherFields.deletedGrayLotIds)) {
+          otherFields.deletedGrayLotIds = cleanedTombstones;
         }
       }
     }

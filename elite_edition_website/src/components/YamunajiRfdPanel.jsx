@@ -411,14 +411,34 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
         ].map(x => String(x || '').trim().toUpperCase()).filter(Boolean)
       );
 
-      // 1. Synchronize Gray Lots from MongoDB Atlas (backendSettings.grayLots)
+      // 1. Synchronize Gray Lots from MongoDB Atlas (backendSettings.grayLots is authoritative for active lots)
       let backendGray = [];
+      const activeLotKeysSet = new Set();
       if (Array.isArray(backendSettings.grayLots)) {
         backendGray = backendSettings.grayLots.filter(l => {
           if (!isLotBelongingToCompany(l, companyEntity, companyCode)) return false;
-          const keys = [l.id, l.lotNumber, l.purchaseId, l.purchaseNo].map(x => String(x || '').trim().toUpperCase()).filter(Boolean);
-          return !keys.some(k => deletedGraySet.has(k));
+          [l.id, l.lotNumber, l.purchaseId, l.purchaseNo].forEach(x => {
+            const k = String(x || '').trim().toUpperCase();
+            if (k) activeLotKeysSet.add(k);
+          });
+          return true;
         });
+      }
+
+      // Auto-heal localStorage deleted tombstones if an active lot with that key exists on backend (e.g. re-created lot number)
+      if (activeLotKeysSet.size > 0 && Array.isArray(localDeleted) && localDeleted.length > 0) {
+        const cleanedLocalDel = localDeleted.filter(x => !activeLotKeysSet.has(String(x || '').trim().toUpperCase()));
+        if (cleanedLocalDel.length !== localDeleted.length) {
+          try { localStorage.setItem(STORAGE_DELETED_GRAY_KEY, JSON.stringify(cleanedLocalDel)); } catch (e) {}
+          deletedGraySet.clear();
+          [
+            ...(Array.isArray(backendSettings.deletedGrayLotIds) ? backendSettings.deletedGrayLotIds : []),
+            ...cleanedLocalDel
+          ].forEach(x => {
+            const k = String(x || '').trim().toUpperCase();
+            if (k && !activeLotKeysSet.has(k)) deletedGraySet.add(k);
+          });
+        }
       }
 
       // 2. Also recover any purchases from Billing Register strictly for THIS company
@@ -1571,12 +1591,35 @@ export default function YamunajiRfdPanel({ companyEntity = 'Yamunaji', onNavigat
     setConfigs(nextConfigs);
     try { localStorage.setItem(STORAGE_CONFIGS_KEY, JSON.stringify(nextConfigs)); } catch (err) {}
 
+    // Remove any stale deleted-lot tombstones matching this saved lot (handles re-using a previously deleted lot number like LOTGRAY-22)
+    const reactivatedKeys = new Set(
+      [newGrayLot.id, newGrayLot.lotNumber, newGrayLot.purchaseNo, newGrayLot.purchaseId]
+        .map(x => String(x || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const STORAGE_DELETED_GRAY_KEY = getRfdStorageKey(companyEntity, 'deleted_gray_lots');
+    let nextLocalDeleted = [];
+    try {
+      const rawDel = localStorage.getItem(STORAGE_DELETED_GRAY_KEY);
+      if (rawDel) {
+        const parsedDel = JSON.parse(rawDel);
+        if (Array.isArray(parsedDel)) {
+          nextLocalDeleted = parsedDel.filter(x => !reactivatedKeys.has(String(x || '').trim().toUpperCase()));
+          localStorage.setItem(STORAGE_DELETED_GRAY_KEY, JSON.stringify(nextLocalDeleted));
+        }
+      }
+    } catch (e) {}
+
+    const prevServerDeleted = Array.isArray(companySettings?.deletedGrayLotIds) ? companySettings.deletedGrayLotIds : [];
+    const cleanedServerDeleted = prevServerDeleted.filter(x => !reactivatedKeys.has(String(x || '').trim().toUpperCase()));
+
     // STRICT PERSISTENCE: Save directly to MongoDB Atlas immediately!
     api.updateCompanySettings({
       companyEntity,
       grayLots: updatedLots,
       weavers: updatedWeavers,
-      qualities: updatedQualities
+      qualities: updatedQualities,
+      ...(prevServerDeleted.length !== cleanedServerDeleted.length ? { deletedGrayLotIds: cleanedServerDeleted } : {})
     }).catch(err => console.error('Failed to save Gray Lot to MongoDB Atlas:', err));
 
     // Reset Form to clean slate
